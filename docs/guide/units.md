@@ -60,7 +60,7 @@ Let's declare our motion system again:
 ```python exec="on" source="above" session="units-models"
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, equation, field, system
+from bilt import Implementation, Interface, Number, Quantity, equation, field, system
 from bilt.units.dimensions import LENGTH, TIME
 
 
