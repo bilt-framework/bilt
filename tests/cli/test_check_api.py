@@ -155,6 +155,7 @@ def test_check_and_migrate_reject_explicit_symlink(tmp_path: Path) -> None:
     target.write_text(source, encoding="utf-8")
     link = tmp_path / "linked.py"
     link.symlink_to(target)
-    assert main(["check", str(link)]) == 2
-    assert main(["migrate", str(link), "--write"]) == 2
+    invalid_target = 2
+    assert main(["check", str(link)]) == invalid_target
+    assert main(["migrate", str(link), "--write"]) == invalid_target
     assert target.read_text(encoding="utf-8") == source
