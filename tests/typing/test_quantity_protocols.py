@@ -145,8 +145,11 @@ def test_isinstance_follows_the_grid_for_created_values() -> None:
 
     assert isinstance(labelled, Quantity)
     assert isinstance(labelled, QuantityTensor)
+    assert not isinstance(labelled, Tensor)
+    assert not isinstance(labelled, Number)
 
     assert isinstance(unitless, Tensor)
     assert not isinstance(unitless, Quantity)
+    assert not isinstance(unitless, QuantityTensor)
     assert isinstance(unitless, Number)
     assert isinstance(2.0, Number)

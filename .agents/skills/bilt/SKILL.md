@@ -26,13 +26,13 @@ Use the same quantity alias for a system field and a pointwise equation. The mod
 ```python
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, dim, equation, field, system, tensor
+from bilt import Implementation, Interface, Quantity, dim, equation, field, system, tensor
 from bilt.units import meter, second
 from bilt.units.dimensions import LENGTH, TIME
 
-Length = Annotated[Quantity | QuantityTensor, LENGTH]
-Speed = Annotated[Quantity | QuantityTensor, LENGTH / TIME]
-Duration = Annotated[Quantity | QuantityTensor, TIME]
+Length = Annotated[Quantity, LENGTH]
+Speed = Annotated[Quantity, LENGTH / TIME]
+Duration = Annotated[Quantity, TIME]
 
 
 @system
@@ -59,6 +59,9 @@ with motion:
         duration=5.0 * second,
     ).distance
 
+from bilt import QuantityTensor
+
+assert isinstance(distances, QuantityTensor)
 assert distances.unit == meter
 assert distances.domain.dims == (scenario,)
 assert distances.values.tolist() == [50.0, 100.0]
@@ -76,9 +79,9 @@ assert distances.values.tolist() == [50.0, 100.0]
 
 ### Quantities and domains
 
-- Declare physical dimensions, not units, in annotations. Use a shared alias such as `Mass = Annotated[Quantity | QuantityTensor, MASS]` on fields and pointwise relationships. Use concrete `Quantity` or `QuantityTensor` when scalar-only or named tensor operations require it; do not create paired aliases solely for system fields. Annotations must be available at runtime.
+- Declare physical dimensions, not units, in annotations. Use a shared alias such as `Mass = Annotated[Quantity, MASS]` on fields and pointwise relationships. Use `QuantityTensor` when named tensor operations require it. `Number` is a unitless scalar or tensor; `Tensor` is unitless tensor-only. There is no scalar-only quantity protocol. Do not create paired aliases solely for system fields. Annotations must be available at runtime.
 - Supply quantities with explicit compatible units. Calculated outputs use coherent units; convert to the desired display unit. Dimensionless quantities still need a unit, e.g. `UNITLESS`; plain floats are outside the unit system. Distinguish absolute readings from relative changes and preserve metadata tags when relevant.
-- In transforms, extract scalar numbers with `q.convert_to(unit).value`, not bare `q.value`, and construct quantities with `Quantity(value, unit)` or a float times a unit. Transforms do not prove arbitrary Python dimensionally correct.
+- In transforms, extract magnitudes with `q.convert_to(unit).value` (typed `Number` for a general quantity), not bare `q.value`, and construct quantities with `value * unit`. At an ordinary Python scalar boundary, explicitly narrow the magnitude to a float when its shape matters. Transforms do not prove arbitrary Python dimensionally correct.
 - Use `dim` and `tensor(..., over=axis, unit=...)` to name axes. Shared axes align by name and must have matching lengths; independent axes broadcast. Do not add loops or positional reshaping for pointwise model calculations.
 - Use named reductions and selections in supported equations; use `QuantityTensor` (or unitless `Tensor`) for tensor-method parameters. Transforms support a restricted reduction form. Concrete tensors outside model execution do not implement general eager arithmetic or reductions; use their numerical arrays with explicit units/domains when post-processing. Public coordinate binding is not yet available; resolve labels to positions and use `isel` instead. Do not use private APIs as a workaround.
 
@@ -90,6 +93,7 @@ assert distances.values.tolist() == [50.0, 100.0]
 
 ## Checking models
 
+- For upgrades to 0.5, preview `uv run bilt migrate .`, then apply with `--write` and optionally `--format`. Explicitly target tests and other normally excluded directories. Review all diagnostics and diffs; run type checkers and numerical tests. See the 0.5 migration guide.
 - Run `uv run bilt check .` from a model project where Bilt is installed. It discovers and imports candidate modules (so module-level code runs). It checks constructed definitions and statically recognisable private API misuse, not numerical solvability or every possible runtime path. Add explicit modules when discovery cannot find them.
 - Run an example with known outputs and add numerical and dimensional tests; model checking is not a substitute for evaluation.
 - When stuck, reduce to a minimal system and inspect the specific error before adding constraints, changing units or reordering equations.
