@@ -60,6 +60,8 @@ class _Quantity:
     def __abs__(self) -> typing.Self:
         return self.__class__(abs(self.value), self.unit)
 
+    # Keep the broad fallback overloads compatible with Quantity's full operand
+    # unions. Narrow overloads preserve shape for statically known operands.
     @typing.overload
     def __add__(self, other: QuantityTensor) -> _QuantityTensor: ...
 
@@ -123,7 +125,7 @@ class _Quantity:
     def __mul__(self, other: _Quantity | Unit | float) -> _Quantity: ...
 
     @typing.overload
-    def __mul__(self, other: Quantity) -> _Quantity | _QuantityTensor: ...
+    def __mul__(self, other: Quantity | Unit | float) -> _Quantity | _QuantityTensor: ...
 
     def __mul__(self, other: object) -> _Quantity | _QuantityTensor:
         if isinstance(other, self.__class__):
@@ -139,7 +141,7 @@ class _Quantity:
     def __rmul__(self, other: _Quantity | Unit | float) -> _Quantity: ...
 
     @typing.overload
-    def __rmul__(self, other: Quantity) -> _Quantity | _QuantityTensor: ...
+    def __rmul__(self, other: Quantity | Unit | float) -> _Quantity | _QuantityTensor: ...
 
     def __rmul__(self, other: object) -> _Quantity | _QuantityTensor:
         if not isinstance(other, float):
@@ -153,7 +155,7 @@ class _Quantity:
     def __truediv__(self, other: _Quantity | Unit | float) -> _Quantity: ...
 
     @typing.overload
-    def __truediv__(self, other: Quantity) -> _Quantity | _QuantityTensor: ...
+    def __truediv__(self, other: Quantity | Unit | float) -> _Quantity | _QuantityTensor: ...
 
     def __truediv__(self, other: object) -> _Quantity | _QuantityTensor:
         if isinstance(other, self.__class__):
@@ -169,7 +171,7 @@ class _Quantity:
     def __rtruediv__(self, other: _Quantity | float) -> _Quantity: ...
 
     @typing.overload
-    def __rtruediv__(self, other: Quantity) -> _Quantity | _QuantityTensor: ...
+    def __rtruediv__(self, other: Quantity | float) -> _Quantity | _QuantityTensor: ...
 
     def __rtruediv__(self, other: object) -> _Quantity | _QuantityTensor:
         if not isinstance(other, float):
@@ -183,7 +185,7 @@ class _Quantity:
     def __pow__(self, other: _Quantity | float) -> _Quantity: ...
 
     @typing.overload
-    def __pow__(self, other: Quantity) -> _Quantity | _QuantityTensor: ...
+    def __pow__(self, other: Quantity | float) -> _Quantity | _QuantityTensor: ...
 
     def __pow__(self, other: object) -> _Quantity | _QuantityTensor:
         match other:
