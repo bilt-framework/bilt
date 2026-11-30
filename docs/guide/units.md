@@ -28,7 +28,7 @@ assert distance.value == 5.0
 assert distance.unit == kilometer
 ```
 
-A **quantity** combines a numerical value with a unit. Both construction forms describe the same distance.
+A **quantity** combines a numerical value with a unit. Multiplying by a unit constructs the quantity.
 
 To express it in another unit, use `convert_to()`:
 
@@ -60,13 +60,13 @@ Let's declare our motion system again:
 ```python exec="on" source="above" session="units-models"
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, equation, field, system
+from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.units.dimensions import LENGTH, TIME
 
 
-Length = Annotated[Quantity | QuantityTensor, LENGTH]
-Duration = Annotated[Quantity | QuantityTensor, TIME]
-Speed = Annotated[Quantity | QuantityTensor, LENGTH / TIME]
+Length = Annotated[Quantity, LENGTH]
+Duration = Annotated[Quantity, TIME]
+Speed = Annotated[Quantity, LENGTH / TIME]
 
 
 @system
@@ -76,7 +76,7 @@ class Motion(metaclass=Interface):
     duration: Duration = field()
 ```
 
-`Annotated[Quantity | QuantityTensor, LENGTH]` says that a value may be a scalar quantity or a tensor quantity, and must have the physical dimension of length.
+`Annotated[Quantity, LENGTH]` says that a value may be a scalar quantity or a tensor quantity, and must have the physical dimension of length.
 
 Bilt reads the annotation when `@system` runs. It does not prescribe metres or kilometres.
 
@@ -84,12 +84,11 @@ Dimensions can be combined using multiplication, division and powers. Speed is l
 
 Use a **dimension**, such as `LENGTH`, in an annotation, not a unit such as `meter`.
 
-These are the three useful quantity declarations:
+Choose one of the two quantity declarations:
 
 | Annotation | When to use it |
 | --- | --- |
-| `Annotated[Quantity \\| QuantityTensor, LENGTH]` | Scalar or tensor; pointwise relationships. |
-| `Annotated[Quantity, LENGTH]` | Scalar-only field; also usable for pointwise equation parameters. |
+| `Annotated[Quantity, LENGTH]` | Scalar or tensor; pointwise relationships. |
 | `Annotated[QuantityTensor, LENGTH]` | Tensor-only field or named tensor operations in an equation. |
 
 For specialised domain requirements and typing rules, see [Quantity annotations and typing](../api/quantity-annotations.md).
@@ -188,20 +187,20 @@ Sometimes another library wants a plain number in a particular unit. This is a u
 ```python exec="off"
 from typing import Annotated
 
-from bilt import Quantity, transform
+from bilt import Number, Quantity, transform
 from bilt.units import kilometer
 from bilt.units.dimensions import LENGTH
 
-ScalarLength = Annotated[Quantity, LENGTH]
+Length = Annotated[Quantity, LENGTH]
 
 
 @transform
-def distance_km(distance: ScalarLength) -> float:
+def distance_km(distance: Length) -> Number:
     return distance.convert_to(kilometer).value
 
 
 @transform
-def distance(distance_km: float) -> ScalarLength:
+def distance(distance_km: Number) -> Length:
     return distance_km * kilometer
 ```
 
@@ -225,13 +224,13 @@ distance_km = definitions["distance_km"]
 distance = definitions["distance"]
 ```
 
-The first transform extracts the number in kilometres. The second interprets a plain number as kilometres. Use the direction appropriate for the surrounding model:
+The first transform extracts the magnitude in kilometres (a scalar or a unitless tensor). The second interprets a plain number as kilometres. Use the direction appropriate for the surrounding model:
 
 ```python exec="on" source="above" session="units-models"
 @system
 class DistanceBridge(metaclass=Interface):
     distance: Length = field()
-    distance_km: float = field()
+    distance_km: Number = field()
 
 
 to_km = Implementation(DistanceBridge, [distance_km])
@@ -271,7 +270,7 @@ from bilt.units import UNITLESS, percent
 from bilt.units.dimensions import DIMENSIONLESS
 
 
-Ratio = Annotated[Quantity | QuantityTensor, DIMENSIONLESS]
+Ratio = Annotated[Quantity, DIMENSIONLESS]
 
 half = 50.0 * percent
 assert half.convert_to(UNITLESS).value == 0.5
@@ -294,8 +293,8 @@ from bilt.units import kilogram, newton
 from bilt.units.dimensions import FORCE, MASS
 
 
-Force = Annotated[Quantity | QuantityTensor, FORCE]
-Mass = Annotated[Quantity | QuantityTensor, MASS]
+Force = Annotated[Quantity, FORCE]
+Mass = Annotated[Quantity, MASS]
 
 
 @equation
@@ -334,8 +333,8 @@ from bilt.units import absolute_celsius, absolute_kelvin, celsius
 from bilt.units.dimensions import ABSOLUTE, TEMPERATURE
 
 
-AbsoluteTemperature = Annotated[Quantity | QuantityTensor, TEMPERATURE, ABSOLUTE]
-TemperatureChange = Annotated[Quantity | QuantityTensor, TEMPERATURE]
+AbsoluteTemperature = Annotated[Quantity, TEMPERATURE, ABSOLUTE]
+TemperatureChange = Annotated[Quantity, TEMPERATURE]
 
 
 @system
@@ -421,8 +420,8 @@ from bilt.units import Metadata, kilogram
 fuel = Metadata("fuel")
 co2 = Metadata("co2")
 
-FuelMass = Annotated[Quantity | QuantityTensor, MASS * fuel]
-Co2Mass = Annotated[Quantity | QuantityTensor, MASS * co2]
+FuelMass = Annotated[Quantity, MASS * fuel]
+Co2Mass = Annotated[Quantity, MASS * co2]
 
 
 @system
@@ -457,7 +456,7 @@ The errors identify the stage at which Bilt finds a disagreement:
 
 | Error | What to check |
 | --- | --- |
-| `BiltPortDeclarationError` | Use exactly one physical dimension on a quantity declaration. For new code, use `Quantity`, `QuantityTensor`, or their union, and annotate with a dimension rather than a unit. |
+| `BiltPortDeclarationError` | Use exactly one physical dimension on a quantity declaration. For new code, use `Quantity` or `QuantityTensor`, and annotate with a dimension rather than a unit. |
 | `BiltEquationDimensionalityError` | Check the equation's operations, both sides of the relation, and absolute versus relative quantities. |
 | `BiltImplementationDimensionalityError` | Give every occurrence of a shared port the same declaration. |
 | `BiltInputDimensionalityError` | Supply a quantity or tensor with the required dimension, tags and absolute or relative unit. |

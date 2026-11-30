@@ -71,14 +71,14 @@ energy = distance × energy intensity
 ```python exec="on" source="above" session="domains-tensors"
 import numpy as np
 
-from bilt import Implementation, Interface, Tensor, equation, field, system
+from bilt import Implementation, Interface, Number, Tensor, equation, field, system
 
 
 @system
 class FlightEnergy(metaclass=Interface):
-    distance: float | Tensor = field()
-    intensity: float | Tensor = field()
-    energy: float | Tensor = field()
+    distance: Number = field()
+    intensity: Number = field()
+    energy: Number = field()
 
 
 @equation
@@ -141,7 +141,7 @@ Bilt evaluates every combination of route and technology. We did not need to wri
 
 ## Scalar or tensor values at system boundaries
 
-For plain values, use `float | Tensor` when a system field accepts either a scalar or a unitless tensor. For quantities with physical units, use the corresponding dimensioned `Quantity | QuantityTensor` annotation.
+For plain values, use `Number` when a system field accepts either a scalar or a unitless tensor. For quantities with physical units, use the corresponding dimensioned `Quantity` annotation.
 
 Sometimes a relationship needs a particular axis, for example when reducing over time. Bilt supports minimum domain requirements on dimensioned tensor fields and equation parameters. Exact domain hints can also help disambiguate coupled solves.
 

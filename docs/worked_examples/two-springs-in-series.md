@@ -92,14 +92,14 @@ these relationships over named domains. Here we supply stiffness in N/m, extensi
 ```python exec="off"
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, equation, field, system
+from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.units import meter, newton
 from bilt.units.dimensions import FORCE, LENGTH
 
 
-Stiffness = Annotated[Quantity | QuantityTensor, FORCE / LENGTH]
-Length = Annotated[Quantity | QuantityTensor, LENGTH]
-Force = Annotated[Quantity | QuantityTensor, FORCE]
+Stiffness = Annotated[Quantity, FORCE / LENGTH]
+Length = Annotated[Quantity, LENGTH]
+Force = Annotated[Quantity, FORCE]
 
 
 @system

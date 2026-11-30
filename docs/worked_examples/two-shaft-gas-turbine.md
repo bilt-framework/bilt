@@ -139,17 +139,17 @@ than encoded in names such as `_k` or `_kj_per_kg`.
 ```python exec="off"
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, equation, field, system
+from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.units import UNITLESS, absolute_kelvin, kelvin, kilogram, kilojoule, kilowatt, megawatt, second
 from bilt.units.dimensions import ABSOLUTE, DIMENSIONLESS, ENERGY, MASS, TEMPERATURE, TIME
 
 
-AbsoluteTemperature = Annotated[Quantity | QuantityTensor, TEMPERATURE, ABSOLUTE]
-SpecificHeat = Annotated[Quantity | QuantityTensor, ENERGY / (MASS * TEMPERATURE)]
-SpecificWork = Annotated[Quantity | QuantityTensor, ENERGY / MASS]
-MassFlow = Annotated[Quantity | QuantityTensor, MASS / TIME]
-Power = Annotated[Quantity | QuantityTensor, ENERGY / TIME]
-Ratio = Annotated[Quantity | QuantityTensor, DIMENSIONLESS]
+AbsoluteTemperature = Annotated[Quantity, TEMPERATURE, ABSOLUTE]
+SpecificHeat = Annotated[Quantity, ENERGY / (MASS * TEMPERATURE)]
+SpecificWork = Annotated[Quantity, ENERGY / MASS]
+MassFlow = Annotated[Quantity, MASS / TIME]
+Power = Annotated[Quantity, ENERGY / TIME]
+Ratio = Annotated[Quantity, DIMENSIONLESS]
 
 
 @system

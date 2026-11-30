@@ -137,13 +137,16 @@ from bilt import QuantityTensor, Tensor
 assert isinstance(scalar_result, Quantity)
 assert not isinstance(scalar_result, QuantityTensor)
 assert isinstance(tensor_result, QuantityTensor)
+assert not isinstance(tensor_result, Tensor)
 assert not isinstance(tensor([1.0], over=time), Quantity)
 assert isinstance(tensor([1.0], over=time), Tensor)
 ```
 
-`isinstance` is looser than a port: it only checks that the methods exist, so a
-`QuantityTensor` also passes `isinstance(value, Tensor)`, although a `Tensor`
-port refuses it. To test for a tensor of quantities, check `QuantityTensor`.
+For Bilt-created values, `Tensor` matches unitless tensors and `QuantityTensor`
+matches unit-bearing tensors. To accept either kind of tensor, use
+`isinstance(value, (Tensor, QuantityTensor))`. Runtime protocol checks do not
+validate physical dimensions or domain requirements; Bilt validates these at
+model boundaries.
 
 ## Named tensor operations in equations
 
@@ -223,6 +226,8 @@ cannot tell whether code runs inside a model, so they accept
 that eager tensor arithmetic is supported.
 
 ## Earlier spellings
+
+See the [0.5 migration guide](../getting-started/migrate-0.5.md) for a step-by-step upgrade.
 
 Earlier versions of Bilt used `Quantity | QuantityTensor` for a quantity of any
 shape and `float | Tensor` for a plain value of any shape, with separate aliases

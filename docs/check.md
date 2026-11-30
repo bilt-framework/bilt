@@ -45,6 +45,8 @@ The source checks recognise direct imports, aliases, simple assignments, annotat
 
 ## Migrate the old quantity API
 
+See the [0.5 migration guide](getting-started/migrate-0.5.md) for the recommended upgrade workflow, API changes and manual review examples.
+
 ```shell
 uv run bilt migrate .
 uv run bilt migrate . --write

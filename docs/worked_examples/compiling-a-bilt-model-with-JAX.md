@@ -500,26 +500,25 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, field, system, transform
+from bilt import Implementation, Interface, Quantity, field, system, transform
 
 from bilt.units import UNITLESS, absolute_kelvin, joule, kelvin, kilogram, meter, pascal, second
 from bilt.units.dimensions import ABSOLUTE, DIMENSIONLESS, ENERGY, FORCE, LENGTH, MASS, TEMPERATURE, TIME
 
 
-Length = Annotated[Quantity | QuantityTensor, LENGTH]
-Mass = Annotated[Quantity | QuantityTensor, MASS]
-Area = Annotated[Quantity | QuantityTensor, LENGTH**2]
-TemperatureChange = Annotated[Quantity | QuantityTensor, TEMPERATURE]
-AbsoluteTemperature = Annotated[Quantity | QuantityTensor, TEMPERATURE, ABSOLUTE]
+Length = Annotated[Quantity, LENGTH]
+Mass = Annotated[Quantity, MASS]
+Area = Annotated[Quantity, LENGTH**2]
+TemperatureChange = Annotated[Quantity, TEMPERATURE]
+AbsoluteTemperature = Annotated[Quantity, TEMPERATURE, ABSOLUTE]
 ScalarAbsoluteTemperature = Annotated[Quantity, TEMPERATURE, ABSOLUTE]
-Pressure = Annotated[Quantity | QuantityTensor, FORCE / LENGTH**2]
-Density = Annotated[Quantity | QuantityTensor, MASS / LENGTH**3]
-Speed = Annotated[Quantity | QuantityTensor, LENGTH / TIME]
-Force = Annotated[Quantity | QuantityTensor, FORCE]
-Power = Annotated[Quantity | QuantityTensor, ENERGY / TIME]
-MassRate = Annotated[Quantity | QuantityTensor, MASS / TIME]
-Ratio = Annotated[Quantity | QuantityTensor, DIMENSIONLESS]
-MassRate = Annotated[Quantity | QuantityTensor, MASS / TIME]
+Pressure = Annotated[Quantity, FORCE / LENGTH**2]
+Density = Annotated[Quantity, MASS / LENGTH**3]
+Speed = Annotated[Quantity, LENGTH / TIME]
+Force = Annotated[Quantity, FORCE]
+Power = Annotated[Quantity, ENERGY / TIME]
+MassRate = Annotated[Quantity, MASS / TIME]
+Ratio = Annotated[Quantity, DIMENSIONLESS]
 
 
 @system
