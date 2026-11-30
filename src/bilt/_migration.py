@@ -195,7 +195,7 @@ def migrate_source(
     return Migration(migrated, tuple(dict.fromkeys(visitor.notes)))
 
 
-def migrate(
+def migrate(  # noqa: PLR0913 - independent selection, rewrite and review policies.
     target: Path,
     rules: tuple[MigrationRule, ...],
     *,
@@ -203,7 +203,7 @@ def migrate(
     selection: SourceSelection | None = None,
     cleanup: CleanupOptions | None = None,
     review: Callable[[str, str], tuple[str, ...]] | None = None,
-) -> int:  # noqa: PLR0913 - selection and independent rewrite/review policies.
+) -> int:
     """Preview or apply source edits. Return 1 if manual review remains."""
     if target.is_symlink() or not target.exists() or (target.is_file() and target.suffix != ".py"):
         sys.stderr.write(f"{target}: expected an existing Python file or directory, not a symlink\n")

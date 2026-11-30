@@ -86,11 +86,7 @@ class ApiChecker(LexicalVisitor):
         if (reference := super().resolve(node)) is not None:
             return self.exports.get(reference, reference)
         if isinstance(node, ast.Name) and node.id not in self.bindings:
-            members = self.parameter_members.get(node.id, set())
-            if len(members) == 1:
-                return next(iter(members))
-            if members and members <= _QUANTITIES:
-                return "bilt.Quantity"
+            return self._parameter_binding(node.id)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left = self.annotation_binding(node.left)
             right = self.annotation_binding(node.right)
@@ -108,6 +104,12 @@ class ApiChecker(LexicalVisitor):
             if kind in _OBJECTS:
                 return "bilt.Tensor" if kind == "bilt.tensor" else kind
         return None
+
+    def _parameter_binding(self, name: str) -> str | None:
+        members = self.parameter_members.get(name, set())
+        if len(members) == 1:
+            return next(iter(members))
+        return "bilt.Quantity" if members and members <= _QUANTITIES else None
 
     @typing.override
     def annotation_binding(self, node: ast.expr | None) -> str | None:

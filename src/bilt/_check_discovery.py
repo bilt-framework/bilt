@@ -87,6 +87,9 @@ def _api_errors(sources: list[tuple[str, str, ast.Module, tuple[str, Path] | Non
 
 def discover(target: Path, root: Path, excludes: collections.abc.Sequence[str]) -> Discovery:
     """Scan source safely; only candidate modules will later be imported by the checker."""
+    if target.is_symlink():
+        msg = f"{target} must not be a symlink"
+        raise BiltCheckConfigurationError(msg)
     target = target.resolve()
     root = root.resolve()
     if not target.exists() or (target.is_file() and target.suffix != ".py") or not target.is_relative_to(root):

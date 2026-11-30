@@ -8,6 +8,7 @@ import pytest
 
 from bilt._check_api import scan_api
 from bilt._check_discovery import discover
+from bilt._cli import main
 from bilt._migrate import migrate_source
 
 if TYPE_CHECKING:
@@ -118,6 +119,8 @@ def test_migration_checks_do_not_flag_unrelated_calls(source: str) -> None:
         ("from bilt import Tensor\nx = Tensor(values, domain)\n", False),
         ("from bilt import QuantityTensor\nx = QuantityTensor(values, domain, meter)\n", False),
         ("from bilt import Number\nx = Number(2)\n", True),
+        ("from bilt import Quantity\nQ = Quantity\nx = Q(2, meter)\n", False),
+        ("from bilt import Tensor\nscalar = Tensor.scalar\nx = scalar(2)\n", False),
         ("from bilt import Quantity\nx = Quantity(unit=u(), value=v())\n", True),
         ("from bilt import QuantityTensor\nx = QuantityTensor(values, domain)\n", True),
         ("from bilt import Quantity as Q\ndef run():\n    return Q(2, meter)\n", False),
@@ -144,3 +147,14 @@ def test_discovery_reports_invalid_lexical_scope(tmp_path: Path) -> None:
     result = discover(tmp_path, tmp_path, ())
     assert len(result.errors) == 1
     assert result.errors[0].startswith("invalid.py:2: error: SyntaxError:")
+
+
+def test_check_and_migrate_reject_explicit_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "model.py"
+    source = "from bilt import Quantity\nx = Quantity(2, meter)\n"
+    target.write_text(source, encoding="utf-8")
+    link = tmp_path / "linked.py"
+    link.symlink_to(target)
+    assert main(["check", str(link)]) == 2
+    assert main(["migrate", str(link), "--write"]) == 2
+    assert target.read_text(encoding="utf-8") == source

@@ -395,6 +395,7 @@ def test_migration_respects_project_source_selection(tmp_path: Path) -> None:
     example = tests / "example.py"
     for path in (model, generated, example):
         path.write_text(original, encoding="utf-8")
+    assert main(["check", str(tmp_path)]) == 1
     assert main(["migrate", str(tmp_path), "--write"]) == 0
     assert model.read_text(encoding="utf-8") == "x = 2 * meter\n"
     assert generated.read_text(encoding="utf-8") == original

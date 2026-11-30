@@ -172,11 +172,11 @@ class LexicalVisitor(ast.NodeVisitor):
         if isinstance(node.target, ast.Name):
             self.bindings[node.target.id] = reference or self.annotation_binding(node.annotation)
 
-    def annotation_binding(self, node: ast.expr | None) -> str | None:
+    def annotation_binding(self, node: ast.expr | None) -> str | None:  # noqa: ARG002 - subclass hook
         """Optional value-type evidence for annotated assignments."""
         return None
 
-    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
+    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:  # noqa: ARG002 - subclass hook
         """Optional binding for a decorated function."""
         return None
 

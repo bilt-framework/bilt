@@ -85,7 +85,7 @@ def _migrate_project(target: Path, config: Path | None, *, write: bool, format_s
 
 
 def _check(target: Path, config: Path | None, modules_override: list[str] | None) -> int:
-    target = target.resolve()
+    target = target.absolute()
     root = project_root(target, config)
     config_path = config.resolve() if config is not None else root / "pyproject.toml"
     try:
