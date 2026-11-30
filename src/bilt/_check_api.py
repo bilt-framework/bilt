@@ -216,7 +216,9 @@ class ApiChecker(LexicalVisitor):
         return super().local_names(node, table) | {
             name
             for name in table.get_identifiers()
-            if table.lookup(name).is_local() and table.lookup(name).is_assigned() and not table.lookup(name).is_imported()
+            if table.lookup(name).is_local()
+            and table.lookup(name).is_assigned()
+            and not table.lookup(name).is_imported()
         }
 
 

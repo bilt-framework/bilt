@@ -25,7 +25,9 @@ def _import_names(statement: ast.Import | ast.ImportFrom, package: str = "") -> 
     return {alias.asname or alias.name: f"{module}.{alias.name}" for alias in statement.names if alias.name != "*"}
 
 
-def _stable_imports(statements: list[ast.stmt], table: symtable.SymbolTable, node: ast.AST, package: str = "") -> set[str]:
+def _stable_imports(
+    statements: list[ast.stmt], table: symtable.SymbolTable, node: ast.AST, package: str = ""
+) -> set[str]:
     """Use only unconditional, uniquely bound imports; never infer control flow."""
     candidates = {
         name

@@ -32,8 +32,14 @@ if TYPE_CHECKING:
         ("from bilt import Implementation; getattr(Implementation, 'evaluate')", "BILT104"),
         ("from bilt import tensor; t = tensor([]); t._values", "BILT102"),
         ("from bilt import Implementation\ndef run(model: Implementation):\n    model.evaluate", "BILT104"),
-        ("from bilt import Implementation\ndef run():\n    model = Implementation(None, [])\n    model.evaluate()", "BILT104"),
-        ("from bilt import Implementation\nmodel = Implementation(None, [])\ndef run():\n    model.evaluate()", "BILT104"),
+        (
+            "from bilt import Implementation\ndef run():\n    model = Implementation(None, [])\n    model.evaluate()",
+            "BILT104",
+        ),
+        (
+            "from bilt import Implementation\nmodel = Implementation(None, [])\ndef run():\n    model.evaluate()",
+            "BILT104",
+        ),
         ("from bilt import Implementation as I\nf = lambda: I.evaluate()", "BILT104"),
         ("from bilt import Implementation as I\nx = [I.evaluate() for x in values]", "BILT104"),
     ),

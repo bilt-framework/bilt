@@ -57,9 +57,7 @@ def _definition_names(
     elif isinstance(statement, ast.Expr):
         value = statement.value
 
-    if isinstance(value, ast.Call) and recognised(
-        value.func, implementations, modules, members=IMPLEMENTATIONS
-    ):
+    if isinstance(value, ast.Call) and recognised(value.func, implementations, modules, members=IMPLEMENTATIONS):
         return names
     return None
 
