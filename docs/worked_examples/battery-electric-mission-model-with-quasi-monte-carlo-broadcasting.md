@@ -96,16 +96,16 @@ Each transform describes one scalar engineering relationship. Nothing in these f
 ```python exec="off"
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, field, system, transform
+from bilt import Implementation, Interface, Quantity, field, system, transform
 from bilt.units.dimensions import DIMENSIONLESS, ENERGY, LENGTH, MASS
 
 
-Mass = Annotated[Quantity | QuantityTensor, MASS]
-Length = Annotated[Quantity | QuantityTensor, LENGTH]
-Energy = Annotated[Quantity | QuantityTensor, ENERGY]
-SpecificEnergy = Annotated[Quantity | QuantityTensor, ENERGY / MASS]
-EnergyIntensity = Annotated[Quantity | QuantityTensor, ENERGY / (LENGTH * MASS)]
-Ratio = Annotated[Quantity | QuantityTensor, DIMENSIONLESS]
+Mass = Annotated[Quantity, MASS]
+Length = Annotated[Quantity, LENGTH]
+Energy = Annotated[Quantity, ENERGY]
+SpecificEnergy = Annotated[Quantity, ENERGY / MASS]
+EnergyIntensity = Annotated[Quantity, ENERGY / (LENGTH * MASS)]
+Ratio = Annotated[Quantity, DIMENSIONLESS]
 
 
 @system
