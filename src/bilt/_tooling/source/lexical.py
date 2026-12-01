@@ -202,13 +202,37 @@ class InferredKind:
 
 
 @dataclass(frozen=True, slots=True)
+class SystemClass:
+    """Explicit field evidence from a Bilt system declaration."""
+
+    fields: tuple[tuple[str, InferredKind], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SystemValue:
+    """An instance of a recognised Bilt system, not its constructor."""
+
+    system: SystemClass
+
+
+type ValueKind = InferredKind | SystemValue
+
+
+@dataclass(frozen=True, slots=True)
+class TypeAliasEvidence:
+    """Annotation-only evidence, not a callable constructor."""
+
+    kind: ValueKind
+
+
+@dataclass(frozen=True, slots=True)
 class FunctionReturn:
     """A callable's annotated return kind, distinct from the returned object."""
 
-    kind: InferredKind
+    kind: ValueKind
 
 
-type Binding = str | InferredKind | FunctionReturn | None
+type Binding = str | ValueKind | FunctionReturn | SystemClass | TypeAliasEvidence | None
 
 
 @dataclass
