@@ -5,24 +5,32 @@ import builtins
 import symtable
 import typing
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
 
 if typing.TYPE_CHECKING:
     from collections.abc import Generator
 
 
-def _import_names(statement: ast.Import | ast.ImportFrom, package: str = "") -> dict[str, str]:
+def _import_entries(statement: ast.Import | ast.ImportFrom, package: str = "") -> Generator[tuple[str, str, str]]:
+    """Yield the local name, bound reference and full imported path."""
     if isinstance(statement, ast.Import):
-        return {
-            alias.asname or alias.name.split(".")[0]: alias.name if alias.asname else alias.name.split(".")[0]
-            for alias in statement.names
-        }
+        for alias in statement.names:
+            name = alias.asname or alias.name.partition(".")[0]
+            yield name, alias.name if alias.asname else name, alias.name
+        return
     module = statement.module or ""
     if statement.level:
         parts = package.split(".") if package else []
         if statement.level > len(parts):
-            return {}
+            return
         module = ".".join((*parts[: len(parts) - statement.level + 1], *([module] if module else [])))
-    return {alias.asname or alias.name: f"{module}.{alias.name}" for alias in statement.names if alias.name != "*"}
+    for alias in statement.names:
+        path = f"{module}.{alias.name}"
+        yield alias.asname or alias.name, path, path
+
+
+def _import_names(statement: ast.Import | ast.ImportFrom, package: str = "") -> dict[str, str]:
+    return {name: reference for name, reference, _ in _import_entries(statement, package) if name != "*"}
 
 
 def _stable_imports(
@@ -105,18 +113,25 @@ class LexicalScopes:
         }
 
 
+@dataclass
+class Scope:
+    """Bindings and visibility for one lexical scope."""
+
+    bindings: dict[str, str | None]
+    allowed: set[str] | None
+    parameter_members: dict[str, set[str]]
+    builtin_names: set[str]
+    in_class: bool = False
+
+
 class LexicalVisitor(ast.NodeVisitor):
     """Traverse lexical scopes without importing or executing the source."""
 
     def __init__(self, source: str, tree: ast.Module, *, package: str = "") -> None:
-        self.bindings: dict[str, str | None] = {}
         self.tree = tree
         self.package = package
         self.lexical = LexicalScopes(source, tree, package=package)
-        self.allowed: set[str] | None = None
-        self.in_class = False
-        self.parameter_members: dict[str, set[str]] = {}
-        self.builtin_names = self.lexical.builtin_names
+        self.scope = Scope({}, None, {}, self.lexical.builtin_names)
         self.names = self.lexical.names
 
     def unresolved_scope(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
@@ -124,39 +139,69 @@ class LexicalVisitor(ast.NodeVisitor):
 
     def builtin_visible(self, name: str) -> bool:
         """Return whether a builtin is unshadowed in the current scope."""
-        return name in self.builtin_names
+        return name in self.scope.builtin_names
+
+    def is_builtin_call(self, node: ast.Call, *names: str) -> bool:
+        """Recognise a direct call to an unshadowed builtin."""
+        return isinstance(node.func, ast.Name) and node.func.id in names and self.builtin_visible(node.func.id)
 
     @contextmanager
-    def _scope(self) -> Generator[None]:
-        outer = self.bindings
-        self.bindings = outer.copy()
+    def _scope(self, scope: Scope) -> Generator[None]:
+        outer = self.scope
+        self.scope = scope
         try:
             yield
         finally:
-            self.bindings = outer
+            self.scope = outer
 
     def resolve(self, node: ast.expr | None) -> str | None:
         """Resolve imported names and straightforward reference aliases, not inferred value types."""
         if isinstance(node, ast.Name):
-            if self.allowed is not None and node.id not in self.allowed:
+            if self.scope.allowed is not None and node.id not in self.scope.allowed:
                 return None
-            return self.bindings.get(node.id)
+            return self.scope.bindings.get(node.id)
         if isinstance(node, ast.Attribute) and (parent := self.resolve(node.value)) is not None:
             return f"{parent}.{node.attr}"
         return None
 
+    def bind_import(self, node: ast.Import | ast.ImportFrom, name: str, reference: str, path: str) -> None:  # noqa: ARG002
+        """Record an import; subclasses may inspect its full path."""
+        if name != "*":
+            self.scope.bindings[name] = reference
+
+    def _visit_import(self, node: ast.Import | ast.ImportFrom) -> None:
+        for name, reference, path in _import_entries(node, self.package):
+            self.bind_import(node, name, reference, path)
+
     @typing.override
     def visit_Import(self, node: ast.Import) -> None:
-        self.bindings.update(_import_names(node, self.package))
+        self._visit_import(node)
 
     @typing.override
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        self.bindings.update(_import_names(node, self.package))
+        self._visit_import(node)
+
+    @typing.override
+    def visit_If(self, node: ast.If) -> None:
+        self.visit(node.test)
+        bindings = self.scope.bindings
+        before = bindings.copy()
+        for statement in node.body:
+            self.visit(statement)
+        body = bindings.copy()
+        bindings.clear()
+        bindings.update(before)
+        for statement in node.orelse:
+            self.visit(statement)
+        # A reference survives the join only when both branches agree.
+        for name in body.keys() | bindings.keys():
+            if body.get(name) != bindings.get(name):
+                bindings[name] = None
 
     @typing.override
     def visit_Name(self, node: ast.Name) -> None:
         if isinstance(node.ctx, (ast.Store, ast.Del)):
-            self.bindings[node.id] = None
+            self.scope.bindings[node.id] = None
 
     @typing.override
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -165,14 +210,14 @@ class LexicalVisitor(ast.NodeVisitor):
         for target in node.targets:
             self.visit(target)
             if isinstance(target, ast.Name):
-                self.bindings[target.id] = reference
+                self.scope.bindings[target.id] = reference
 
     @typing.override
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
         reference = self.resolve(node.value)
         self.generic_visit(node)
         if isinstance(node.target, ast.Name):
-            self.bindings[node.target.id] = reference or self.annotation_binding(node.annotation)
+            self.scope.bindings[node.target.id] = reference or self.annotation_binding(node.annotation)
 
     def annotation_binding(self, node: ast.expr | None) -> str | None:  # noqa: ARG002 - subclass hook
         """Optional value-type evidence for annotated assignments."""
@@ -246,7 +291,7 @@ class LexicalVisitor(ast.NodeVisitor):
         self.visit(node.args)
         if node.returns is not None:
             self.visit(node.returns)
-        self.bindings[node.name] = self.function_binding(node)
+        self.scope.bindings[node.name] = self.function_binding(node)
 
         table = self.lexical.function(node)
         if table is None:
@@ -255,44 +300,22 @@ class LexicalVisitor(ast.NodeVisitor):
         parameters = self._parameter_members(node, table)
         global_bindings = self.function_bindings(node, table)
         local_names = self.local_names(node, table)
-        outer_allowed = self.allowed
-        outer_class = self.in_class
-        outer_members = self.parameter_members
-        outer_builtin = self.builtin_names
-        with self._scope():
-            self.bindings = global_bindings
-            self.allowed = set(global_bindings) | local_names
-            self.in_class = False
-            self.parameter_members = parameters
-            self.builtin_names = self._visible_builtins(table)
-            try:
-                for statement in node.body:
-                    self.visit(statement)
-            finally:
-                self.allowed = outer_allowed
-                self.in_class = outer_class
-                self.parameter_members = outer_members
-                self.builtin_names = outer_builtin
+        scope = Scope(global_bindings, set(global_bindings) | local_names, parameters, self._visible_builtins(table))
+        with self._scope(scope):
+            for statement in node.body:
+                self.visit(statement)
 
     @typing.override
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         for expression in (*node.decorator_list, *node.bases, *node.keywords):
             self.visit(expression)
-        self.bindings[node.name] = None
-        outer_class = self.in_class
-        outer_members = self.parameter_members
-        outer_builtin = self.builtin_names
-        with self._scope():
-            self.in_class = True
-            self.parameter_members = {}
-            self.builtin_names = set()
-            try:
-                for statement in node.body:
-                    self.visit(statement)
-            finally:
-                self.in_class = outer_class
-                self.parameter_members = outer_members
-                self.builtin_names = outer_builtin
+        self.scope.bindings[node.name] = None
+        scope = replace(
+            self.scope, bindings=self.scope.bindings.copy(), in_class=True, parameter_members={}, builtin_names=set()
+        )
+        with self._scope(scope):
+            for statement in node.body:
+                self.visit(statement)
 
     @typing.override
     def visit_Lambda(self, node: ast.Lambda) -> None:
@@ -302,30 +325,16 @@ class LexicalVisitor(ast.NodeVisitor):
             return
         table = tables[0]
         global_bindings = self.function_bindings(node, table)
-        outer_allowed = self.allowed
-        outer_class = self.in_class
-        outer_members = self.parameter_members
-        outer_builtin = self.builtin_names
-        with self._scope():
-            self.bindings = global_bindings
-            self.allowed = set(global_bindings)
-            self.in_class = False
-            self.parameter_members = {}
-            self.builtin_names = self._visible_builtins(table)
-            try:
-                self.visit(node.body)
-            finally:
-                self.allowed = outer_allowed
-                self.in_class = outer_class
-                self.parameter_members = outer_members
-                self.builtin_names = outer_builtin
+        scope = Scope(global_bindings, set(global_bindings), {}, self._visible_builtins(table))
+        with self._scope(scope):
+            self.visit(node.body)
 
     def _comprehension(self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp) -> None:
         # The first iterable is evaluated in the surrounding scope; every target
         # is local to the comprehension body, including later generator targets.
         first, *rest = node.generators
         self.visit(first.iter)
-        if self.in_class:
+        if self.scope.in_class:
             # Class suites are not closure scopes for comprehension bodies.
             return
         blocked = {
@@ -339,34 +348,32 @@ class LexicalVisitor(ast.NodeVisitor):
             for item in ast.walk(node)
             if isinstance(item, ast.NamedExpr) and isinstance(item.target, ast.Name)
         )
-        outer_allowed = self.allowed
-        outer_members = self.parameter_members
-        outer_builtin = self.builtin_names
-        allowed = set(self.lexical.bindings) if outer_allowed is None else outer_allowed
-        with self._scope():
-            self.allowed = allowed - blocked
-            self.parameter_members = {name: members for name, members in outer_members.items() if name not in blocked}
-            self.builtin_names = outer_builtin - blocked
-            try:
-                for condition in first.ifs:
+        allowed = set(self.lexical.bindings) if self.scope.allowed is None else self.scope.allowed
+        scope = replace(
+            self.scope,
+            bindings=self.scope.bindings.copy(),
+            allowed=allowed - blocked,
+            parameter_members={
+                name: members for name, members in self.scope.parameter_members.items() if name not in blocked
+            },
+            builtin_names=self.scope.builtin_names - blocked,
+        )
+        with self._scope(scope):
+            for condition in first.ifs:
+                self.visit(condition)
+            for generator in rest:
+                self.visit(generator.iter)
+                for condition in generator.ifs:
                     self.visit(condition)
-                for generator in rest:
-                    self.visit(generator.iter)
-                    for condition in generator.ifs:
-                        self.visit(condition)
-                if isinstance(node, ast.DictComp):
-                    self.visit(node.key)
-                    if node.value is not None:
-                        self.visit(node.value)
-                else:
-                    self.visit(node.elt)
-            finally:
-                self.allowed = outer_allowed
-                self.parameter_members = outer_members
-                self.builtin_names = outer_builtin
+            if isinstance(node, ast.DictComp):
+                self.visit(node.key)
+                if node.value is not None:
+                    self.visit(node.value)
+            else:
+                self.visit(node.elt)
         for item in ast.walk(node):
             if isinstance(item, ast.NamedExpr) and isinstance(item.target, ast.Name):
-                self.bindings[item.target.id] = None
+                self.scope.bindings[item.target.id] = None
 
     @typing.override
     def visit_ListComp(self, node: ast.ListComp) -> None:

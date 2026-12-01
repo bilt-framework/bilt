@@ -17,9 +17,7 @@ _NUMPY_BOUNDARIES = frozenset({"numpy.broadcast_to", "numpy.testing.assert_allcl
 def _runtime_check(node: ast.expr, context: MigrationContext) -> str | None:
     if (
         isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "isinstance"
-        and context.builtin_visible("isinstance")
+        and context.is_builtin_call(node, "isinstance")
         and len(node.args) == _PAIR
         and not node.keywords
     ):
@@ -60,7 +58,7 @@ class QuantityShapeReview:
             node = parent
 
     def _has_quantity_evidence(self, node: ast.Attribute, receiver: ast.expr, context: MigrationContext) -> bool:
-        if isinstance(receiver, ast.Name) and context.parameter_members.get(receiver.id, set()) & _QUANTITY:
+        if isinstance(receiver, ast.Name) and context.scope.parameter_members.get(receiver.id, set()) & _QUANTITY:
             return True
         for child, parent in self._ancestors(node):
             if (
@@ -105,12 +103,7 @@ class QuantityShapeReview:
             return
         receiver = _quantity_receiver(node)
         parent = self.parents.get(node)
-        if (
-            isinstance(parent, ast.Call)
-            and isinstance(parent.func, ast.Name)
-            and parent.func.id == "float"
-            and context.builtin_visible("float")
-        ):
+        if isinstance(parent, ast.Call) and context.is_builtin_call(parent, "float"):
             return
         if self._has_quantity_evidence(node, receiver, context) and (
             self._scalar_return(node, context) or self._numpy_boundary(node, context)

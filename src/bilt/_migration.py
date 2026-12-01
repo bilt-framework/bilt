@@ -122,8 +122,8 @@ class MigrationContext(LexicalVisitor):
 
     def ensure_import(self, module: str, member: str) -> bytes:
         """Return a usable imported reference, reserving a fresh alias if necessary."""
-        for name, kind in self.bindings.items():
-            if self.allowed is not None and name not in self.allowed:
+        for name, kind in self.scope.bindings.items():
+            if self.scope.allowed is not None and name not in self.scope.allowed:
                 continue
             if kind == f"{module}.{member}":
                 return name.encode()

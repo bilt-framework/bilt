@@ -71,7 +71,9 @@ def _api_errors(sources: list[tuple[str, str, ast.Module, tuple[str, Path] | Non
             except SyntaxError:
                 continue  # Report invalid lexical scopes in the diagnostic pass.
             checker.visit(tree)
-            exports.update({f"{module}.{name}": kind for name, kind in checker.bindings.items() if kind is not None})
+            exports.update(
+                {f"{module}.{name}": kind for name, kind in checker.scope.bindings.items() if kind is not None}
+            )
     for relative, source, tree, located in sources:
         module = located[0] if located is not None else ""
         package = module if relative.endswith("/__init__.py") else module.rpartition(".")[0]
