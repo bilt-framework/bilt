@@ -84,6 +84,7 @@ class ObjectVisitor(LexicalVisitor):
 
     def __init__(self, source: str, tree: ast.Module, *, package: str = "") -> None:
         super().__init__(source, tree, package=package)
+        self.parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
         self.module_bindings = self.scope.bindings
         self.stable_values = _stable_module_values(tree)
 

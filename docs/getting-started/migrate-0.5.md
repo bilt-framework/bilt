@@ -151,8 +151,14 @@ def mass_values(mass: Quantity):
 For code inspecting either unitless or unit-bearing tensors, replace the
 old broad `isinstance(value, Tensor)` test with
 `isinstance(value, (Tensor, QuantityTensor))` where appropriate. Some
-unambiguous cases are migrated automatically; other runtime checks are
-flagged. Do not widen a check intended only for unitless tensors.
+cases with explicit mixed-type annotations or direct shape dispatch are migrated
+automatically. For example, `x.domain if isinstance(x, Tensor) else Domain.scalar()`
+in a dictionary comprehension now accepts both tensor carriers. Direct `.shape`
+and `.ndim` dispatch with scalar fallbacks and the tensor/quantity magnitude
+dispatch pattern are also recognised. Other runtime checks are flagged for
+manual review. Do not widen a check intended only for unitless tensors.
+BILT108 identifies these recognised broad checks; explicitly unitless
+annotations and ambiguous predicates are not rejected by the checker.
 
 A scalar quantity and a rank-zero tensor are distinct carriers even when
 they represent the same magnitude. Avoid implicit reductions, casts or

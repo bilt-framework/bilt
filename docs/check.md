@@ -37,6 +37,7 @@ The checker inspects all selected Python source files, including files that use 
 | BILT105 | Internal backend method |
 | BILT106 | Obsolete quantity, tensor or number constructor |
 | BILT107 | Obsolete tensor axis API name |
+| BILT108 | Recognised legacy broad tensor runtime check |
 
 Use `2.0 * meter` rather than `Quantity(2.0, meter)`, and `tensor(value)` rather than `Tensor.scalar(value)`. The public quantity and tensor protocols are annotations, not constructors. Legacy `Quantity | QuantityTensor` annotations remain supported.
 
@@ -94,3 +95,9 @@ Imports execute module-level Python code. For recognised top-level Bilt definiti
 Files with Python syntax errors encountered during discovery are reported rather than silently ignored. No Bilt models found is a failure, not a successful check.
 
 Exit status: `0` for success, `1` for model or source errors, `2` for invalid CLI usage or configuration.
+
+BILT108 shares the runtime-check recognition used by migration. It reports
+explicit mixed tensor checks and narrow shape-dispatch conditionals with
+recognised scalar fallbacks. It does not report arbitrary untyped predicates
+or explicitly unitless parameters; ambiguous cases remain migration review
+items. Review whether both tensor carriers are intended before applying edits.

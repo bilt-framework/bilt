@@ -5,7 +5,12 @@ import typing
 
 from bilt._tooling.source.lexical import InferredKind
 from bilt._tooling.source.objects import OBJECTS, ObjectVisitor
-from bilt._tooling.source.obsolete_api import AXIS_RENAMES, constructor_message, obsolete_constructor
+from bilt._tooling.source.obsolete_api import (
+    AXIS_RENAMES,
+    constructor_message,
+    obsolete_constructor,
+    tensor_runtime_check,
+)
 from bilt.core._validation import Diagnostic
 
 if typing.TYPE_CHECKING:
@@ -116,6 +121,12 @@ class ApiChecker(ObjectVisitor):
         self.generic_visit(node)
         if (kind := obsolete_constructor(node, self)) is not None:
             self._report(node, "BILT106", constructor_message(kind))
+        if tensor_runtime_check(node, self):
+            self._report(
+                node,
+                "BILT108",
+                "Legacy broad Tensor runtime check; use (Tensor, QuantityTensor) for both tensor carriers.",
+            )
 
     @typing.override
     def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> InferredKind | None:
