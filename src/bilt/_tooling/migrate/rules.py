@@ -10,7 +10,7 @@ from bilt._tooling.migrate.cleanup import CleanupOptions, retained_import_notes
 from bilt._tooling.migrate.engine import migrate as _migrate
 from bilt._tooling.migrate.engine import migrate_source as _migrate_source
 from bilt._tooling.migrate.renames import RenameApiRule
-from bilt._tooling.migrate.review import review_quantity_shapes
+from bilt._tooling.migrate.review import review_axis_access, review_quantity_shapes
 from bilt._tooling.source.obsolete_api import (
     AXIS_RENAMES,
     QUANTITY_TENSOR,
@@ -169,7 +169,11 @@ _CLEANUP = CleanupOptions(removable_imports=_REMOVABLE_IMPORTS)
 
 
 def _review(original: str, migrated: str) -> tuple[str, ...]:
-    return (*review_quantity_shapes(migrated), *retained_import_notes(original, migrated, _REMOVABLE_IMPORTS))
+    return (
+        *review_quantity_shapes(migrated),
+        *review_axis_access(migrated),
+        *retained_import_notes(original, migrated, _REMOVABLE_IMPORTS),
+    )
 
 
 def migrate_source(source: str) -> Migration:

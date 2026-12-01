@@ -269,3 +269,86 @@ def test_guarded_tensor_domain_access(guard: str) -> None:
 def test_ambiguous_guards_are_not_used_for_axis_migration(source: str) -> None:
     assert not _diagnostics(source)
     assert migrate_source(source, _RULES).source == source
+
+
+@pytest.mark.parametrize("carrier", ("Tensor", "QuantityTensor"))
+def test_assertion_narrows_model_outputs(carrier: str) -> None:
+    source = (
+        f"from bilt import {carrier}\n"
+        "def read(model):\n"
+        "    result = model.output\n"
+        f"    assert isinstance(result, {carrier})\n"
+        "    return result.domain.dims\n"
+    )
+    result = migrate_source(source, _RULES)
+    assert result.source == source.replace(".dims", ".axes")
+    assert not result.notes
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."]
+    assert not _diagnostics(result.source)
+
+
+def test_assertion_narrowing_does_not_escape_branch_or_reassignment() -> None:
+    source = (
+        "from bilt import QuantityTensor\n"
+        "def read(model, flag):\n"
+        "    result = model.output\n"
+        "    if flag:\n"
+        "        assert isinstance(result, QuantityTensor)\n"
+        "        a = result.domain.dims\n"
+        "    b = result.domain.dims\n"
+        "    assert isinstance(result, QuantityTensor)\n"
+        "    c = result.domain.dims\n"
+        "    result = other\n"
+        "    return result.domain.dims\n"
+    )
+    expected = source.replace("a = result.domain.dims", "a = result.domain.axes").replace(
+        "c = result.domain.dims", "c = result.domain.axes"
+    )
+    assert migrate_source(source, _RULES).source == expected
+    assert _diagnostics(source) == [
+        "Obsolete API name 'dims'; use 'axes' instead.",
+        "Obsolete API name 'dims'; use 'axes' instead.",
+    ]
+
+
+def test_local_guard_and_reassignment() -> None:
+    source = (
+        "from bilt import QuantityTensor\n"
+        "def read(model):\n"
+        "    result = model.output\n"
+        "    if isinstance(result, QuantityTensor):\n"
+        "        a = result.domain.dims\n"
+        "        result = other\n"
+        "        b = result.domain.dims\n"
+        "    return result.domain.dims\n"
+    )
+    assert migrate_source(source, _RULES).source == source.replace("a = result.domain.dims", "a = result.domain.axes")
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."]
+
+
+def test_dimension_docstring_does_not_block_import_rename() -> None:
+    source = (
+        '"""Calculate over a scenario dimension."""\n'
+        "from bilt import QuantityTensor, dim, tensor\n"
+        "scenario = dim('time')\n"
+    )
+    expected = source.replace("dim, tensor", "axis, tensor").replace("dim('time')", "axis('time')")
+    assert migrate_source(source, _RULES).source == expected
+
+
+def test_dynamic_access_retains_lint_compatible_alias() -> None:
+    source = (
+        "from bilt import QuantityTensor, dim, tensor\n"
+        "scenario = dim('time')\n"
+        "def read(model, name):\n"
+        "    return getattr(model, name)\n"
+    )
+    expected = source.replace(
+        "from bilt import QuantityTensor, dim, tensor",
+        "from bilt import QuantityTensor, tensor\nfrom bilt import axis as dim",
+    )
+    result = migrate_source(source, _RULES)
+    assert result.source == expected
+    assert not result.notes
+    assert not _diagnostics(result.source)
+    assert migrate_source(result.source, _RULES) == result

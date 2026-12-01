@@ -106,7 +106,10 @@ ordering, coordinates and broadcasting semantics are unchanged.
 The migration rewrites confidently recognised Bilt references; it does not
 rename unrelated attributes or arbitrary local variables. It may preserve
 an old local name as an alias, for example `from bilt import axis as dim`,
-when changing that binding is not safe. Tensor reduction and selection keywords
+when changing that binding is not safe. Simple retained aliases are separated
+from ordinary imports. Direct tensor type assertions and guards provide
+local type evidence; unresolved `.domain.dims` chains in Bilt-importing files
+are flagged for review rather than blindly rewritten. Tensor reduction and selection keywords
 are removed only when their order matches the positional signature; otherwise
 review the call manually. Review dynamic references, complex
 re-exports and accesses on values whose types cannot be established.

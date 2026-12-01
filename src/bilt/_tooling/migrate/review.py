@@ -3,7 +3,8 @@
 import ast
 import typing
 
-from bilt._tooling.source.lexical import LexicalVisitor
+from bilt._tooling.source.lexical import LexicalVisitor, import_entries
+from bilt._tooling.source.objects import ObjectVisitor
 from bilt._tooling.source.obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES
 
 if typing.TYPE_CHECKING:
@@ -122,5 +123,41 @@ def review_quantity_shapes(source: str) -> tuple[str, ...]:
     """Report syntactically identifiable shape-sensitive sites in migrated source."""
     tree = ast.parse(source)
     visitor = QuantityShapeReview(source, tree)
+    visitor.visit(tree)
+    return tuple(visitor.notes)
+
+
+class AxisAccessReview(ObjectVisitor):
+    """Report unresolved domain-axis access without guessing the receiver type."""
+
+    def __init__(self, source: str, tree: ast.Module) -> None:
+        super().__init__(source, tree)
+        self.notes: list[str] = []
+
+    @typing.override
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        self.generic_visit(node)
+        if (
+            node.attr == "dims"
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "domain"
+            and self.object_kind(node.value) is None
+        ):
+            self.notes.append(f"{node.lineno}: review unresolved .domain.dims access; use .axes for a Bilt domain")
+
+
+def review_axis_access(source: str) -> tuple[str, ...]:
+    """Flag suspicious unresolved chains only in files that import Bilt."""
+    if ".dims" not in source:
+        return ()
+    tree = ast.parse(source)
+    if not any(
+        reference == "bilt" or reference.startswith("bilt.")
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for _, reference, _ in import_entries(node)
+    ):
+        return ()
+    visitor = AxisAccessReview(source, tree)
     visitor.visit(tree)
     return tuple(visitor.notes)

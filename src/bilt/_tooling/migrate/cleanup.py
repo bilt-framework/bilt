@@ -12,12 +12,17 @@ if typing.TYPE_CHECKING:
 _DYNAMIC = frozenset({"__all__", "globals", "locals", "vars", "eval", "exec", "__import__", "getattr"})
 
 
+def string_identifiers(value: str) -> set[str]:
+    """Conservative identifier tokens in quoted annotations, exports and other strings."""
+    return set(re.findall(r"\b\w+\b", value))
+
+
 def _references(tree: ast.Module) -> set[str]:
     """Overapproximate references, including quoted annotations and string exports."""
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            names.update(re.findall(r"\b\w+\b", node.value))
+            names.update(string_identifiers(node.value))
     return names
 
 
