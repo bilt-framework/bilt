@@ -4,7 +4,7 @@ import ast
 import typing
 from dataclasses import dataclass
 
-from bilt._tooling.migrate.cleanup import has_dynamic_access
+from bilt._tooling.migrate.cleanup import has_dynamic_access, string_identifiers
 
 if typing.TYPE_CHECKING:
     from bilt._tooling.migrate.engine import MigrationContext, MigrationNode
@@ -24,7 +24,7 @@ def _local_references(node: ast.ImportFrom, old: str, new: str, context: Migrati
         return None
     references: list[ast.Name] = []
     for item in ast.walk(context.tree):
-        if isinstance(item, ast.Constant) and isinstance(item.value, str) and old in item.value:
+        if isinstance(item, ast.Constant) and isinstance(item.value, str) and old in string_identifiers(item.value):
             return None
         if isinstance(item, ast.Name) and item.id == old:
             if (
@@ -42,6 +42,7 @@ class RenameApiRule:
     renames: ApiRenames
 
     def __call__(self, node: MigrationNode, context: MigrationContext) -> None:
+        retained_alias = False
         for match in self.renames.matches(node, context):
             if match.reason is not None:
                 context.note(match.node, match.reason)
@@ -54,6 +55,7 @@ class RenameApiRule:
                 references = _local_references(node, match.old, match.new, context)
                 if references is None:
                     replacement = f"{match.new} as {match.old}"
+                    retained_alias = True
                 elif context.editor.replace_identifier(match.node, match.old, replacement):
                     context.names.add(match.new)
                     for reference in references:
@@ -64,3 +66,5 @@ class RenameApiRule:
             context.editor.replace_identifier(
                 match.node, match.old, replacement, at_end=isinstance(match.node, ast.Attribute)
             )
+        if retained_alias and isinstance(node, ast.ImportFrom):
+            context.editor.split_import_aliases(node)

@@ -48,18 +48,18 @@ class SourceEditor:
             self.offsets[node.end_lineno - 1] + node.end_col_offset,
         )
 
-    def text(self, node: ast.expr) -> bytes:
+    def text(self, node: SourceNode) -> bytes:
         """Return original UTF-8 source bytes of an expression."""
         start, end = self._span(node)
         return self.source[start:end]
 
-    def render(self, node: ast.expr) -> bytes:
+    def render(self, node: SourceNode) -> bytes:
         """Render a source span including already planned edits to its children."""
         start, end = self._span(node)
         edits = [edit for edit in self.edits if start <= edit.start and edit.end <= end]
         return _apply_edits(self.source[start:end], edits, offset=start)
 
-    def replace(self, node: ast.expr, replacement: bytes, *, multiline: bool = False) -> bool:
+    def replace(self, node: SourceNode, replacement: bytes, *, multiline: bool = False) -> bool:
         """Replace an expression without discarding comments."""
         original = self.text(node)
         if b"#" in original or (not multiline and (b"\n" in original or b"\r" in original)):
@@ -83,6 +83,23 @@ class SourceEditor:
             return False
         self.edits.append(Edit(start, end, replacement.encode()))
         return True
+
+    def split_import_aliases(self, node: ast.ImportFrom) -> None:
+        """Separate retained aliases in a simple public import after identifier edits."""
+        original = self.text(node)
+        if node.col_offset or any(marker in original for marker in (b"#", b"\n", b"\r", b"(")):
+            return
+        statement = ast.parse(self.render(node).decode()).body[0]
+        if not isinstance(statement, ast.ImportFrom):
+            return
+        prefix = f"from {statement.module} import "
+        direct = [alias.name for alias in statement.names if alias.asname is None]
+        aliases = [f"{alias.name} as {alias.asname}" for alias in statement.names if alias.asname is not None]
+        if not direct or not aliases:
+            return
+        imports = [prefix + ", ".join(direct), *(prefix + alias for alias in aliases)]
+        newline = b"\r\n" if b"\r\n" in self.source else b"\n"
+        self.replace(node, newline.join(item.encode() for item in imports))
 
     def positionalize(self, keywords: tuple[ast.keyword, ...]) -> bool:
         """Remove ordered keyword labels atomically, preserving values and trivia."""

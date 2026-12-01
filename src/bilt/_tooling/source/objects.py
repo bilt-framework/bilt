@@ -145,7 +145,7 @@ class ObjectVisitor(LexicalVisitor):
         return members
 
     def _tensor_guard(self, test: ast.expr) -> tuple[str, InferredKind] | None:
-        """Recognise direct, unshadowed isinstance checks on stable parameters."""
+        """Recognise direct, unshadowed isinstance checks on visible names."""
         if (
             not isinstance(test, ast.Call)
             or not self.is_builtin_call(test, "isinstance")
@@ -154,10 +154,11 @@ class ObjectVisitor(LexicalVisitor):
         ):
             return None
         value, target = test.args
-        if (
-            not isinstance(value, ast.Name)
-            or value.id not in self.scope.parameter_members
-            or value.id in self.scope.bindings
+        if not isinstance(value, ast.Name):
+            return None
+        scope = self.scope
+        if value.id not in scope.parameter_members and (
+            value.id not in scope.bindings or (scope.allowed is not None and value.id not in scope.allowed)
         ):
             return None
         targets = target.elts if isinstance(target, ast.Tuple) else (target,)
@@ -180,12 +181,29 @@ class ObjectVisitor(LexicalVisitor):
         allowed = scope.allowed
         if allowed is not None:
             scope.allowed = allowed | {name}
+        had_binding = name in scope.bindings
+        previous = scope.bindings.get(name)
         scope.bindings[name] = kind
         try:
             yield
         finally:
-            scope.bindings.pop(name, None)
+            # Retain assignments in the branch for the lexical control-flow join.
+            if scope.bindings.get(name) is kind:
+                if had_binding:
+                    scope.bindings[name] = previous
+                else:
+                    scope.bindings.pop(name, None)
             scope.allowed = allowed
+
+    @typing.override
+    def visit_Assert(self, node: ast.Assert) -> None:
+        self.generic_visit(node)
+        guard = self._tensor_guard(node.test)
+        if guard is not None:
+            name, kind = guard
+            self.scope.bindings[name] = kind
+            if self.scope.allowed is not None:
+                self.scope.allowed = self.scope.allowed | {name}
 
     def object_kind(self, node: ast.expr) -> str | None:
         binding = self.binding(node)

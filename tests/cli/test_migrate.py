@@ -440,3 +440,38 @@ def test_cli_axis_preview_and_write(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert path.read_text(encoding="utf-8") == original.replace("dim", "axis")
     assert main(["migrate", str(path), "--write"]) == 0
     assert "Updated 0 file(s)" in capsys.readouterr().out
+
+
+def test_unresolved_axis_chain_reports_manual_review() -> None:
+    source = "from bilt import QuantityTensor\nresult = model.output\naxes = result.domain.dims\n"
+    result = migrate_source(source)
+    assert result.source == source
+    assert result.notes == ("3: review unresolved .domain.dims access; use .axes for a Bilt domain",)
+
+
+def test_unrelated_axis_chain_is_not_migrated() -> None:
+    source = "from unrelated import result\naxes = result.domain.dims\n"
+    result = migrate_source(source)
+    assert result.source == source
+    assert not result.notes
+
+
+def test_fuels_model_output_and_import_migration() -> None:
+    source = (
+        "from bilt import QuantityTensor, dim, tensor\n"
+        "scenario = dim('time')\n"
+        "def check(model):\n"
+        "    result = model.output\n"
+        "    assert isinstance(result, QuantityTensor)\n"
+        "    assert result.domain.dims == (scenario,)\n"
+        "def read(model, name):\n"
+        "    return getattr(model, name)\n"
+    )
+    expected = source.replace(
+        "from bilt import QuantityTensor, dim, tensor",
+        "from bilt import QuantityTensor, tensor\nfrom bilt import axis as dim",
+    ).replace(".dims", ".axes")
+    result = migrate_source(source)
+    assert result.source == expected
+    assert not result.notes
+    assert migrate_source(result.source) == result
