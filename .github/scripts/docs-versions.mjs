@@ -1,0 +1,145 @@
+// Build the stable, preview and development documentation from isolated Git worktrees.
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const baseUrl = "https://bilt-framework.github.io/bilt/";
+
+// Keep this in sync with the release-wheels.yml matrix.
+const platforms = ["manylinux_2_28_x86_64", "macosx_10_12_x86_64", "macosx_11_0_arm64", "win_amd64"];
+
+function parseTag(tag) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?$/.exec(tag);
+  if (!match) return null;
+  const [, major, minor, patch, phase, serial] = match;
+  return {
+    version: tag.replace(/^v/, ""),
+    order: [Number(major), Number(minor), Number(patch), { a: 0, b: 1, rc: 2 }[phase] ?? 3, Number(serial ?? 0)],
+    prerelease: Boolean(phase),
+  };
+}
+
+function compare(a, b) {
+  for (let i = 0; i < a.order.length; i++) {
+    if (a.order[i] !== b.order[i]) return a.order[i] - b.order[i];
+  }
+  return 0;
+}
+
+function completeWheels(release, version) {
+  return platforms.every(platform => release.assets.some(asset =>
+    asset.name === "bilt-" + version + "-cp315-abi3-" + platform + ".whl" &&
+    asset.state === "uploaded" && /^sha256:[a-f0-9]{64}$/.test(asset.digest ?? "")
+  ));
+}
+
+export function selectVersions(pages) {
+  const releases = pages.flat().filter(release => !release.draft).flatMap(release => {
+    const parsed = parseTag(release.tag_name);
+    if (!parsed || parsed.prerelease !== release.prerelease || !completeWheels(release, parsed.version)) return [];
+    return [{ ...parsed, tag: release.tag_name }];
+  }).sort((a, b) => compare(b, a));
+  const stable = releases.find(release => !release.prerelease);
+  if (!stable) throw new Error("No published stable release with a complete wheel set");
+  const preview = releases.find(release => release.prerelease && compare(release, stable) > 0);
+  return [
+    { kind: "stable", label: "Stable " + stable.version, version: stable.version, ref: "refs/tags/" + stable.tag, path: "" },
+    ...(preview ? [{ kind: "preview", label: "Preview " + preview.version, version: preview.version, ref: "refs/tags/" + preview.tag, path: "preview/" }] : []),
+    { kind: "dev", label: "Development (main)", ref: "HEAD", path: "dev/" },
+  ];
+}
+
+// Use native Zensical navigation and a versioned site title; no generated HTML rewriting.
+export function configureDocs(config, current, versions) {
+  if (!/^site_name\s*=/m.test(config) || !/^site_url\s*=/m.test(config) || !/^nav\s*=\s*\[/m.test(config)) {
+    throw new Error("Unsupported Zensical configuration");
+  }
+  const links = versions.filter(version => version.kind !== current.kind)
+    .map(version => "    { " + JSON.stringify(version.label) + " = " + JSON.stringify(baseUrl + version.path) + " },")
+    .join("\n");
+  return config
+    .replace(/^site_name\s*=.*$/m, "site_name = " + JSON.stringify("Bilt — " + current.label))
+    .replace(/^site_url\s*=.*$/m, "site_url = " + JSON.stringify(baseUrl + current.path))
+    .replace(/^nav\s*=\s*\[/m, "nav = [\n" + links);
+}
+
+export function versionNotice(current, versions) {
+  const others = versions.filter(version => version.kind !== current.kind)
+    .map(version => "[" + version.label + "](" + baseUrl + version.path + ")").join(" · ");
+  const status = current.kind === "dev" ? "Unreleased development documentation. APIs may change."
+    : current.kind === "preview" ? "Release candidate documentation. APIs may change before the stable release."
+      : "Documentation for the latest stable package.";
+  return "**" + current.label + "** — " + status + "\n\nOther versions: " + others;
+}
+
+export function installationFor(current, source) {
+  const command = "uv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt";
+  if (current.kind === "stable") return source;
+  if (!source.includes(command)) throw new Error("Default installation command not found in first-model.md");
+  const replacement = current.kind === "preview"
+    ? command.replace("uv add bilt", 'uv add "bilt==' + current.version + '"')
+    : 'uv add "git+https://github.com/bilt-framework/bilt.git"';
+  const note = current.kind === "preview"
+    ? "**Preview:** pin this release candidate explicitly. Ordinary stable installation may select an older API."
+    : "**Development:** install from GitHub (requires a [Rust toolchain](https://www.rust-lang.org/tools/install)). The stable wheel may not provide the API described here.";
+  return source.replace(command, replacement).replace("## 1. Set up a project\n", "## 1. Set up a project\n\n" + note + "\n");
+}
+
+function run(command, args, cwd) {
+  execFileSync(command, args, { cwd, stdio: "inherit" });
+}
+
+function buildVersion(root, temporary, output, current, versions) {
+  const source = join(temporary, current.kind);
+  run("git", ["worktree", "add", "--detach", source, current.ref], root);
+  try {
+    const config = join(source, "zensical.toml");
+    writeFileSync(config, configureDocs(readFileSync(config, "utf8"), current, versions));
+    const home = join(source, "docs", "index.md");
+    const homeText = readFileSync(home, "utf8");
+    if (!homeText.startsWith("# Bilt\n")) throw new Error("Unexpected documentation homepage");
+    writeFileSync(home, homeText.replace("# Bilt\n", "# Bilt\n\n" + versionNotice(current, versions) + "\n"));
+    const tutorial = join(source, "docs", "getting-started", "first-model.md");
+    writeFileSync(tutorial, installationFor(current, readFileSync(tutorial, "utf8")));
+    run("rustup", ["toolchain", "install"], source);
+    run("uv", ["sync", "--locked", "--no-dev", "--extra", "jax", "--group", "docs"], source);
+    run("uv", ["run", "--no-sync", "zensical", "build", "--clean", "--strict"], source);
+    if (existsSync(join(source, "scripts", "check_docs_rendering.py"))) {
+      run("uv", ["run", "--no-sync", "python", "scripts/check_docs_rendering.py"], source);
+    }
+    const site = join(source, "site");
+    if (!existsSync(join(site, "index.html"))) throw new Error("Missing built documentation for " + current.label);
+    for (const reserved of ["dev", "preview", "packages"]) {
+      if (existsSync(join(site, reserved))) throw new Error("Documentation output uses reserved path: " + reserved);
+    }
+    const destination = join(output, current.path);
+    mkdirSync(destination, { recursive: true });
+    cpSync(site, destination, { recursive: true });
+  } finally {
+    run("git", ["worktree", "remove", "--force", source], root);
+  }
+}
+
+function buildSite(pages, output) {
+  const root = process.cwd();
+  const temporary = mkdtempSync(join(tmpdir(), "bilt-docs-"));
+  const versions = selectVersions(pages);
+  try {
+    // Stage the entire site before replacing the output directory.
+    const staged = join(temporary, "site");
+    for (const version of versions) {
+      console.log("Building " + version.label + " from " + version.ref);
+      buildVersion(root, temporary, staged, version, versions);
+    }
+    rmSync(output, { recursive: true, force: true });
+    cpSync(staged, output, { recursive: true });
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  buildSite(JSON.parse(readFileSync(0, "utf8")), resolve("site"));
+}

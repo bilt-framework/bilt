@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { configureDocs, installationFor, selectVersions, versionNotice } from "./docs-versions.mjs";
+
+const platforms = ["manylinux_2_28_x86_64", "macosx_10_12_x86_64", "macosx_11_0_arm64", "win_amd64"];
+const release = (tag, options = {}) => ({
+  tag_name: tag, draft: false, prerelease: /(?:a|b|rc)\d+$/.test(tag),
+  assets: platforms.map(platform => ({
+    name: "bilt-" + tag.replace(/^v/, "") + "-cp315-abi3-" + platform + ".whl",
+    state: "uploaded", digest: "sha256:" + "a".repeat(64),
+  })),
+  ...options,
+});
+
+test("select highest complete stable and newer prerelease by numeric version across pages", () => {
+  const incomplete = release("0.6.0");
+  incomplete.assets.pop();
+  const versions = selectVersions([
+    [release("0.4.9"), release("0.4.10"), incomplete, release("0.7.0rc1", { draft: true })],
+    [release("0.5.0rc2"), release("v0.5.0rc10"), release("0.4.11rc1", { assets: [] })],
+  ]);
+  assert.deepEqual(versions.map(({ kind, ref, path }) => ({ kind, ref, path })), [
+    { kind: "stable", ref: "refs/tags/0.4.10", path: "" },
+    { kind: "preview", ref: "refs/tags/v0.5.0rc10", path: "preview/" },
+    { kind: "dev", ref: "HEAD", path: "dev/" },
+  ]);
+});
+
+test("omit preview after stable promotion; reject missing complete stable", () => {
+  assert.deepEqual(selectVersions([[release("0.5.0"), release("0.5.0rc1")]]).map(v => v.kind), ["stable", "dev"]);
+  assert.throws(() => selectVersions([[release("0.5.0rc1")]]), /No published stable/);
+  const broken = release("0.5.0");
+  broken.assets[0].digest = null;
+  assert.throws(() => selectVersions([[broken]]), /No published stable/);
+});
+
+test("version navigation, canonical site URLs and notices follow the selected channels", () => {
+  const versions = selectVersions([[release("0.4.1"), release("0.5.0rc1")]]);
+  const config = '[project]\nsite_name = "Bilt"\nsite_url = "https://bilt-framework.github.io/bilt/"\nnav = [\n    { "Home" = "index.md" },\n]\n';
+  const preview = configureDocs(config, versions[1], versions);
+  assert.match(preview, /site_name = "Bilt — Preview 0.5.0rc1"/);
+  assert.match(preview, /site_url = "https:\/\/bilt-framework.github.io\/bilt\/preview\/"/);
+  assert.match(preview, /"Stable 0.4.1" = "https:\/\/bilt-framework.github.io\/bilt\/"/);
+  assert.match(preview, /"Development \(main\)" = "https:\/\/bilt-framework.github.io\/bilt\/dev\/"/);
+  assert.match(preview, /"Home" = "index.md"/);
+  assert.match(versionNotice(versions[2], versions), /Unreleased development documentation/);
+  const withoutPreview = selectVersions([[release("0.4.1")]]);
+  assert.doesNotMatch(configureDocs(config, withoutPreview[0], withoutPreview), /\/preview\//);
+});
+
+test("installation example matches the documentation channel", () => {
+  const versions = selectVersions([[release("0.4.1"), release("0.5.0rc1")]]);
+  const source = '## 1. Set up a project\n\nuv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt\n';
+  assert.equal(installationFor(versions[0], source), source);
+  assert.match(installationFor(versions[1], source), /uv add "bilt==0.5.0rc1"/);
+  assert.match(installationFor(versions[2], source), /uv add "git\+https:\/\/github.com\/bilt-framework\/bilt.git"/);
+});
