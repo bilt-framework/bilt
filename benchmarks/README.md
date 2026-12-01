@@ -528,3 +528,8 @@ coupled-group recognition works beyond the two-equation syngas example.
 ```sh
 uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_group_planning.py --benchmark-only --search-rounds=5 --timeout=30
 ```
+
+The routine coupled linear analysis and evaluation matrix also runs with timing
+disabled in pull-request CI. This verifies the benchmark input domains and
+analytic reference outputs under both Python and JAX after API migrations.
+The extended timing matrix remains a separate performance exercise.

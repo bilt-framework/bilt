@@ -39,7 +39,7 @@ From a checkout of Bilt, use the bundled script for a repeatable full check:
 bash .agents/skills/bilt-development/scripts/check.sh
 ```
 
-The script installs the locked environment, then verifies generated README illustrations, runs Ruff lint and format checks, Pyrefly, ty, pytest, the three structural-planning regression checks, Cargo format/lint/tests, the strict Zensical documentation build, rendered math and diagram verification and prek. It stops at the first failure. This mirrors the checks in `.github/workflows/check.yml`; keep the script in sync if CI changes. CI validates the script's shell syntax but runs its constituent checks separately, so it does not duplicate the full suite. A regression test compares the local uv/Cargo command sequence with CI.
+The script installs the locked environment, then verifies generated README illustrations, runs Ruff lint and format checks, Pyrefly, ty, pytest, the structural-planning and coupled linear benchmark correctness checks, Cargo format/lint/tests, the strict Zensical documentation build, rendered math and diagram verification and prek. It stops at the first failure. This mirrors the checks in `.github/workflows/check.yml`; keep the script in sync if CI changes. CI validates the script's shell syntax but runs its constituent checks separately, so it does not duplicate the full suite. A regression test compares the local uv/Cargo command sequence with CI.
 
 For quicker iteration, run the relevant checks individually, for example:
 

@@ -55,7 +55,8 @@ def _evaluate(
     with EvaluationContext() as evaluation:
         evaluation.domains.bind_all(values.values())
         inputs = {
-            name: value.domain if isinstance(value, Tensor) else Domain.scalar() for name, value in values.items()
+            name: value.domain if isinstance(value, Tensor | QuantityTensor) else Domain.scalar()
+            for name, value in values.items()
         }
         case = CausalizationStructuralAnalyzer(operations, backend).analyse(
             EvaluationRequest(output=output, input_domains=inputs)
