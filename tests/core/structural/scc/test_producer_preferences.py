@@ -30,7 +30,8 @@ if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCallable
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpansionSnapshot
-    from bilt.core._structural_analysis._plan import PlanStep
+    from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
+    from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
     from bilt.core._structural_analysis._realize import RealizationFailure
 
 
@@ -332,10 +333,23 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
 ) -> None:
     parent, child = _child_chain()
     original_hint = solver.preferred_child_matching
+    original_plan = solver.planning.plan_blocks
     original_required = SubSystemConstituent.required_inputs_for
     original_evaluation = child.get_evaluation
     offered: list[frozenset[str]] = []
     compiled: list[frozenset[str]] = []
+
+    def defer_answer(
+        assignments: collections.abc.Mapping[str, BiltModelConstituent],
+        available: set[str],
+        output: str,
+        *,
+        backend: Backend,
+        preferred_boundaries: PreferredChildBoundaries = None,
+    ) -> tuple[PlanBlock, ...]:
+        if output == "answer" and solver.is_child_boundary_probe():
+            raise solver.DeferredChildBoundaryError
+        return original_plan(assignments, available, output, backend=backend, preferred_boundaries=preferred_boundaries)
 
     def prefer(
         incidence: FullIncidenceGraph, available: set[str], structure: ExpansionSnapshot, output: str
@@ -367,6 +381,7 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
                 raise BiltExecutionPlanError(msg) from BiltUnsupportedNodeError(msg)
         return original_evaluation(request, backend)
 
+    monkeypatch.setattr(solver.planning, "plan_blocks", defer_answer)
     monkeypatch.setattr(solver, "preferred_child_matching", prefer)
     monkeypatch.setattr(SubSystemConstituent, "required_inputs_for", record_required)
     monkeypatch.setattr(child, "get_evaluation", compile_child)

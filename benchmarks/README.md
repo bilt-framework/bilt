@@ -551,15 +551,17 @@ the requested output. The scalar fixture isolates that mechanism from the
 tensor and mass-flow routes in the full
 [RWGS integration case in #575](https://github.com/bilt-framework/bilt/pull/575).
 
-The local planner projects the validated expanded producer directions onto
-immediate child ports. It gives one weighted matching a chance to use those
-boundaries. Settlement resolves the preferred ports and asks the child for a
-route from those inputs and any explicitly supplied ports. Plan construction,
-domain checks, and realisation still validate the result. If a boundary fails
-route discovery, settlement tries its ordinary routes. If the preferred plan
-fails construction or realisation, the analyser resumes ordinary matching and
-retains any compilation error as diagnostic context. Unavoidable cross-boundary
-coupling continues through the qualified planner.
+The first local matching tries established child inputs. If that would need
+speculative child search or cannot form a plan, the planner projects the
+validated expanded producer directions onto immediate child ports and tries
+one weighted matching with those input boundaries. Settlement resolves the
+preferred ports and asks the child for a route from those inputs and any
+explicitly supplied ports. Plan construction, domain checks, and realisation
+still validate the result. If a boundary fails route discovery, settlement
+tries its ordinary routes. If the preferred plan fails construction or
+realisation, the analyser resumes ordinary matching and retains any compilation
+error as diagnostic context. Unavoidable cross-boundary coupling continues
+through the qualified planner.
 
 Each fresh trial limits the search to **2,000 matching attempts** and **20,000
 dependency resolution entries**, including nested work. JSON metadata records

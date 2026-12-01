@@ -19,6 +19,7 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend import Backend
     from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 
 
@@ -28,7 +29,7 @@ def plan_blocks(
     output: str,
     *,
     backend: Backend,
-    preferred_boundaries: collections.abc.Mapping[str, frozenset[str]] | None = None,
+    preferred_boundaries: PreferredChildBoundaries = None,
 ) -> tuple[PlanBlock, ...]:
     """Select target dependencies and preserve supported ordered blocks."""
     if output in available:
