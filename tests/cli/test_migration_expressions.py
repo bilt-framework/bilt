@@ -69,7 +69,7 @@ def _binary(node: ast.expr, context: MigrationContext) -> None:
         and not node.keywords
     ):
         left, right = node.args
-        context.replace_binary(node, left, "*", right)
+        context.editor.replace_binary(node, left, "*", right)
 
 
 def test_nested_edits_preserve_grouping() -> None:

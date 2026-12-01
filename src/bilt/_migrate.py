@@ -62,7 +62,7 @@ def _rewrite_quantity(node: ast.Call, context: MigrationContext) -> bool:
     if args is None or tuple(args) != ("value", "unit"):
         return False
     value, unit = args.values()
-    return context.replace_binary(node, value, "*", unit)
+    return context.editor.replace_binary(node, value, "*", unit)
 
 
 def _rewrite_tensor(node: ast.Call, context: MigrationContext, kind: str) -> bool:
@@ -73,15 +73,16 @@ def _rewrite_tensor(node: ast.Call, context: MigrationContext, kind: str) -> boo
         return False
     if kind == QUANTITY_TENSOR and "unit" not in args:
         return False
-    if b"#" in context.text(node):
+    if b"#" in context.editor.text(node):
         return False
     factory = context.ensure_import("bilt", "tensor")
     parts = [
-        (("values" if name == "value" else name).encode() + b"=" + context.render(arg)) for name, arg in args.items()
+        (("values" if name == "value" else name).encode() + b"=" + context.editor.render(arg))
+        for name, arg in args.items()
     ]
     if scalar and next(iter(args)) == "value":
-        parts[0] = context.render(args["value"])
-    return context.replace_expression(node, factory + b"(" + b", ".join(parts) + b")")
+        parts[0] = context.editor.render(args["value"])
+    return context.editor.replace_expression(node, factory + b"(" + b", ".join(parts) + b")")
 
 
 def _migrate_constructor(node: ast.expr, context: MigrationContext) -> None:
@@ -102,9 +103,9 @@ def _simplify_quantity_union(node: ast.expr, context: MigrationContext) -> None:
     left = context.resolve(node.left)
     right = context.resolve(node.right)
     if left in QUANTITY_TYPES and right == QUANTITY_TENSOR:
-        context.replace_expression(node, context.render(node.left))
+        context.editor.replace_expression(node, context.editor.render(node.left))
     elif right in QUANTITY_TYPES and left == QUANTITY_TENSOR:
-        context.replace_expression(node, context.render(node.right))
+        context.editor.replace_expression(node, context.editor.render(node.right))
 
 
 def _migrate_dimensioned_tensor_annotation(node: ast.expr, context: MigrationContext) -> None:
@@ -122,7 +123,7 @@ def _migrate_dimensioned_tensor_annotation(node: ast.expr, context: MigrationCon
     for item in metadata:
         path = context.resolve(item)
         if path is not None and path.startswith("bilt.units.dimensions.") and path.rsplit(".", 1)[-1] in _DIMENSIONS:
-            context.replace(base, context.ensure_import("bilt", "QuantityTensor"))
+            context.editor.replace(base, context.ensure_import("bilt", "QuantityTensor"))
             return
 
 
@@ -140,7 +141,7 @@ def _migrate_tensor_runtime_check(node: ast.expr, context: MigrationContext) -> 
     members = context.scope.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
     if TENSOR in members and members & (QUANTITY_TYPES | {QUANTITY_TENSOR}):
         quantity_tensor = context.ensure_import("bilt", "QuantityTensor")
-        if context.replace(target, b"(" + context.text(target) + b", " + quantity_tensor + b")"):
+        if context.editor.replace(target, b"(" + context.editor.text(target) + b", " + quantity_tensor + b")"):
             return
     context.note(node, "review Tensor runtime check for unit-bearing values")
 
