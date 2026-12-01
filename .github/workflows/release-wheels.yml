@@ -99,12 +99,7 @@ jobs:
           fi
           uv venv --python 3.15 .wheel-test
           uv pip install --python .wheel-test --only-binary :all: "${wheels[0]}"
-          mkdir .wheel-project
-          for name in model legacy smoke; do
-            cp ".release-tools/.github/scripts/wheel-$name.py.txt" ".wheel-project/$name.py"
-          done
-          cd .wheel-project
-          uv run --no-project --python ../.wheel-test python -I smoke.py "$version" "$require_migrate"
+          uv run --no-project --python .wheel-test python -I .release-tools/.github/scripts/wheel-smoke.py.txt "$version" "$require_migrate"
 
       - name: Upload wheel
         uses: actions/upload-artifact@v4

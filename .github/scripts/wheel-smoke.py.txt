@@ -1,10 +1,12 @@
 # Runs with the installed wheel's interpreter, outside the source checkout.
 import importlib.metadata
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import bilt
 import bilt._native
@@ -15,23 +17,34 @@ assert Path(bilt.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
 assert Path(bilt._native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
 
 cli = Path(sysconfig.get_path("scripts")) / ("bilt.exe" if os.name == "nt" else "bilt")
+fixtures = Path(__file__).resolve().parent
 
+# The checker discovers a project's root via pyproject.toml. Do not place the
+# consumer project inside the repository or use a non-importable module path.
+with TemporaryDirectory(prefix="bilt-wheel-") as directory:
+    project = Path(directory)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "bilt-wheel-smoke"\nversion = "0.0.0"\n',
+        encoding="utf-8",
+    )
+    shutil.copyfile(fixtures / "wheel-model.py.txt", project / "model.py")
 
-def run(*args):
-    return subprocess.run(args, check=True, capture_output=True, text=True)
+    def run(*args):
+        print("Running:", *args, flush=True)
+        subprocess.run(args, cwd=project, check=True)
 
-
-run(sys.executable, "-I", "model.py")
-run(str(cli), "check", "model.py")
-if require_migrate == "true":
-    legacy = Path("legacy.py")
-    original = legacy.read_bytes()
-    run(str(cli), "migrate", "legacy.py")
-    assert legacy.read_bytes() == original
-    run(str(cli), "migrate", "legacy.py", "--write")
-    migrated = legacy.read_bytes()
-    assert migrated != original
-    run(sys.executable, "-I", "legacy.py")
-    run(str(cli), "migrate", "legacy.py", "--write")
-    assert legacy.read_bytes() == migrated
+    run(sys.executable, "-I", "model.py")
+    run(str(cli), "check", "model.py")
+    if require_migrate == "true":
+        legacy = project / "legacy.py"
+        shutil.copyfile(fixtures / "wheel-legacy.py.txt", legacy)
+        original = legacy.read_bytes()
+        run(str(cli), "migrate", "legacy.py")
+        assert legacy.read_bytes() == original
+        run(str(cli), "migrate", "legacy.py", "--write")
+        migrated = legacy.read_bytes()
+        assert migrated != original
+        run(sys.executable, "-I", "legacy.py")
+        run(str(cli), "migrate", "legacy.py", "--write")
+        assert legacy.read_bytes() == migrated
 print("Installed wheel passed model, quantity, tensor and CLI smoke tests:", expected)
