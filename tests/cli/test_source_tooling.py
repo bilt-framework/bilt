@@ -252,3 +252,92 @@ def test_package_module_alias_remains_resolvable(tmp_path: Path) -> None:
     found = discover(tmp_path, tmp_path, ())
     assert len(found.errors) == 1
     assert found.errors[0].startswith("consumer.py:2:1: error: BILT104 ")
+
+
+@pytest.mark.parametrize(
+    ("guard_import", "guard"),
+    (
+        ("from typing import TYPE_CHECKING", "TYPE_CHECKING"),
+        ("from typing import TYPE_CHECKING as TC", "TC"),
+        ("import typing as t", "t.TYPE_CHECKING"),
+    ),
+)
+def test_type_only_quantity_union_in_function_annotation(guard_import: str, guard: str) -> None:
+    source = (
+        f"{guard_import}\nif {guard}:\n    from bilt import Quantity, QuantityTensor\n"
+        "def run(value: Quantity | QuantityTensor) -> QuantityTensor | Quantity:\n    return value\n"
+    )
+    migrated = migrate_source(source)
+    assert migrated.source == (
+        f"{guard_import}\nif {guard}:\n    from bilt import Quantity\n"
+        "def run(value: Quantity) -> Quantity:\n    return value\n"
+    )
+    assert not migrated.notes
+    assert migrate_source(migrated.source) == migrated
+
+
+def test_type_only_quantity_union_in_class_annotation() -> None:
+    source = (
+        "from typing import TYPE_CHECKING\nfrom bilt import Quantity\n"
+        "if TYPE_CHECKING:\n    from bilt import QuantityTensor, Tensor\n"
+        "class Data:\n    value: Quantity | QuantityTensor\n    date: Tensor\n"
+    )
+    migrated = migrate_source(source)
+    assert "    value: Quantity\n" in migrated.source
+    assert "    from bilt import Tensor\n" in migrated.source
+    assert not migrated.notes
+
+
+def test_qualified_type_only_quantity_union() -> None:
+    source = (
+        "import typing\nif typing.TYPE_CHECKING:\n    import bilt as b\n"
+        "def run() -> b.Quantity | b.QuantityTensor:\n    return value\n"
+    )
+    assert "def run() -> b.Quantity:" in migrate_source(source).source
+
+
+def test_type_only_imports_do_not_supply_runtime_evidence() -> None:
+    source = (
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from bilt import Quantity, QuantityTensor\n"
+        "x = Quantity(2, meter)\nalias = Quantity | QuantityTensor\n"
+        "def run(value: Quantity | QuantityTensor = Quantity(2, meter)):\n    return Quantity(3, meter)\n"
+    )
+    migrated = migrate_source(source)
+    assert migrated.source == source.replace("value: Quantity | QuantityTensor", "value: Quantity")
+    assert not _codes(source)
+    assert not _codes(migrated.source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "if TYPE_CHECKING:\n    from bilt import Quantity, QuantityTensor\nx: Quantity | QuantityTensor\n",
+        (
+            "from typing import TYPE_CHECKING\nTYPE_CHECKING = flag\n"
+            "if TYPE_CHECKING:\n    from bilt import Quantity, QuantityTensor\nx: Quantity | QuantityTensor\n"
+        ),
+        (
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n"
+            "    from bilt import Quantity, QuantityTensor\nelse:\n    from other import Quantity, QuantityTensor\n"
+            "x: Quantity | QuantityTensor\n"
+        ),
+        (
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from bilt import Quantity, QuantityTensor\n"
+            "from other import QuantityTensor\nx: Quantity | QuantityTensor\n"
+        ),
+        (
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from bilt import Quantity, QuantityTensor\n"
+            "class Data:\n    QuantityTensor = other\n    x: Quantity | QuantityTensor\n"
+        ),
+        (
+            "from typing import TYPE_CHECKING\nx: Quantity | QuantityTensor\n"
+            "if TYPE_CHECKING:\n    from bilt import Quantity, QuantityTensor\n"
+        ),
+        (
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from bilt import Quantity, QuantityTensor\n"
+            "x: Annotated[object, Quantity | QuantityTensor]\n"
+        ),
+    ),
+)
+def test_ambiguous_or_non_type_only_union_is_not_rewritten(source: str) -> None:
+    assert migrate_source(source).source == source
