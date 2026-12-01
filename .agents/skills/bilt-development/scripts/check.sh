@@ -31,7 +31,7 @@ run uv run ty check
 run uv run pytest --durations=100 --durations-min=0.01
 
 # Exercise the structural-planning regression checks used in CI.
-run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_nested_coupled_plan_search.py --benchmark-disable --search-rounds=1 --timeout=30
+run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_nested_coupled_plan_search.py benchmarks/test_subsystem_boundary_search.py --benchmark-disable --search-rounds=1 --timeout=30
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_group_planning.py --benchmark-disable --search-rounds=1 --timeout=30
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_coupled_linear_evaluation.py benchmarks/test_linear_benchmark.py --benchmark-disable --search-rounds=1 --timeout=30
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py --benchmark-disable --timeout=30

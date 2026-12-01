@@ -533,3 +533,43 @@ The routine coupled linear analysis and evaluation matrix also runs with timing
 disabled in pull-request CI. This verifies the benchmark input domains and
 analytic reference outputs under both Python and JAX after API migrations.
 The extended timing matrix remains a separate performance exercise.
+
+## Subsystem boundary selection
+
+`test_subsystem_boundary_search.py` projects the RWGS outlet onto a scalar
+hydrogen channel. The nested formulation has eleven equations and one child
+containing the reaction and material balances. The flat control inlines those
+balances and removes the port aliases. Both use the same supplied inputs. The
+carbon recycle balance gives a reactor feed of 80/3. Half reacts, so the
+hydrogen target is `(40/3) * 0.8 * 2 = 64/3`. With half the outlet hydrogen
+recycled, the expected outlet is **128/3** in both formulations.
+
+Expanded structural analysis can identify suitable producers without fixing the
+inputs offered to each child route. While the parent carbon cycle is unsettled,
+local settlement can offer sibling ports that have assignments but are still
+unavailable. A reversible child balance can consume one of those ports and
+create a route that feeds back into the requested output. The planner rejects
+the resulting dependencies and explores alternative matchings. This scalar
+fixture isolates that mechanism from the tensor and mass-flow routes present
+in the full [RWGS integration case in #575](https://github.com/bilt-framework/bilt/pull/575).
+
+Each fresh trial limits the search to **2,000 matching attempts** and **20,000
+dependency resolution entries**, including nested work. JSON metadata records
+both counts and the number of planning rejections. The flat control must return
+the reference value. The nested case can either return that verified value or
+report `status=budget_exceeded` with the counter that reached its limit and no
+computed outlet. Other failures fail the trial. The elapsed time includes the
+counters and is diagnostic. CI checks one round with timing disabled.
+
+```sh
+PYTHONHASHSEED=0 uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_subsystem_boundary_search.py --benchmark-only --timeout=30 --benchmark-json=subsystem-boundary.json
+```
+
+The first baseline recorded these work counts with the fixture on both revisions.
+
+| Planner revision | Formulation | Outcome | Matchings | Resolution entries | Planning rejections |
+| --- | --- | --- | ---: | ---: | ---: |
+| `main` (`d2177f4c`) | Flat | Solved | 1 | 38 | 0 |
+| `main` (`d2177f4c`) | Nested | Matching budget exhausted | 2,000 | 13,575 | 1,994 |
+| [#577](https://github.com/bilt-framework/bilt/pull/577) (`050e7929`) | Flat | Solved | 1 | 20 | 0 |
+| #577 (`050e7929`) | Nested | Matching budget exhausted | 2,000 | 8,634 | 1,992 |
