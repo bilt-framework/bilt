@@ -14,7 +14,13 @@ cd my-bilt-project
 uv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
 ```
 
-Wheels are published for Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. If no compatible wheel is available, or you need unreleased changes, install from source instead with a [Rust toolchain](https://www.rust-lang.org/tools/install):
+Wheels are published for Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. The index includes published prereleases as well as stable releases. Normal uv resolution prefers stable releases. To test a release candidate, explicitly pin its version once published:
+
+```sh
+uv add "bilt==0.5.0rc1" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
+```
+
+If no compatible wheel is available, or you need unreleased changes, install from source instead with a [Rust toolchain](https://www.rust-lang.org/tools/install):
 
 ```sh
 uv add "git+https://github.com/bilt-framework/bilt.git"

@@ -13,14 +13,20 @@ const page = (title, links) =>
 export function generateIndex(pages, output, repository) {
   const wheels = new Map();
   for (const release of pages.flat()) {
-    if (release.draft || release.prerelease) continue;
+    if (release.draft) continue;
     for (const asset of release.assets) {
       if (asset.state !== "uploaded" || !/^bilt-[A-Za-z0-9_.+-]+\.whl$/.test(asset.name)) continue;
+      // Wheel filenames carry the version used by Python package resolvers.
+      // Follow the release workflow's tag convention (an optional v prefix).
+      const version = release.tag_name?.replace(/^v/, "");
+      if (!version || asset.name.split("-")[1] !== version) {
+        throw new Error(`Wheel version does not match release tag: ${asset.name}`);
+      }
       const url = new URL(asset.browser_download_url);
+      const expectedPath = `/${repository}/releases/download/${release.tag_name}/${asset.name}`;
       if (url.origin !== "https://github.com" ||
-          !url.pathname.startsWith(`/${repository}/releases/download/`) ||
-          decodeURIComponent(url.pathname.split("/").at(-1)) !== asset.name ||
-          url.search || url.hash) {
+          decodeURIComponent(url.pathname) !== expectedPath ||
+          url.username || url.password || url.search || url.hash) {
         throw new Error(`Unexpected asset URL for ${asset.name}`);
       }
       if (!/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? "")) {

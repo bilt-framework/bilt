@@ -17,7 +17,13 @@ cd my-bilt-project
 uv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
 ```
 
-The index targets Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. It serves stable releases only. For unreleased changes or an unsupported platform, install from GitHub with a [Rust toolchain](https://www.rust-lang.org/tools/install):
+The index targets Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. It serves both stable releases and published prereleases. Normal uv resolution prefers stable releases; to test a release candidate, pin its exact version once published (for example, `0.5.0rc1`):
+
+```sh
+uv add "bilt==0.5.0rc1" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
+```
+
+For unreleased changes or an unsupported platform, install from GitHub with a [Rust toolchain](https://www.rust-lang.org/tools/install):
 
 ```sh
 uv add "git+https://github.com/bilt-framework/bilt.git"
