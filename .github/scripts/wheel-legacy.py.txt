@@ -1,0 +1,6 @@
+# Intentionally obsolete source; the release test must migrate and run it.
+from bilt import Quantity
+from bilt.units import meter
+
+distance = Quantity(2.0, meter)
+assert distance.value == 2.0

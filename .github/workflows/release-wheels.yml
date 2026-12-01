@@ -6,6 +6,8 @@ on:
       - ".github/workflows/release-wheels.yml"
       - ".github/workflows/docs.yml"
       - ".github/scripts/package-index*"
+      - ".github/scripts/release-assets*"
+      - ".github/scripts/wheel-*"
       - "rust/**"
       - "Cargo.*"
       - "rust-toolchain.toml"
@@ -32,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: node --test .github/scripts/package-index.test.mjs
+      - run: node --test .github/scripts/package-index.test.mjs .github/scripts/release-assets.test.mjs
 
   build:
     name: Build wheel (${{ matrix.os }})
@@ -74,11 +76,30 @@ jobs:
           rust-toolchain: "1.99.1"
           args: --release --locked --out dist -i python3.15
 
+      - name: Check out release test tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - name: Test installed wheel
         run: |
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          test "${#wheels[@]}" -eq 1
+          wheel=$(basename "${wheels[0]}")
+          version=${wheel#bilt-}
+          version=${version%%-*}
+          require_migrate=false
+          if [[ -f src/bilt/_migrate.py || "$version" != 0.4.* ]]; then
+            require_migrate=true
+          fi
           uv venv --python 3.15 .wheel-test
-          uv pip install --python .wheel-test --only-binary :all: dist/*.whl
-          uv run --no-project --python .wheel-test python -c "import bilt; import bilt._native"
+          uv pip install --python .wheel-test --only-binary :all: "${wheels[0]}"
+          uv run --no-project --python .wheel-test python -I .release-tools/.github/scripts/wheel-smoke.py.txt "$version" "$require_migrate"
 
       - name: Upload wheel
         uses: actions/upload-artifact@v4
@@ -102,31 +123,31 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           pattern: wheel-*
           merge-multiple: true
           path: dist
 
-      - name: Upload wheels without replacing existing assets
-        run: |
-          set -euo pipefail
-          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false
-          version="${RELEASE_TAG#v}"
-          shopt -s nullglob
-          wheels=(dist/*.whl)
-          test "${#wheels[@]}" -eq 4
-          for wheel in "${wheels[@]}"; do
-            [[ "$(basename "$wheel")" == "bilt-$version-"* ]] || exit 1
-          done
-          # Never overwrite an existing release asset.
-          gh release upload "$RELEASE_TAG" "${wheels[@]}"
+      - name: Upload missing wheels without replacing existing assets
+        run: node .github/scripts/release-assets.mjs publish "$RELEASE_TAG" dist
 
   deploy:
-    name: Refresh documentation and package index
+    name: Dispatch documentation and index refresh from main
     needs: publish
+    runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/docs.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Dispatch Pages workflow
+        run: gh workflow run docs.yml --ref main --field release_tag="$RELEASE_TAG"
