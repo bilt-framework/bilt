@@ -88,6 +88,31 @@ The migration preserves argument evaluation order and leaves ambiguous
 expressions, shadowed names and protected comments for review rather than
 guessing. It may retain imports that cannot safely be removed.
 
+## Tensor axes rather than dimensions
+
+Bilt distinguishes named tensor axes from physical unit dimensions. Axis names,
+ordering, coordinates and broadcasting semantics are unchanged.
+
+| Earlier API | New API |
+| --- | --- |
+| `Dim` / `dim(name)` | `Axis` / `axis(name)` |
+| `Domain(dims=...)` | `Domain(axes=...)` |
+| `domain.dims` | `domain.axes` |
+| `CoordinateAxis.dimension` | `CoordinateAxis.axis` |
+| `CoordinateAxis(dimension=..., coordinates=...)` | `CoordinateAxis(axis=..., coordinates=...)` |
+| `coordinate_axis(dimension=..., coordinates=...)` | `coordinate_axis(axis=..., coordinates=...)` |
+| Named reduction/selection argument `dim` | Positional arguments, e.g. `x.sum(time)` or `x.isel(time, 0)` |
+
+The migration rewrites confidently recognised Bilt references; it does not
+rename unrelated attributes or arbitrary local variables. It may preserve
+an old local name as an alias, for example `from bilt import axis as dim`,
+when changing that binding is not safe. Tensor reduction and selection keywords
+are removed only when their order matches the positional signature; otherwise
+review the call manually. Review dynamic references, complex
+re-exports and accesses on values whose types cannot be established.
+`bilt check` reports recognised obsolete names as BILT107. Unit dimensions,
+`bilt.units.dimensions`, `Unit.dimension`, and NumPy-style `ndim` are unchanged.
+
 ## Check shape-sensitive code
 
 The shape-independent quantity protocol exposes `value` as `Number`.

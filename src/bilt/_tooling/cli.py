@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     checker.add_argument("path", nargs="?", type=Path, default=Path(), help="File or directory to check")
     checker.add_argument("--config", type=Path, help="Alternative pyproject.toml")
     checker.add_argument("--module", action="append", dest="modules", help="Module/package to check (repeatable)")
-    migration = commands.add_parser("migrate", help="Preview migration to the quantity protocol API")
+    migration = commands.add_parser("migrate", help="Preview migration to the Bilt 0.5 API")
     migration.add_argument("path", nargs="?", type=Path, default=Path(), help="Python file or directory")
     migration.add_argument("--config", type=Path, help="Alternative pyproject.toml")
     migration.add_argument("--write", action="store_true", help="Apply safe changes to source files")

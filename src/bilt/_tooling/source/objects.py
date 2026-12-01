@@ -3,12 +3,14 @@
 import ast
 import typing
 from collections import Counter
+from contextlib import contextmanager
 
 from bilt._tooling.source.lexical import InferredKind, LexicalVisitor
-from bilt._tooling.source.obsolete_api import QUANTITY_KINDS
+from bilt._tooling.source.obsolete_api import QUANTITY_KINDS, QUANTITY_TENSOR, TENSOR
 
 if typing.TYPE_CHECKING:
     import symtable
+    from collections.abc import Generator
 
     from bilt._tooling.source.lexical import Binding
 
@@ -37,12 +39,22 @@ _FACTORIES = {
     "bilt.dim": "bilt.Dim",
     "bilt.axis": "bilt.Axis",
     "bilt.coordinate_axis": "bilt.CoordinateAxis",
+    "bilt.symbolic.dim": "bilt.Dim",
+    "bilt.symbolic.axis": "bilt.Axis",
+    "bilt.symbolic.domain": "bilt.Domain",
+    "bilt.symbolic.as_domain": "bilt.Domain",
+    "bilt.symbolic.CoordinateAxis": "bilt.CoordinateAxis",
+    "bilt.symbolic.coordinate_axis": "bilt.CoordinateAxis",
 }
 _PROPERTIES = {
     ("bilt.Tensor", "domain"): "bilt.Domain",
     ("bilt.QuantityTensor", "domain"): "bilt.Domain",
     ("bilt.QuantityTensor", "value"): "bilt.Tensor",
 }
+
+
+_TENSOR_KINDS = frozenset({TENSOR, QUANTITY_TENSOR})
+_ISINSTANCE_ARGS = 2
 
 
 def _stable_module_values(tree: ast.Module) -> set[str]:
@@ -131,6 +143,49 @@ class ObjectVisitor(LexicalVisitor):
         if not members and (kind := self.annotation_binding(node)) is not None:
             return {kind.name}
         return members
+
+    def _tensor_guard(self, test: ast.expr) -> tuple[str, InferredKind] | None:
+        """Recognise direct, unshadowed isinstance checks on stable parameters."""
+        if (
+            not isinstance(test, ast.Call)
+            or not self.is_builtin_call(test, "isinstance")
+            or len(test.args) != _ISINSTANCE_ARGS
+            or test.keywords
+        ):
+            return None
+        value, target = test.args
+        if (
+            not isinstance(value, ast.Name)
+            or value.id not in self.scope.parameter_members
+            or value.id in self.scope.bindings
+        ):
+            return None
+        targets = target.elts if isinstance(target, ast.Tuple) else (target,)
+        kinds = {self.resolve(item) for item in targets}
+        if not kinds or not kinds <= _TENSOR_KINDS:
+            return None
+        # Both tensor protocols share the domain and named-axis methods.
+        kind = QUANTITY_TENSOR if kinds == {QUANTITY_TENSOR} else TENSOR
+        return value.id, InferredKind(kind)
+
+    @typing.override
+    @contextmanager
+    def positive_guard(self, test: ast.expr) -> Generator[None]:
+        guard = self._tensor_guard(test)
+        if guard is None:
+            yield
+            return
+        name, kind = guard
+        scope = self.scope
+        allowed = scope.allowed
+        if allowed is not None:
+            scope.allowed = allowed | {name}
+        scope.bindings[name] = kind
+        try:
+            yield
+        finally:
+            scope.bindings.pop(name, None)
+            scope.allowed = allowed
 
     def object_kind(self, node: ast.expr) -> str | None:
         binding = self.binding(node)
