@@ -335,7 +335,7 @@ class LinearTrial:
             request = EvaluationRequest(
                 output=next(iter(expected)),
                 input_domains={
-                    name: value.domain if isinstance(value, Tensor) else Domain.scalar()
+                    name: value.domain if isinstance(value, Tensor | QuantityTensor) else Domain.scalar()
                     for name, value in inputs.items()
                 },
             )
@@ -412,6 +412,11 @@ def _synchronize(value: object, backend_name: str) -> None:
     """Include device completion, including ordered validation callbacks, in timing."""
     if backend_name != "jax":
         return
-    raw = value.values if isinstance(value, Tensor) else value.value if isinstance(value, Quantity) else value
+    if isinstance(value, Tensor | QuantityTensor):
+        raw = value.values
+    elif isinstance(value, Quantity):
+        raw = value.value
+    else:
+        raw = value
     jax.block_until_ready(raw)
     jax.effects_barrier()
