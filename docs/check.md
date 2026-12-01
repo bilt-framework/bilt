@@ -41,7 +41,7 @@ Use `2.0 * meter` rather than `Quantity(2.0, meter)`, and `tensor(value)` rather
 
 Evaluate models through declared system fields within implementation and backend contexts. If a feature is not available publicly, do not bypass the system interface.
 
-The source checks recognise direct imports, aliases, simple assignments, annotations and straightforward imports between selected files. They are not a complete Python type checker: dynamic dispatch, arbitrary factories and complex re-exports may escape detection. Ordinary methods on unrelated objects are not rejected merely because their names match internal Bilt methods.
+The source checks recognise direct imports, aliases, simple assignments, annotations and straightforward imports and re-export chains between selected files. They are not a complete Python type checker: dynamic dispatch, arbitrary factories and complex re-exports may escape detection. Ordinary methods on unrelated objects are not rejected merely because their names match internal Bilt methods.
 
 ## Migrate the old quantity API
 
@@ -55,7 +55,7 @@ uv run bilt migrate . --write --format
 uv run bilt check .
 ```
 
-Both commands use the same project source selection, default directory exclusions and `[tool.bilt.check].exclude` patterns. Use `--config` with either command to select an alternative configuration. Explicitly target a Python file or a normally skipped directory to migrate it. Symlinked files are skipped, and both commands reject an explicitly selected symlink.
+Both commands use the same project source selection, default directory exclusions and `[tool.bilt.check].exclude` patterns. Only `check` validates `modules` and `recursive`. Use `--config` with either command to select an alternative configuration. Explicitly target a Python file or a normally skipped directory to migrate it. Symlinked files are skipped, and both commands reject an explicitly selected symlink.
 
 The first command previews a unified diff without writing files. The second applies safe source edits. Use `--format` on the initial preview or write to format changed files with Ruff, if installed. The migration validates AST equivalence after formatting; it does not format unchanged files. Explicitly approved obsolete quantity and tensor imports are removed when their last apparent reference disappears, except for ambiguous or protected imports.
 BILT106 and the constructor migration rules share lexical reference analysis and obsolete API definitions. The checker can also recognise references re-exported by selected project files; migration does not automatically rewrite cross-module aliases. Unsupported constructor calls, including `Number(...)`, require manual review rather than guessing the intended value. The migration uses the shared source migration framework with the quantity protocol rule set. It does not import your models. It handles positional and ordered keyword quantity constructors, direct tensor constructors, scalar tensor factories, pointwise unions (including multiline unions without comments), and tensor annotations with directly imported physical dimensions. Required public imports are added automatically, using a fresh alias if necessary.

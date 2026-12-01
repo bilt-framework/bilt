@@ -6,9 +6,10 @@ import sys
 import typing
 from dataclasses import dataclass
 
+from bilt._errors import BiltCheckConfigurationError
 from bilt._lexical import LexicalVisitor
 from bilt._source_edit import SourceEditor
-from bilt._source_project import source_files
+from bilt._source_project import source_files, validate_target
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
@@ -105,15 +106,13 @@ def migrate(  # noqa: PLR0913 - independent selection, rewrite and review polici
     review: Callable[[str, str], tuple[str, ...]] | None = None,
 ) -> int:
     """Preview or apply source edits. Return 1 if manual review remains."""
-    if target.is_symlink() or not target.exists() or (target.is_file() and target.suffix != ".py"):
-        sys.stderr.write(f"{target}: expected an existing Python file or directory, not a symlink\n")
+    try:
+        target = validate_target(target, selection.root if selection is not None else None)
+    except BiltCheckConfigurationError as error:
+        sys.stderr.write(f"{error}\n")
         return 2
-    target = target.resolve()
     root = selection.root.resolve() if selection is not None else (target if target.is_dir() else target.parent)
     excludes = selection.excludes if selection is not None else ()
-    if not target.is_relative_to(root):
-        sys.stderr.write(f"{target}: expected a source inside {root}\n")
-        return 2
     changed = 0
     unresolved = 0
     for path in source_files(target, root, excludes):

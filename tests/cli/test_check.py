@@ -223,7 +223,7 @@ def test_invalid_configuration_is_a_usage_error(tmp_path: Path) -> None:
 
 def test_invalid_settings_raise_bilt_configuration_error() -> None:
     with pytest.raises(BiltCheckConfigurationError, match="modules"):
-        _settings({"tool": {"bilt": {"check": {"modules": 3}}}}, None)
+        _settings({"modules": 3}, None)
 
 
 def test_check_without_pyproject_discovers_models(tmp_path: Path) -> None:
