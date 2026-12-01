@@ -61,21 +61,20 @@ def test_contextual_grouping(source: str, expected: str) -> None:
     assert (encoded[:start] + result + encoded[end:]).decode() == expected
 
 
-class BinaryRule:
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if (
-            isinstance(node, ast.Call)
-            and context.resolve(node.func) == "example.old"
-            and len(node.args) == len(("left", "right"))
-            and not node.keywords
-        ):
-            left, right = node.args
-            context.replace_binary(node, left, "*", right)
+def _binary(node: ast.expr, context: MigrationContext) -> None:
+    if (
+        isinstance(node, ast.Call)
+        and context.resolve(node.func) == "example.old"
+        and len(node.args) == len(("left", "right"))
+        and not node.keywords
+    ):
+        left, right = node.args
+        context.replace_binary(node, left, "*", right)
 
 
 def test_nested_edits_preserve_grouping() -> None:
     source = "from example import old\nx = old(a, old(b + c, d))\n"
-    rules = (BinaryRule(),)
+    rules = (_binary,)
     result = migrate_source(source, rules)
     assert result.source == "from example import old\nx = a * ((b + c) * d)\n"
     assert not result.notes
@@ -84,13 +83,13 @@ def test_nested_edits_preserve_grouping() -> None:
 
 def test_utf8_source_offsets() -> None:
     source = "from example import old\nlabel = 'é'; x = old(a, b).attr\n"
-    result = migrate_source(source, (BinaryRule(),))
+    result = migrate_source(source, (_binary,))
     assert result.source == "from example import old\nlabel = 'é'; x = (a * b).attr\n"
 
 
 def test_commented_expression_is_retained() -> None:
     source = "from example import old\nx = old(a, # keep\n    b)\n"
-    result = migrate_source(source, (BinaryRule(),))
+    result = migrate_source(source, (_binary,))
     assert result.source == source
     assert result.notes == ("2: review multiline or commented expression manually",)
 

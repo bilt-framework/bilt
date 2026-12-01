@@ -31,12 +31,7 @@ class Migration:
     notes: tuple[str, ...]
 
 
-class MigrationRule(typing.Protocol):
-    """Independent source rewrite or review rule, applied after child nodes."""
-
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        """Inspect an expression and optionally propose edits or review notes."""
-        ...
+type MigrationRule = Callable[[ast.expr, MigrationContext], None]
 
 
 class MigrationContext(LexicalVisitor):
@@ -58,7 +53,7 @@ class MigrationContext(LexicalVisitor):
         super().visit(node)
         if isinstance(node, ast.expr):
             for rule in self.rules:
-                rule.apply(node, self)
+                rule(node, self)
 
     def note(self, node: ast.expr, message: str) -> None:
         """Record a source-located manual review item."""

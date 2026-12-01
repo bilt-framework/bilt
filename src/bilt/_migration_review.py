@@ -4,12 +4,11 @@ import ast
 from typing import TYPE_CHECKING
 
 from bilt._migration import MigrationContext
+from bilt._obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-_QUANTITY = frozenset({"bilt.Quantity", "bilt.units.Quantity"})
-_TENSOR = "bilt.QuantityTensor"
 _PAIR = 2
 _NUMPY_BOUNDARIES = frozenset({"numpy.broadcast_to", "numpy.testing.assert_allclose"})
 
@@ -58,7 +57,7 @@ class QuantityShapeReview:
             node = parent
 
     def _has_quantity_evidence(self, node: ast.Attribute, receiver: ast.expr, context: MigrationContext) -> bool:
-        if isinstance(receiver, ast.Name) and context.scope.parameter_members.get(receiver.id, set()) & _QUANTITY:
+        if isinstance(receiver, ast.Name) and context.scope.parameter_members.get(receiver.id, set()) & QUANTITY_TYPES:
             return True
         for child, parent in self._ancestors(node):
             if (
@@ -66,7 +65,7 @@ class QuantityShapeReview:
                 and child in parent.body
                 and isinstance(parent.test, ast.UnaryOp)
                 and isinstance(parent.test.op, ast.Not)
-                and _checks_receiver(parent.test.operand, receiver, context, frozenset({_TENSOR}))
+                and _checks_receiver(parent.test.operand, receiver, context, frozenset({QUANTITY_TENSOR}))
             ):
                 return True
             if not isinstance(child, ast.stmt):
@@ -76,7 +75,7 @@ class QuantityShapeReview:
                     continue
                 for statement in suite[: suite.index(child)]:
                     if isinstance(statement, ast.Assert) and _checks_receiver(
-                        statement.test, receiver, context, _QUANTITY
+                        statement.test, receiver, context, QUANTITY_TYPES
                     ):
                         return True
         return False
@@ -98,7 +97,7 @@ class QuantityShapeReview:
             parent = self.parents.get(parent)
         return isinstance(parent, ast.Call) and context.resolve(parent.func) in _NUMPY_BOUNDARIES
 
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
+    def __call__(self, node: ast.expr, context: MigrationContext) -> None:
         if not isinstance(node, ast.Attribute) or node.attr != "value":
             return
         receiver = _quantity_receiver(node)

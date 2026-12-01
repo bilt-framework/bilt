@@ -4,7 +4,7 @@ Bilt's internal migration engine is independent of individual API changes. A mig
 consists of an ordered tuple of rules, each inspecting an expression in its lexical
 context and optionally proposing a replacement or a manual-review diagnostic.
 
-Rules implement `MigrationRule.apply(node, context)` in `bilt._migration`.
+Rules are callables accepting `(node, context)`, described by `MigrationRule` in `bilt._migration`.
 The engine supplies source spans, import and alias resolution, nested edit composition,
 collision-free imports, dry runs, file discovery and write mode. It does not import
 or execute the source being migrated. Rewrites are validated with the Python parser.

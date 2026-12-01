@@ -10,7 +10,7 @@ from bilt._migration import migrate as _migrate
 from bilt._migration import migrate_source as _migrate_source
 from bilt._migration_cleanup import CleanupOptions, retained_import_notes
 from bilt._migration_review import review_quantity_shapes
-from bilt._obsolete_api import obsolete_constructor
+from bilt._obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES, TENSOR, obsolete_constructor
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -18,8 +18,6 @@ if typing.TYPE_CHECKING:
     from bilt._migration import Migration, MigrationContext, MigrationRule
     from bilt._source_project import SourceSelection
 
-_QUANTITY = frozenset({"bilt.Quantity", "bilt.units.Quantity"})
-_TENSOR = "bilt.QuantityTensor"
 _PAIR = 2
 _DIMENSIONS = frozenset(
     {
@@ -58,132 +56,104 @@ def _arguments(node: ast.Call, parameters: tuple[str, ...]) -> dict[str, ast.exp
     return result
 
 
-class QuantityConstructorRule:
-    """Rewrite legacy scalar quantity construction as multiplication by a unit."""
-
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if not isinstance(node, ast.Call) or obsolete_constructor(node, context) not in _QUANTITY:
-            return
-        args = _arguments(node, ("value", "unit"))
-        # Keep evaluation order: unit= before value= may have side effects.
-        if args is not None and tuple(args) == ("value", "unit"):
-            value, unit = args.values()
-            if context.replace_binary(node, value, "*", unit):
-                return
-        context.note(node, f"review obsolete {context.resolve(node.func)} constructor manually")
+def _rewrite_quantity(node: ast.Call, context: MigrationContext) -> bool:
+    args = _arguments(node, ("value", "unit"))
+    # Keep evaluation order: unit= before value= may have side effects.
+    if args is None or tuple(args) != ("value", "unit"):
+        return False
+    value, unit = args.values()
+    return context.replace_binary(node, value, "*", unit)
 
 
-class TensorConstructorRule:
-    """Rewrite legacy tensor construction using the public tensor factory."""
-
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if not isinstance(node, ast.Call):
-            return
-        kind = obsolete_constructor(node, context)
-        if kind not in {"bilt.Tensor", "bilt.QuantityTensor", "bilt.Tensor.scalar"}:
-            return
-        if not self._rewrite(node, context, scalar=kind == "bilt.Tensor.scalar", dimensioned=kind == _TENSOR):
-            context.note(node, f"review obsolete {kind} constructor manually")
-
-    @staticmethod
-    def _rewrite(node: ast.Call, context: MigrationContext, *, scalar: bool, dimensioned: bool) -> bool:
-        parameters = ("value", "unit") if scalar else ("values", "domain", "unit")
-        args = _arguments(node, parameters)
-        if args is None or parameters[0] not in args or (not scalar and "domain" not in args):
-            return False
-        if dimensioned and "unit" not in args:
-            return False
-        if b"#" in context.text(node):
-            return False
-        factory = context.ensure_import("bilt", "tensor")
-        parts = [
-            (("values" if name == "value" else name).encode() + b"=" + context.render(arg))
-            for name, arg in args.items()
-        ]
-        if scalar and next(iter(args)) == "value":
-            parts[0] = context.render(args["value"])
-        return context.replace_expression(node, factory + b"(" + b", ".join(parts) + b")")
+def _rewrite_tensor(node: ast.Call, context: MigrationContext, kind: str) -> bool:
+    scalar = kind == "bilt.Tensor.scalar"
+    parameters = ("value", "unit") if scalar else ("values", "domain", "unit")
+    args = _arguments(node, parameters)
+    if args is None or parameters[0] not in args or (not scalar and "domain" not in args):
+        return False
+    if kind == QUANTITY_TENSOR and "unit" not in args:
+        return False
+    if b"#" in context.text(node):
+        return False
+    factory = context.ensure_import("bilt", "tensor")
+    parts = [
+        (("values" if name == "value" else name).encode() + b"=" + context.render(arg)) for name, arg in args.items()
+    ]
+    if scalar and next(iter(args)) == "value":
+        parts[0] = context.render(args["value"])
+    return context.replace_expression(node, factory + b"(" + b", ".join(parts) + b")")
 
 
-class NumberConstructorReview:
-    """Do not guess whether an invalid Number call should return a scalar or a tensor."""
+def _migrate_constructor(node: ast.expr, context: MigrationContext) -> None:
+    if not isinstance(node, ast.Call) or (kind := obsolete_constructor(node, context)) is None:
+        return
+    if kind in QUANTITY_TYPES and _rewrite_quantity(node, context):
+        return
+    if kind in {TENSOR, QUANTITY_TENSOR, "bilt.Tensor.scalar"} and _rewrite_tensor(node, context, kind):
+        return
+    # Number and any unsupported construction require an explicit shape decision.
+    context.note(node, f"review obsolete {kind} constructor manually")
 
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if obsolete_constructor(node, context) == "bilt.Number":
-            context.note(node, "review obsolete bilt.Number constructor manually")
 
-
-class QuantityUnionRule:
+def _simplify_quantity_union(node: ast.expr, context: MigrationContext) -> None:
     """Simplify the old scalar-or-tensor quantity union."""
-
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.BitOr):
-            return
-        left = context.resolve(node.left)
-        right = context.resolve(node.right)
-        if left in _QUANTITY and right == _TENSOR:
-            context.replace_expression(node, context.render(node.left))
-        elif right in _QUANTITY and left == _TENSOR:
-            context.replace_expression(node, context.render(node.right))
+    if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.BitOr):
+        return
+    left = context.resolve(node.left)
+    right = context.resolve(node.right)
+    if left in QUANTITY_TYPES and right == QUANTITY_TENSOR:
+        context.replace_expression(node, context.render(node.left))
+    elif right in QUANTITY_TYPES and left == QUANTITY_TENSOR:
+        context.replace_expression(node, context.render(node.right))
 
 
-class DimensionedTensorAnnotationRule:
+def _migrate_dimensioned_tensor_annotation(node: ast.expr, context: MigrationContext) -> None:
     """Use the dimensioned tensor protocol for explicit physical dimensions."""
-
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if (
-            not isinstance(node, ast.Subscript)
-            or context.resolve(node.value) != "typing.Annotated"
-            or not isinstance(node.slice, ast.Tuple)
-            or not node.slice.elts
-        ):
+    if (
+        not isinstance(node, ast.Subscript)
+        or context.resolve(node.value) != "typing.Annotated"
+        or not isinstance(node.slice, ast.Tuple)
+        or not node.slice.elts
+    ):
+        return
+    base, *metadata = node.slice.elts
+    if context.resolve(base) != TENSOR:
+        return
+    for item in metadata:
+        path = context.resolve(item)
+        if path is not None and path.startswith("bilt.units.dimensions.") and path.rsplit(".", 1)[-1] in _DIMENSIONS:
+            context.replace(base, context.ensure_import("bilt", "QuantityTensor"))
             return
-        base, *metadata = node.slice.elts
-        if context.resolve(base) != "bilt.Tensor":
-            return
-        for item in metadata:
-            path = context.resolve(item)
-            if (
-                path is not None
-                and path.startswith("bilt.units.dimensions.")
-                and path.rsplit(".", 1)[-1] in _DIMENSIONS
-            ):
-                context.replace(base, context.ensure_import("bilt", "QuantityTensor"))
-                return
 
 
-class TensorRuntimeCheckRule:
+def _migrate_tensor_runtime_check(node: ast.expr, context: MigrationContext) -> None:
     """Preserve legacy runtime checks for explicitly mixed tensor parameters."""
-
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if (
-            not isinstance(node, ast.Call)
-            or not context.is_builtin_call(node, "isinstance")
-            or node.keywords
-            or len(node.args) != _PAIR
-            or context.resolve(node.args[1]) != "bilt.Tensor"
-        ):
+    if (
+        not isinstance(node, ast.Call)
+        or not context.is_builtin_call(node, "isinstance")
+        or node.keywords
+        or len(node.args) != _PAIR
+        or context.resolve(node.args[1]) != TENSOR
+    ):
+        return
+    value, target = node.args
+    members = context.scope.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
+    if TENSOR in members and members & (QUANTITY_TYPES | {QUANTITY_TENSOR}):
+        quantity_tensor = context.ensure_import("bilt", "QuantityTensor")
+        if context.replace(target, b"(" + context.text(target) + b", " + quantity_tensor + b")"):
             return
-        value, target = node.args
-        members = context.scope.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
-        if "bilt.Tensor" in members and members & (_QUANTITY | {_TENSOR}):
-            quantity_tensor = context.ensure_import("bilt", "QuantityTensor")
-            if context.replace(target, b"(" + context.text(target) + b", " + quantity_tensor + b")"):
-                return
-        context.note(node, "review Tensor runtime check for unit-bearing values")
+    context.note(node, "review Tensor runtime check for unit-bearing values")
 
 
 QUANTITY_RULES: tuple[MigrationRule, ...] = (
-    QuantityConstructorRule(),
-    TensorConstructorRule(),
-    NumberConstructorReview(),
-    QuantityUnionRule(),
-    DimensionedTensorAnnotationRule(),
-    TensorRuntimeCheckRule(),
+    _migrate_constructor,
+    _simplify_quantity_union,
+    _migrate_dimensioned_tensor_annotation,
+    _migrate_tensor_runtime_check,
 )
 
 
-_REMOVABLE_IMPORTS = _QUANTITY | frozenset({"bilt.Tensor", _TENSOR})
+_REMOVABLE_IMPORTS = QUANTITY_TYPES | {TENSOR, QUANTITY_TENSOR}
 _CLEANUP = CleanupOptions(removable_imports=_REMOVABLE_IMPORTS)
 
 
