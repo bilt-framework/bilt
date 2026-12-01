@@ -20,6 +20,7 @@ from bilt.core._structural_analysis._causalization_block_solver._full_incidence_
 from bilt.core._structural_analysis._causalization_block_solver._matching import (
     build_matching_graph,
     prefer_structural_producers,
+    preferred_child_matching,
 )
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import (
     invalidate_route_cache,
@@ -82,10 +83,24 @@ class CausalizationStructuralAnalyzer:
         if expanded is not None:
             return expanded
 
-        signature = frozenset(request.input_domains.items())
-        last_error: Exception | None = None
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
+        preferred = self._try_preferred_boundaries(request, available, structure, block_failures)
+        if preferred is None:
+            return self._analyse_local(request, available, structure, block_failures)
+        if isinstance(preferred, (RealizationFailure, BlockRealizationFailure)):
+            return self._analyse_local(request, available, structure, block_failures, last_error=preferred.cause)
+        return preferred
 
+    def _analyse_local(
+        self,
+        request: EvaluationRequest,
+        available: set[str],
+        structure: ValidatedStructure | None,
+        block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
+        *,
+        last_error: Exception | None = None,
+    ) -> BackendCase:
+        signature = frozenset(request.input_domains.items())
         for assignments in self._matching_candidates(request, available, structure, signature):
             attempted_routes: set[tuple[tuple[str, frozenset[str] | None], ...]] = set()
 
@@ -129,6 +144,38 @@ class CausalizationStructuralAnalyzer:
             raise BiltExecutionPlanError(msg) from last_error
 
         raise BiltExecutionPlanError(msg)
+
+    def _try_preferred_boundaries(
+        self,
+        request: EvaluationRequest,
+        available: set[str],
+        structure: ValidatedStructure | None,
+        block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
+    ) -> BackendCase | RealizationFailure | BlockRealizationFailure | None:
+        """Try one structurally preferred matching before ordinary route discovery."""
+        if structure is None or not structure.well_determined.expanded_paths:
+            return None
+        preferred = preferred_child_matching(
+            self.full_incidence_graph, available, structure.well_determined, request.output
+        )
+        if preferred is None:
+            return None
+        graph, boundaries = preferred
+        assignments = next(search.candidate_assignments(graph, self._failures, output=request.output), None)
+        if assignments is None:
+            return None
+        try:
+            blocks = planning.plan_blocks(
+                assignments, available, request.output, backend=self.backend, preferred_boundaries=boundaries
+            )
+        except BiltAnalysisError:
+            return None
+        result = realize_plan(AnalysisPlan(request=request, blocks=blocks), self.backend, block_failures=block_failures)
+        if isinstance(result, (RealizationFailure, BlockRealizationFailure)):
+            invalidate_route_cache()
+        else:
+            self._last_matching = frozenset(request.input_domains.items()), assignments.copy()
+        return result
 
     def _matching_candidates(
         self,

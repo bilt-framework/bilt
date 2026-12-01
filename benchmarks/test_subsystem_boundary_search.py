@@ -24,21 +24,22 @@ class SubsystemBoundaryTrial:
     implementation: Implementation
     counts: Counter[str] = field(default_factory=Counter)
     value: float | None = None
-    exhausted_counter: str | None = None
     checked: bool = False
 
     def analyse(self) -> None:
         """Evaluate through the public outlet field and count structural work."""
         resources, self.counts = instrument("scc", matching_budget=MATCHING_BUDGET, resolution_budget=RESOLUTION_BUDGET)
-        try:
-            with resources, self.implementation:
-                self.value = Process(**RAW_INPUTS).outlet
-        except SearchWorkBudgetError as error:
-            self.exhausted_counter = error.counter
+        with resources, self.implementation:
+            self.value = Process(**RAW_INPUTS).outlet
 
     def check(self) -> dict[str, object]:
-        """Verify a calculated outlet or record the nested search limit."""
-        result: dict[str, object] = {
+        """Require a numerically verified outlet for both formulations."""
+        assert self.value is not None
+        assert math.isclose(self.value, EXPECTED_OUTLET, rel_tol=1e-10), self.value
+        self.checked = True
+        return {
+            "status": "solved",
+            "outlet": self.value,
             "formulation": "nested" if self.nested else "flat",
             "matching_budget": MATCHING_BUDGET,
             "resolution_budget": RESOLUTION_BUDGET,
@@ -47,16 +48,6 @@ class SubsystemBoundaryTrial:
             "planning_rejections": self.counts["planning_rejections"],
             "expected_outlet": EXPECTED_OUTLET,
         }
-        if self.exhausted_counter is None:
-            assert self.value is not None
-            assert math.isclose(self.value, EXPECTED_OUTLET, rel_tol=1e-10), self.value
-            result.update(status="solved", outlet=self.value)
-        else:
-            assert self.nested, "The flat control must solve within the work budget."
-            assert self.value is None
-            result.update(status="budget_exceeded", exhausted_counter=self.exhausted_counter)
-        self.checked = True
-        return result
 
     def close(self) -> None:
         """The analysis context owns all trial resources."""

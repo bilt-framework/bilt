@@ -22,6 +22,7 @@ def settle_assignments(
     backend: Backend,
     *,
     target: str,
+    preferred_boundaries: collections.abc.Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[tuple[PlanStep, ...], frozenset[str]]:
     """Settle the target's dependencies until no more inputs are established.
 
@@ -30,7 +31,7 @@ def settle_assignments(
     candidate input set, not a permanent rejection of the child output.
     Follow the target's dependencies and potential inputs of selected children.
     """
-    return _TargetSettlement(assignments, available, backend).settle(target)
+    return _TargetSettlement(assignments, available, backend, preferred_boundaries=preferred_boundaries).settle(target)
 
 
 def settle_assignments_many(
@@ -78,9 +79,12 @@ class _TargetSettlement:
         assignments: collections.abc.Mapping[str, BiltModelConstituent],
         available: collections.abc.Set[str],
         backend: Backend,
+        *,
+        preferred_boundaries: collections.abc.Mapping[str, frozenset[str]] | None = None,
     ) -> None:
         self.assignments = assignments
         self.backend = backend
+        self.preferred_boundaries = preferred_boundaries or {}
         self.fixed = frozenset(available)
         self.established = set(available)
         self.candidates = self.established | set(assignments)
@@ -133,6 +137,14 @@ class _TargetSettlement:
     def _child_step(
         self, operation: SubSystemConstituent, output: str
     ) -> collections.abc.Generator[str, None, PlanStep | None]:
+        # These directions come from the expanded model. The relevant values
+        # can still be pending on a parent-local coupled block.
+        preferred = self.preferred_boundaries.get(output)
+        if preferred is not None and preferred <= self.candidates:
+            yield from sorted(preferred)
+            step = _assignment_step(operation, output, preferred | self.fixed, self.backend)
+            if step is not None:
+                return step
         ports = sorted((set(operation.__bilt_parameters__) & self.candidates) - {output})
         # Establish parent-produced boundary inputs together before asking the
         # child to search with an unnecessarily incomplete set of supplied ports.

@@ -20,6 +20,7 @@ from bilt import (
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.errors import BiltLinearSolveError
@@ -70,8 +71,13 @@ def _crossing(*, reverse: bool = False) -> Implementation:
     ),
 )
 def test_parent_feedback_and_child_balance_form_one_scalar_solve(
-    backend: Backend, output: str, expected: float, *, reverse: bool
+    monkeypatch: pytest.MonkeyPatch, backend: Backend, output: str, expected: float, *, reverse: bool
 ) -> None:
+    def unexpected_local_search(*_: object, **__: object) -> typing.Never:
+        msg = "Cross-boundary coupling must use the qualified planner."
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(solver, "preferred_child_matching", unexpected_local_search)
     result = _crossing(reverse=reverse).evaluate({"inner.p": 10.0, "q": 2.0}, output, backend)
     assert result == pytest.approx(expected)
 

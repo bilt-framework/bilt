@@ -544,28 +544,34 @@ carbon recycle balance gives a reactor feed of 80/3. Half reacts, so the
 hydrogen target is `(40/3) * 0.8 * 2 = 64/3`. With half the outlet hydrogen
 recycled, the expected outlet is **128/3** in both formulations.
 
-Expanded structural analysis can identify suitable producers without fixing the
-inputs offered to each child route. While the parent carbon cycle is unsettled,
-local settlement can offer sibling ports that have assignments but are still
-unavailable. A reversible child balance can consume one of those ports and
-create a route that feeds back into the requested output. The planner rejects
-the resulting dependencies and explores alternative matchings. This scalar
-fixture isolates that mechanism from the tensor and mass-flow routes present
-in the full [RWGS integration case in #575](https://github.com/bilt-framework/bilt/pull/575).
+While the parent carbon cycle is unsettled, local settlement can offer sibling
+ports that have assignments but are still unavailable. A reversible child
+balance can consume one of those ports and create a route that feeds back into
+the requested output. The scalar fixture isolates that mechanism from the
+tensor and mass-flow routes in the full
+[RWGS integration case in #575](https://github.com/bilt-framework/bilt/pull/575).
+
+The local planner projects the validated expanded producer directions onto
+immediate child ports. It gives one weighted matching a chance to use those
+boundaries. Settlement resolves the preferred ports and asks the child for a
+route from those inputs and any explicitly supplied ports. Plan construction,
+domain checks, and realisation still validate the result. If a boundary fails
+route discovery, settlement tries its ordinary routes. If the preferred plan
+fails construction or realisation, the analyser resumes ordinary matching and
+retains any compilation error as diagnostic context. Unavoidable cross-boundary
+coupling continues through the qualified planner.
 
 Each fresh trial limits the search to **2,000 matching attempts** and **20,000
 dependency resolution entries**, including nested work. JSON metadata records
-both counts and the number of planning rejections. The flat control must return
-the reference value. The nested case can either return that verified value or
-report `status=budget_exceeded` with the counter that reached its limit and no
-computed outlet. Other failures fail the trial. The elapsed time includes the
+both counts and the number of planning rejections. Both formulations must
+return the reference value within the budgets. The elapsed time includes the
 counters and is diagnostic. CI checks one round with timing disabled.
 
 ```sh
 PYTHONHASHSEED=0 uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_subsystem_boundary_search.py --benchmark-only --timeout=30 --benchmark-json=subsystem-boundary.json
 ```
 
-The first baseline recorded these work counts with the fixture on both revisions.
+The initial diagnostic in #584 recorded these counts before boundary propagation.
 
 | Planner revision | Formulation | Outcome | Matchings | Resolution entries | Planning rejections |
 | --- | --- | --- | ---: | ---: | ---: |

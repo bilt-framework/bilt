@@ -1,4 +1,4 @@
-__all__ = ["build_matching_graph", "find_matching", "prefer_structural_producers"]
+__all__ = ["build_matching_graph", "find_matching", "prefer_structural_producers", "preferred_child_matching"]
 
 import typing
 
@@ -96,7 +96,10 @@ def prefer_structural_producers(graph: rx.PyGraph, structure: ExpansionSnapshot)
     """
     if not structure.complete:
         return
-    producers = _forward_producers(structure)
+    _prefer_producers(graph, _forward_producers(structure))
+
+
+def _prefer_producers(graph: rx.PyGraph, producers: dict[str, ExpandedConstraint]) -> None:
     for first, second in graph.edge_list():
         attribute, operation = (first, second) if isinstance(graph[first], str) else (second, first)
         source = producers.get(typing.cast("str", graph[attribute]))
@@ -109,6 +112,61 @@ def prefer_structural_producers(graph: rx.PyGraph, structure: ExpansionSnapshot)
             preferred = not source.path and source.operation is candidate
         if preferred:
             graph.update_edge(first, second, 2)
+
+
+def preferred_child_matching(
+    incidence: FullIncidenceGraph, available: set[str], structure: ExpansionSnapshot, output: str
+) -> tuple[rx.PyGraph, dict[str, frozenset[str]]] | None:
+    """Prepare one weighted matching graph and its preferred child input boundaries."""
+    producers = _forward_producers(structure)
+    child_ports = {
+        child.__bilt_name__: frozenset(child.__bilt_parameters__)
+        for node in incidence.constituent_nodes
+        if isinstance(child := incidence.graph[node], SubSystemConstituent)
+    }
+
+    boundaries: dict[str, frozenset[str]] = {}
+    pending = [output]
+    visited: set[str] = set()
+    while pending:
+        port = pending.pop()
+        if port in visited or (source := producers.get(port)) is None:
+            continue
+        visited.add(port)
+        pending.extend(sorted(source.attributes - {port}))
+        if source.path and (ports := child_ports.get(source.path[0])) is not None and port in ports:
+            boundary = _project_boundary(producers, port, ports, source.path[0])
+            if boundary is not None:
+                boundaries[port] = boundary
+    if not boundaries:
+        return None
+    graph = build_matching_graph(incidence, available)
+    _prefer_producers(graph, producers)
+    return graph, boundaries
+
+
+def _project_boundary(
+    producers: dict[str, ExpandedConstraint], output: str, ports: frozenset[str], child: str
+) -> frozenset[str] | None:
+    """Follow internal dependencies to ports that can be supplied to the child."""
+    boundary: set[str] = set()
+    pending = list(producers[output].attributes - {output})
+    visited = {output}
+    while pending:
+        port = pending.pop()
+        if port == output:
+            return None
+        if port in visited:
+            continue
+        visited.add(port)
+        if port in ports:
+            boundary.add(port)
+            continue
+        source = producers.get(port)
+        if source is None or source.path[:1] != (child,):
+            return None
+        pending.extend(source.attributes - {port})
+    return frozenset(boundary)
 
 
 def _forward_producers(structure: ExpansionSnapshot) -> dict[str, ExpandedConstraint]:

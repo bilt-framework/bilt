@@ -75,11 +75,14 @@ class NestedCoupledTrial:
             output: str,
             *,
             backend: Backend,
+            preferred_boundaries: typing.Mapping[str, frozenset[str]] | None = None,
         ) -> tuple[PlanBlock, ...]:
             self.plan_attempts += 1
             if self.plan_attempts > PLAN_ATTEMPT_BUDGET:
                 raise PlanSearchBudgetError
-            return original_plan(assignments, available, output, backend=backend)
+            return original_plan(
+                assignments, available, output, backend=backend, preferred_boundaries=preferred_boundaries
+            )
 
         try:
             with patch.object(_planning, "plan_blocks", limited_plan):

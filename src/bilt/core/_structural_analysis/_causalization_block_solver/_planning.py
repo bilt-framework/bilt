@@ -28,6 +28,7 @@ def plan_blocks(
     output: str,
     *,
     backend: Backend,
+    preferred_boundaries: collections.abc.Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[PlanBlock, ...]:
     """Select target dependencies and preserve supported ordered blocks."""
     if output in available:
@@ -42,6 +43,7 @@ def plan_blocks(
         available,
         backend,
         target=output,
+        preferred_boundaries=preferred_boundaries,
     )
     by_output = {step.output: step for step in settled}
     selected: dict[str, PlanStep] = {}
