@@ -17,6 +17,7 @@ from bilt._tooling.source.obsolete_api import (
     QUANTITY_TYPES,
     TENSOR,
     obsolete_constructor,
+    tensor_runtime_check,
 )
 
 if typing.TYPE_CHECKING:
@@ -25,7 +26,6 @@ if typing.TYPE_CHECKING:
     from bilt._tooling.migrate.engine import Migration, MigrationContext, MigrationNode, MigrationRule
     from bilt._tooling.source.project import SourceSelection
 
-_PAIR = 2
 _DIMENSIONS = frozenset(
     {
         "AMOUNT",
@@ -135,18 +135,14 @@ def _migrate_dimensioned_tensor_annotation(node: MigrationNode, context: Migrati
 
 
 def _migrate_tensor_runtime_check(node: MigrationNode, context: MigrationContext) -> None:
-    """Preserve legacy runtime checks for explicitly mixed tensor parameters."""
-    if (
-        not isinstance(node, ast.Call)
-        or not context.is_builtin_call(node, "isinstance")
-        or node.keywords
-        or len(node.args) != _PAIR
-        or context.resolve(node.args[1]) != TENSOR
-    ):
+    """Preserve legacy broad checks with explicit or shape-dispatch evidence."""
+    if not isinstance(node, ast.Call):
         return
-    value, target = node.args
-    members = context.scope.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
-    if TENSOR in members and members & (QUANTITY_TYPES | {QUANTITY_TENSOR}):
+    broad = tensor_runtime_check(node, context)
+    if broad is None:
+        return
+    if broad:
+        target = node.args[1]
         quantity_tensor = context.ensure_import("bilt", "QuantityTensor")
         if context.editor.replace(target, b"(" + context.editor.text(target) + b", " + quantity_tensor + b")"):
             return

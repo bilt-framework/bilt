@@ -38,6 +38,85 @@ def constructor_message(kind: str) -> str:
     return f"Obsolete constructor {kind}; {CONSTRUCTORS[kind]} instead."
 
 
+_RUNTIME_CHECK_ARGS = 2
+
+
+def _tensor_check(node: ast.expr, context: ObjectVisitor) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and context.is_builtin_call(node, "isinstance")
+        and not node.keywords
+        and len(node.args) == _RUNTIME_CHECK_ARGS
+        and context.resolve(node.args[1]) == TENSOR
+    )
+
+
+def _same_attribute(node: ast.expr, value: ast.Name, attribute: str) -> bool:
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == attribute
+        and isinstance(node.value, ast.Name)
+        and node.value.id == value.id
+    )
+
+
+def _quantity_magnitude_fallback(node: ast.expr, value: ast.Name, context: ObjectVisitor) -> bool:
+    if not isinstance(node, ast.IfExp) or not isinstance(node.test, ast.Call):
+        return False
+    test = node.test
+    return (
+        context.is_builtin_call(test, "isinstance")
+        and not test.keywords
+        and len(test.args) == _RUNTIME_CHECK_ARGS
+        and isinstance(test.args[0], ast.Name)
+        and test.args[0].id == value.id
+        and context.resolve(test.args[1]) in QUANTITY_TYPES
+        and _same_attribute(node.body, value, "value")
+        and isinstance(node.orelse, ast.Name)
+        and node.orelse.id == value.id
+    )
+
+
+def _shape_fallback(parent: ast.IfExp, value: ast.Name, context: ObjectVisitor) -> bool:
+    """Recognise direct shape dispatch, not arbitrary code in a guarded branch."""
+    fallback = parent.orelse
+    if _same_attribute(parent.body, value, "domain"):
+        return (
+            isinstance(fallback, ast.Call)
+            and not fallback.args
+            and not fallback.keywords
+            and context.resolve(fallback.func) == "bilt.Domain.scalar"
+        )
+    if _same_attribute(parent.body, value, "shape"):
+        return isinstance(fallback, ast.Tuple) and not fallback.elts
+    if _same_attribute(parent.body, value, "ndim"):
+        return isinstance(fallback, ast.Constant) and type(fallback.value) is int and fallback.value == 0
+    if _same_attribute(parent.body, value, "values"):
+        return _quantity_magnitude_fallback(fallback, value, context)
+    return False
+
+
+def tensor_runtime_check(node: ast.expr, context: ObjectVisitor) -> bool | None:
+    """Return True for a legacy broad check, False for review, None if unrelated.
+
+    Mixed annotations provide explicit evidence. Otherwise only match a direct
+    tensor-property conditional with a recognised scalar fallback. This is a
+    narrow migration heuristic, not general type inference.
+    """
+    if not isinstance(node, ast.Call) or not _tensor_check(node, context):
+        return None
+    value = node.args[0]
+    if not isinstance(value, ast.Name):
+        return False
+    members = context.scope.parameter_members.get(value.id, set())
+    if TENSOR in members and members & QUANTITY_KINDS:
+        return True
+    if members or context.object_kind(value) in {TENSOR, "bilt.Number"}:
+        return False
+    parent = context.parents.get(node)
+    return isinstance(parent, ast.IfExp) and parent.test is node and _shape_fallback(parent, value, context)
+
+
 @dataclass(frozen=True, slots=True)
 class Rename:
     """A recognised obsolete identifier, independent of its consumer."""
