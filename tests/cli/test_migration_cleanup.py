@@ -15,10 +15,9 @@ if typing.TYPE_CHECKING:
 _APPROVED = frozenset({"example.old", "example.other"})
 
 
-class RenameRule:
-    def apply(self, node: ast.expr, context: MigrationContext) -> None:
-        if isinstance(node, ast.Call) and context.resolve(node.func) == "example.old":
-            context.replace(node.func, context.ensure_import("example", "new"))
+def _rename(node: ast.expr, context: MigrationContext) -> None:
+    if isinstance(node, ast.Call) and context.resolve(node.func) == "example.old":
+        context.replace(node.func, context.ensure_import("example", "new"))
 
 
 def test_removes_only_newly_unused_approved_imports() -> None:
@@ -66,7 +65,7 @@ def test_crlf_and_final_line() -> None:
 
 def test_engine_cleanup_is_opt_in_and_idempotent() -> None:
     source = "from example import old\nx = old(2)\n"
-    rules = (RenameRule(),)
+    rules = (_rename,)
     options = CleanupOptions(removable_imports=_APPROVED)
     result = migrate_source(source, rules, cleanup=options)
     assert result.source == "from example import new\nx = new(2)\n"

@@ -4,12 +4,14 @@ import ast
 import typing
 from collections import Counter
 
-from bilt._lexical import LexicalVisitor
-from bilt._obsolete_api import constructor_message, scan_obsolete_constructors
+from bilt._lexical import InferredKind, LexicalVisitor
+from bilt._obsolete_api import QUANTITY_KINDS, TENSOR, constructor_message, obsolete_constructor
 from bilt.core._validation import Diagnostic
 
 if typing.TYPE_CHECKING:
     import symtable
+
+    from bilt._lexical import Binding
 
 _OBJECTS = frozenset(
     {
@@ -30,7 +32,6 @@ _IMPLEMENTATION_METHODS = frozenset({"evaluate", "get_evaluation", "analyser_for
 _BACKEND_METHODS = frozenset({"transpile", "chain_case", "apply_alignment", "transpile_linear_solve"})
 _BACKENDS = frozenset({"bilt.PYTHON_BACKEND", "bilt.JAX_BACKEND"})
 _ATTRIBUTE_ARGUMENTS = 2
-_QUANTITIES = frozenset({"bilt.Quantity", "bilt.units.Quantity", "bilt.QuantityTensor"})
 
 
 def _private_path(path: str) -> bool:
@@ -66,7 +67,7 @@ def _stable_module_values(tree: ast.Module) -> set[str]:
 class ApiChecker(LexicalVisitor):
     """Track explicit imports, straightforward assignments and annotations within scopes."""
 
-    def __init__(self, source: str, tree: ast.Module, path: str, package: str, exports: dict[str, str]) -> None:
+    def __init__(self, source: str, tree: ast.Module, path: str, package: str, exports: dict[str, Binding]) -> None:
         super().__init__(source, tree, package=package)
         self.path = path
         self.exports = exports
@@ -77,21 +78,40 @@ class ApiChecker(LexicalVisitor):
     def _report(self, node: ast.expr | ast.stmt, code: str, message: str) -> None:
         self.diagnostics.append(Diagnostic(f"{self.path}:{node.lineno}:{node.col_offset + 1}", message, code))
 
-    def report_obsolete_constructor(self, node: ast.expr, kind: str) -> None:
-        self._report(node, "BILT106", constructor_message(kind))
-
     @typing.override
-    def resolve(self, node: ast.expr | None) -> str | None:
-        """Resolve references and infer only explicitly recognised Bilt object types."""
-        if (reference := super().resolve(node)) is not None:
+    def binding(self, node: ast.expr | None) -> Binding:
+        """Keep inferred kinds distinct from actual references."""
+        reference = super().binding(node)
+        if isinstance(reference, str):
             return self.exports.get(reference, reference)
+        if reference is not None:
+            return reference
         if isinstance(node, ast.Name) and node.id not in self.scope.bindings:
             return self._parameter_binding(node.id)
+        if isinstance(node, ast.Call):
+            kind = self.resolve(node.func)
+            if kind is not None and kind in _OBJECTS:
+                return InferredKind(TENSOR if kind == "bilt.tensor" else kind)
+        return None
+
+    def _parameter_binding(self, name: str) -> InferredKind | None:
+        members = self.scope.parameter_members.get(name, set())
+        if len(members) == 1:
+            return InferredKind(next(iter(members)))
+        return InferredKind("bilt.Quantity") if members and members <= QUANTITY_KINDS else None
+
+    @typing.override
+    def annotation_binding(self, node: ast.expr | None) -> InferredKind | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            try:
+                return self.annotation_binding(ast.parse(node.value, mode="eval").body)
+            except SyntaxError:
+                return None
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left = self.annotation_binding(node.left)
             right = self.annotation_binding(node.right)
-            if left in _QUANTITIES and right in _QUANTITIES:
-                return "bilt.Quantity"
+            if left is not None and right is not None and {left.name, right.name} <= QUANTITY_KINDS:
+                return InferredKind("bilt.Quantity")
         if (
             isinstance(node, ast.Subscript)
             and self.resolve(node.value) == "typing.Annotated"
@@ -99,33 +119,26 @@ class ApiChecker(LexicalVisitor):
             and node.slice.elts
         ):
             return self.annotation_binding(node.slice.elts[0])
-        if isinstance(node, ast.Call):
-            kind = self.resolve(node.func)
-            if kind in _OBJECTS:
-                return "bilt.Tensor" if kind == "bilt.tensor" else kind
-        return None
-
-    def _parameter_binding(self, name: str) -> str | None:
-        members = self.scope.parameter_members.get(name, set())
-        if len(members) == 1:
-            return next(iter(members))
-        return "bilt.Quantity" if members and members <= _QUANTITIES else None
+        kind = self.resolve(node)
+        return InferredKind(kind) if kind is not None and kind in _OBJECTS else None
 
     @typing.override
-    def annotation_binding(self, node: ast.expr | None) -> str | None:
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            try:
-                return self.annotation_binding(ast.parse(node.value, mode="eval").body)
-            except SyntaxError:
-                return None
-        kind = self.resolve(node)
-        return kind if kind in _OBJECTS else None
+    def union_members(self, node: ast.expr | None) -> set[str]:
+        members = super().union_members(node)
+        if not members and (kind := self.annotation_binding(node)) is not None:
+            return {kind.name}
+        return members
+
+    def _object_kind(self, node: ast.expr) -> str | None:
+        binding = self.binding(node)
+        return binding.name if isinstance(binding, InferredKind) else binding
 
     @typing.override
     def bind_import(self, node: ast.Import | ast.ImportFrom, name: str, reference: str, path: str) -> None:
         if _private_path(path):
             self._report(node, "BILT101", f"Private Bilt import {path!r}; use a documented public import instead.")
-        super().bind_import(node, name, self.exports.get(reference, reference), path)
+        if name != "*":
+            self.scope.bindings[name] = self.exports.get(reference, reference)
 
     def _member(self, node: ast.expr, parent: str | None, name: str) -> None:
         if name.startswith("__bilt_"):
@@ -152,7 +165,7 @@ class ApiChecker(LexicalVisitor):
 
     @typing.override
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        self._member(node, self.resolve(node.value), node.attr)
+        self._member(node, self._object_kind(node.value), node.attr)
         self.generic_visit(node)
 
     @typing.override
@@ -163,24 +176,23 @@ class ApiChecker(LexicalVisitor):
             and isinstance(node.args[1], ast.Constant)
             and isinstance(node.args[1].value, str)
         ):
-            self._member(node, self.resolve(node.args[0]), node.args[1].value)
+            self._member(node, self._object_kind(node.args[0]), node.args[1].value)
         self.generic_visit(node)
+        if (kind := obsolete_constructor(node, self)) is not None:
+            self._report(node, "BILT106", constructor_message(kind))
 
     @typing.override
-    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
-        return next(
-            (
-                kind
-                for decorator in node.decorator_list
-                if (kind := self.resolve(decorator)) in {"bilt.equation", "bilt.transform"}
-            ),
-            None,
-        )
+    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> InferredKind | None:
+        for decorator in node.decorator_list:
+            kind = self.resolve(decorator)
+            if kind is not None and kind in {"bilt.equation", "bilt.transform"}:
+                return InferredKind(kind)
+        return None
 
     @typing.override
     def function_bindings(
         self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, table: symtable.SymbolTable
-    ) -> dict[str, str | None]:
+    ) -> dict[str, Binding]:
         bindings = super().function_bindings(node, table)
         bindings.update(
             {
@@ -202,8 +214,7 @@ class ApiChecker(LexicalVisitor):
         }
 
 
-def scan_api(source: str, tree: ast.Module, path: str, package: str, exports: dict[str, str]) -> ApiChecker:
+def scan_api(source: str, tree: ast.Module, path: str, package: str, exports: dict[str, Binding]) -> ApiChecker:
     checker = ApiChecker(source, tree, path, package, exports)
     checker.visit(tree)
-    scan_obsolete_constructors(source, tree, checker.report_obsolete_constructor)
     return checker

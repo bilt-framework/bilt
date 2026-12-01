@@ -113,11 +113,21 @@ class LexicalScopes:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class InferredKind:
+    """Evidence of an object's kind, not a reference to its constructor."""
+
+    name: str
+
+
+type Binding = str | InferredKind | None
+
+
 @dataclass
 class Scope:
     """Bindings and visibility for one lexical scope."""
 
-    bindings: dict[str, str | None]
+    bindings: dict[str, Binding]
     allowed: set[str] | None
     parameter_members: dict[str, set[str]]
     builtin_names: set[str]
@@ -155,7 +165,12 @@ class LexicalVisitor(ast.NodeVisitor):
             self.scope = outer
 
     def resolve(self, node: ast.expr | None) -> str | None:
-        """Resolve imported names and straightforward reference aliases, not inferred value types."""
+        """Resolve references without treating inferred objects as constructors."""
+        binding = self.binding(node)
+        return binding if isinstance(binding, str) else None
+
+    def binding(self, node: ast.expr | None) -> Binding:
+        """Resolve lexical binding evidence; subclasses may infer object kinds."""
         if isinstance(node, ast.Name):
             if self.scope.allowed is not None and node.id not in self.scope.allowed:
                 return None
@@ -206,7 +221,7 @@ class LexicalVisitor(ast.NodeVisitor):
     @typing.override
     def visit_Assign(self, node: ast.Assign) -> None:
         self.visit(node.value)
-        reference = self.resolve(node.value)
+        reference = self.binding(node.value)
         for target in node.targets:
             self.visit(target)
             if isinstance(target, ast.Name):
@@ -214,22 +229,22 @@ class LexicalVisitor(ast.NodeVisitor):
 
     @typing.override
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
-        reference = self.resolve(node.value)
+        reference = self.binding(node.value)
         self.generic_visit(node)
         if isinstance(node.target, ast.Name):
             self.scope.bindings[node.target.id] = reference or self.annotation_binding(node.annotation)
 
-    def annotation_binding(self, node: ast.expr | None) -> str | None:  # noqa: ARG002 - subclass hook
+    def annotation_binding(self, node: ast.expr | None) -> Binding:  # noqa: ARG002 - subclass hook
         """Optional value-type evidence for annotated assignments."""
         return None
 
-    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:  # noqa: ARG002 - subclass hook
+    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> Binding:  # noqa: ARG002 - subclass hook
         """Optional binding for a decorated function."""
         return None
 
     def function_bindings(
         self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, table: symtable.SymbolTable
-    ) -> dict[str, str | None]:
+    ) -> dict[str, Binding]:
         """Bindings visible when entering a function or lambda."""
         return {name: self.lexical.bindings[name] for name in self.lexical.globals_for(node, table)}
 

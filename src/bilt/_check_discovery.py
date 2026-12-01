@@ -13,6 +13,8 @@ if typing.TYPE_CHECKING:
     import collections.abc
     from pathlib import Path
 
+    from bilt._lexical import Binding
+
 
 @dataclass(frozen=True, slots=True)
 class Discovery:
@@ -58,7 +60,7 @@ def _module(file: Path, root: Path) -> tuple[str, Path] | None:
 
 def _api_errors(sources: list[tuple[str, str, ast.Module, tuple[str, Path] | None]]) -> list[str]:
     errors: list[str] = []
-    exports: dict[str, str] = {}
+    exports: dict[str, Binding] = {}
     # Resolve direct model imports from neighbouring source files, including re-exports.
     for _ in range(2):
         for relative, source, tree, located in sources:

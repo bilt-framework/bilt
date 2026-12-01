@@ -100,7 +100,6 @@ def test_api_check_leaves_circular_reexports_unresolved(tmp_path: Path) -> None:
     assert not discover(tmp_path, tmp_path, ()).errors
 
 
-@pytest.mark.xfail(reason="The obsolete constructor scan does not receive cross-module exports")
 def test_api_check_recognises_reexported_obsolete_constructor(tmp_path: Path) -> None:
     # The checker has enough project-level evidence to diagnose this reference.
     # Whether a future migration should rewrite across re-exports is a separate policy decision.
@@ -111,3 +110,29 @@ def test_api_check_recognises_reexported_obsolete_constructor(tmp_path: Path) ->
 
     assert len(found.errors) == 1
     assert found.errors[0].startswith("a_consumer.py:2:5: error: BILT106 ")
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    (
+        ("from bilt import Quantity\nvalue: Quantity\nvalue(2, meter)\n", []),
+        ("from bilt import Quantity\nvalue = Quantity(2, meter)\nvalue(2, meter)\n", ["BILT106"]),
+        ("from bilt import tensor\nvalue = tensor(2)\nalias = value\nalias.scalar(2)\n", []),
+        ("from bilt import Tensor\ndef run(value: Tensor):\n    alias = value\n    alias.scalar(2)\n", []),
+    ),
+)
+def test_inferred_instances_are_not_constructor_references(source: str, expected: list[str]) -> None:
+    assert _codes(source) == expected
+    assert not _codes(migrate_source(source).source)
+
+
+def test_reexported_instance_is_not_constructor_reference(tmp_path: Path) -> None:
+    (tmp_path / "a_consumer.py").write_text(
+        "from z_model import value\nvalue.scalar(2)\nvalue._values\n", encoding="utf-8"
+    )
+    (tmp_path / "z_model.py").write_text("from bilt import tensor\nvalue = tensor(2)\n", encoding="utf-8")
+
+    found = discover(tmp_path, tmp_path, ())
+
+    assert len(found.errors) == 1
+    assert found.errors[0].startswith("a_consumer.py:3:1: error: BILT102 ")
