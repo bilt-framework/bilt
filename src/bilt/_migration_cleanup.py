@@ -31,6 +31,13 @@ def _imports(tree: ast.Module) -> set[tuple[str, str]]:
     }
 
 
+def _newly_unused_imports(
+    before: ast.Module, after: ast.Module, removable_imports: frozenset[str]
+) -> set[tuple[str, str]]:
+    lost = _references(before) - _references(after)
+    return {(path, name) for path, name in _imports(before) if path in removable_imports and name in lost}
+
+
 def _has_dynamic_access(tree: ast.Module) -> bool:
     return any(
         (isinstance(node, ast.Name) and node.id in _DYNAMIC)
@@ -100,8 +107,7 @@ def remove_obsolete_imports(
     after = ast.parse(migrated)
     if _has_dynamic_access(before) or _has_dynamic_access(after):
         return migrated
-    lost = _references(before) - _references(after)
-    obsolete = {(path, name) for path, name in _imports(before) if path in removable_imports and name in lost}
+    obsolete = _newly_unused_imports(before, after, removable_imports)
     if not obsolete:
         return migrated
     lines = migrated.encode().splitlines(keepends=True)
@@ -126,8 +132,7 @@ def retained_import_notes(original: str, migrated: str, removable_imports: froze
     if original == migrated or not removable_imports:
         return ()
     before, after = ast.parse(original), ast.parse(migrated)
-    lost = _references(before) - _references(after)
-    obsolete = {(path, name) for path, name in _imports(before) if path in removable_imports and name in lost}
+    obsolete = _newly_unused_imports(before, after, removable_imports)
     notes: list[str] = []
     for node in ast.walk(after):
         if not isinstance(node, ast.ImportFrom) or node.level or node.module is None:

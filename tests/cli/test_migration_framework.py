@@ -15,12 +15,12 @@ if typing.TYPE_CHECKING:
 
 def _rename(node: ast.expr, context: MigrationContext) -> None:
     if isinstance(node, ast.Call) and context.resolve(node.func) == "example.old":
-        context.replace(node.func, context.ensure_import("example", "new"))
+        context.editor.replace(node.func, context.ensure_import("example", "new"))
 
 
 def _wrap(node: ast.expr, context: MigrationContext) -> None:
     if isinstance(node, ast.Call) and context.resolve(node.func) == "example.wrap" and node.args:
-        context.replace(node, b"(" + context.render(node.args[0]) + b")", multiline=True)
+        context.editor.replace(node, b"(" + context.editor.render(node.args[0]) + b")", multiline=True)
 
 
 def _review(node: ast.expr, context: MigrationContext) -> None:

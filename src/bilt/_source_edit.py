@@ -1,0 +1,118 @@
+"""UTF-8 source editing and composition, independent of lexical analysis."""
+
+import ast
+from dataclasses import dataclass
+
+from bilt._migration_expressions import binary_expression, contextual_expression
+
+
+@dataclass(frozen=True, slots=True)
+class Edit:
+    start: int
+    end: int
+    replacement: bytes
+
+
+def _apply_edits(source: bytes, edits: list[Edit], *, offset: int = 0) -> bytes:
+    """Apply non-overlapping edits in reverse source order."""
+    boundary = offset + len(source)
+    for edit in sorted(edits, key=lambda item: (item.start, item.end), reverse=True):
+        if not offset <= edit.start <= edit.end <= boundary:
+            msg = "Overlapping migration edits"
+            raise ValueError(msg)
+        source = source[: edit.start - offset] + edit.replacement + source[edit.end - offset :]
+        boundary = edit.start
+    return source
+
+
+class SourceEditor:
+    """Plan and apply source edits without resolving Python names."""
+
+    def __init__(self, source: str, notes: list[str]) -> None:
+        self.source = source.encode()
+        self.offsets = [0]
+        for line in self.source.splitlines(keepends=True):
+            self.offsets.append(self.offsets[-1] + len(line))
+        self.edits: list[Edit] = []
+        self.notes = notes
+
+    def _span(self, node: ast.expr) -> tuple[int, int]:
+        assert node.end_lineno is not None  # noqa: S101
+        assert node.end_col_offset is not None  # noqa: S101
+        return (
+            self.offsets[node.lineno - 1] + node.col_offset,
+            self.offsets[node.end_lineno - 1] + node.end_col_offset,
+        )
+
+    def text(self, node: ast.expr) -> bytes:
+        """Return original UTF-8 source bytes of an expression."""
+        start, end = self._span(node)
+        return self.source[start:end]
+
+    def render(self, node: ast.expr) -> bytes:
+        """Render a source span including already planned edits to its children."""
+        start, end = self._span(node)
+        edits = [edit for edit in self.edits if start <= edit.start and edit.end <= end]
+        return _apply_edits(self.source[start:end], edits, offset=start)
+
+    def replace(self, node: ast.expr, replacement: bytes, *, multiline: bool = False) -> bool:
+        """Replace an expression without discarding comments."""
+        original = self.text(node)
+        if b"#" in original or (not multiline and (b"\n" in original or b"\r" in original)):
+            self.notes.append(f"{node.lineno}: review multiline or commented expression manually")
+            return False
+        start, end = self._span(node)
+        self.edits = [edit for edit in self.edits if not (start <= edit.start and edit.end <= end)]
+        self.edits.append(Edit(start, end, replacement))
+        return True
+
+    def replace_expression(self, node: ast.expr, replacement: bytes) -> bool:
+        """Replace an expression, adding grouping only where the grammar requires it."""
+        start, end = self._span(node)
+        try:
+            rendered = contextual_expression(self.source, start, end, replacement)
+        except ValueError as error:
+            self.notes.append(f"{node.lineno}: {error}")
+            return False
+        return self.replace(node, rendered, multiline=True)
+
+    def replace_binary(self, node: ast.expr, left: ast.expr, operator: str, right: ast.expr) -> bool:
+        """Replace an expression with a binary operation, preserving nested edits."""
+        try:
+            replacement = binary_expression(self.render(left), operator, self.render(right))
+        except ValueError as error:
+            self.notes.append(f"{node.lineno}: {error}")
+            return False
+        return self.replace_expression(node, replacement)
+
+    def insert_imports(self, tree: ast.Module, imports: dict[tuple[str, str], str]) -> None:
+        """Insert reserved imports after the docstring and future imports."""
+        if not imports:
+            return
+        body = tree.body
+        index = 0
+        if ast.get_docstring(tree) is not None:
+            index = 1
+        while index < len(body):
+            statement = body[index]
+            if not isinstance(statement, ast.ImportFrom) or statement.module != "__future__":
+                break
+            index += 1
+        if index == len(body):
+            return
+        offset = self.offsets[body[index].lineno - 1]
+        if index and body[index - 1].end_lineno == body[index].lineno:
+            msg = "Cannot insert imports after a same-line docstring or future import"
+            raise ValueError(msg)
+        newline = b"\r\n" if b"\r\n" in self.source else b"\n"
+        source = b"".join(
+            (f"from {module} import {member}" + (f" as {name}" if member != name else "")).encode() + newline
+            for (module, member), name in sorted(imports.items())
+        )
+        self.edits.append(Edit(offset, offset, source))
+
+    def finish(self) -> str:
+        """Apply the planned edits and validate the resulting Python syntax."""
+        result = _apply_edits(self.source, self.edits).decode()
+        ast.parse(result)
+        return result

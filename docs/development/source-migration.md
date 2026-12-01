@@ -5,7 +5,8 @@ consists of an ordered tuple of rules, each inspecting an expression in its lexi
 context and optionally proposing a replacement or a manual-review diagnostic.
 
 Rules are callables accepting `(node, context)`, described by `MigrationRule` in `bilt._migration`.
-The engine supplies source spans, import and alias resolution, nested edit composition,
+The context supplies import and alias resolution and owns a `SourceEditor` (`context.editor`).
+The editor supplies source spans, nested edit composition,
 collision-free imports, dry runs, file discovery and write mode. It does not import
 or execute the source being migrated. Rewrites are validated with the Python parser.
 
@@ -35,14 +36,14 @@ source with no outstanding migration notes.
 
 ## Expression generation
 
-Use `context.replace_binary(node, left, "*", right)` to construct a binary
+Use `context.editor.replace_binary(node, left, "*", right)` to construct a binary
 operation from two source expressions. The helper composes nested edits and
 checks candidate expressions against a fully grouped reference AST. It removes
 parentheses only if the operand grouping and enclosing Python syntax are
 unchanged. This preserves evaluation order even for overloaded arithmetic and
 non-associative operators.
 
-For other already-rendered expressions, `context.replace_expression(node,
+For other already-rendered expressions, `context.editor.replace_expression(node,
 replacement)` applies the same contextual grouping check. Both helpers retain
 the engine's existing comment protection and manual-review diagnostics. No
 source is executed and no formatter dependency is required.
@@ -52,7 +53,8 @@ source is executed and no formatter dependency is required.
 
 An optional `review(original, migrated)` callback runs after rewriting and
 cleanup, even when no edits were needed. It returns source-located notes without
-changing source. Unlike notes raised by an unsuccessful rewrite, these findings
+changing source. Shape review uses a read-only lexical visitor, not a source editor.
+Unlike notes raised by an unsuccessful rewrite, these findings
 do not suppress safe cleanup or formatting. Review locations refer to the
 candidate migrated source (the output in preview mode). The CLI returns a nonzero
 status when review items remain, including in write mode.

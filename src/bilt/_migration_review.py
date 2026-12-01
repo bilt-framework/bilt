@@ -1,19 +1,19 @@
 """Review shape-sensitive boundaries without guessing the intended model behaviour."""
 
 import ast
-from typing import TYPE_CHECKING
+import typing
 
-from bilt._migration import MigrationContext
+from bilt._lexical import LexicalVisitor
 from bilt._obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES
 
-if TYPE_CHECKING:
+if typing.TYPE_CHECKING:
     from collections.abc import Iterator
 
 _PAIR = 2
 _NUMPY_BOUNDARIES = frozenset({"numpy.broadcast_to", "numpy.testing.assert_allclose"})
 
 
-def _runtime_check(node: ast.expr, context: MigrationContext) -> str | None:
+def _runtime_check(node: ast.expr, context: LexicalVisitor) -> str | None:
     if (
         isinstance(node, ast.Call)
         and context.is_builtin_call(node, "isinstance")
@@ -35,7 +35,7 @@ def _quantity_receiver(node: ast.Attribute) -> ast.expr:
     return receiver
 
 
-def _checks_receiver(test: ast.expr, receiver: ast.expr, context: MigrationContext, kinds: frozenset[str]) -> bool:
+def _checks_receiver(test: ast.expr, receiver: ast.expr, context: LexicalVisitor, kinds: frozenset[str]) -> bool:
     return (
         isinstance(test, ast.Call)
         and _runtime_check(test, context) in kinds
@@ -43,11 +43,17 @@ def _checks_receiver(test: ast.expr, receiver: ast.expr, context: MigrationConte
     )
 
 
-class QuantityShapeReview:
+class QuantityShapeReview(LexicalVisitor):
     """Identify magnitude uses that may require an explicit shape decision."""
 
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, source: str, tree: ast.Module) -> None:
+        super().__init__(source, tree)
+        self.notes: list[str] = []
         self.parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+
+    @typing.override
+    def unresolved_scope(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.notes.append(f"{node.lineno}: review unresolved lexical scope manually")
 
     def _ancestors(self, node: ast.AST) -> Iterator[tuple[ast.AST, ast.AST]]:
         while (parent := self.parents.get(node)) is not None:
@@ -56,8 +62,8 @@ class QuantityShapeReview:
                 return
             node = parent
 
-    def _has_quantity_evidence(self, node: ast.Attribute, receiver: ast.expr, context: MigrationContext) -> bool:
-        if isinstance(receiver, ast.Name) and context.scope.parameter_members.get(receiver.id, set()) & QUANTITY_TYPES:
+    def _has_quantity_evidence(self, node: ast.Attribute, receiver: ast.expr) -> bool:
+        if isinstance(receiver, ast.Name) and self.scope.parameter_members.get(receiver.id, set()) & QUANTITY_TYPES:
             return True
         for child, parent in self._ancestors(node):
             if (
@@ -65,7 +71,7 @@ class QuantityShapeReview:
                 and child in parent.body
                 and isinstance(parent.test, ast.UnaryOp)
                 and isinstance(parent.test.op, ast.Not)
-                and _checks_receiver(parent.test.operand, receiver, context, frozenset({QUANTITY_TENSOR}))
+                and _checks_receiver(parent.test.operand, receiver, self, frozenset({QUANTITY_TENSOR}))
             ):
                 return True
             if not isinstance(child, ast.stmt):
@@ -75,13 +81,13 @@ class QuantityShapeReview:
                     continue
                 for statement in suite[: suite.index(child)]:
                     if isinstance(statement, ast.Assert) and _checks_receiver(
-                        statement.test, receiver, context, QUANTITY_TYPES
+                        statement.test, receiver, self, QUANTITY_TYPES
                     ):
                         return True
         return False
 
-    def _scalar_return(self, node: ast.Attribute, context: MigrationContext) -> bool:
-        if not isinstance(self.parents.get(node), ast.Return) or not context.builtin_visible("float"):
+    def _scalar_return(self, node: ast.Attribute) -> bool:
+        if not isinstance(self.parents.get(node), ast.Return) or not self.builtin_visible("float"):
             return False
         for _, parent in self._ancestors(node):
             if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -91,30 +97,30 @@ class QuantityShapeReview:
                 )
         return False
 
-    def _numpy_boundary(self, node: ast.Attribute, context: MigrationContext) -> bool:
+    def _numpy_boundary(self, node: ast.Attribute) -> bool:
         parent = self.parents.get(node)
         if isinstance(parent, ast.keyword):
             parent = self.parents.get(parent)
-        return isinstance(parent, ast.Call) and context.resolve(parent.func) in _NUMPY_BOUNDARIES
+        return isinstance(parent, ast.Call) and self.resolve(parent.func) in _NUMPY_BOUNDARIES
 
-    def __call__(self, node: ast.expr, context: MigrationContext) -> None:
+    @typing.override
+    def visit(self, node: ast.AST) -> None:
+        super().visit(node)
         if not isinstance(node, ast.Attribute) or node.attr != "value":
             return
         receiver = _quantity_receiver(node)
         parent = self.parents.get(node)
-        if isinstance(parent, ast.Call) and context.is_builtin_call(parent, "float"):
+        if isinstance(parent, ast.Call) and self.is_builtin_call(parent, "float"):
             return
-        if self._has_quantity_evidence(node, receiver, context) and (
-            self._scalar_return(node, context) or self._numpy_boundary(node, context)
-        ):
-            context.note(
-                node, "review magnitude at scalar or NumPy boundary; explicitly narrow or extract the intended shape"
+        if self._has_quantity_evidence(node, receiver) and (self._scalar_return(node) or self._numpy_boundary(node)):
+            self.notes.append(
+                f"{node.lineno}: review magnitude at scalar or NumPy boundary; explicitly narrow or extract the intended shape"
             )
 
 
 def review_quantity_shapes(source: str) -> tuple[str, ...]:
     """Report syntactically identifiable shape-sensitive sites in migrated source."""
     tree = ast.parse(source)
-    visitor = MigrationContext(source, tree, (QuantityShapeReview(tree),))
+    visitor = QuantityShapeReview(source, tree)
     visitor.visit(tree)
     return tuple(visitor.notes)

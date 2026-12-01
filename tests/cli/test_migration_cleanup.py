@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from bilt._migration import migrate_source
-from bilt._migration_cleanup import CleanupOptions, remove_obsolete_imports
+from bilt._migration_cleanup import CleanupOptions, remove_obsolete_imports, retained_import_notes
 
 if typing.TYPE_CHECKING:
     from bilt._migration import MigrationContext
@@ -17,7 +17,7 @@ _APPROVED = frozenset({"example.old", "example.other"})
 
 def _rename(node: ast.expr, context: MigrationContext) -> None:
     if isinstance(node, ast.Call) and context.resolve(node.func) == "example.old":
-        context.replace(node.func, context.ensure_import("example", "new"))
+        context.editor.replace(node.func, context.ensure_import("example", "new"))
 
 
 def test_removes_only_newly_unused_approved_imports() -> None:
@@ -80,3 +80,12 @@ def test_formatter_is_optional_and_must_preserve_ast() -> None:
     invalid = CleanupOptions(formatter=lambda source: source.replace("1", "2"))
     with pytest.raises(ValueError, match="changed the Python AST"):
         invalid.apply("x = 0\n", "x = 1\n")
+
+
+def test_removal_and_retained_notes_share_eligibility() -> None:
+    before = "from example import old, other  # keep\nx = old(1)\n"
+    after = "from example import old, other  # keep\nx = 1\n"
+    assert remove_obsolete_imports(before, after, _APPROVED) == after
+    assert retained_import_notes(before, after, _APPROVED) == (
+        "1: review retained import example.old; cleanup could not safely remove it",
+    )

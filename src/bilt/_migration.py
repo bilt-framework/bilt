@@ -7,7 +7,7 @@ import typing
 from dataclasses import dataclass
 
 from bilt._lexical import LexicalVisitor
-from bilt._migration_expressions import binary_expression, contextual_expression
+from bilt._source_edit import SourceEditor
 from bilt._source_project import source_files
 
 if typing.TYPE_CHECKING:
@@ -16,13 +16,6 @@ if typing.TYPE_CHECKING:
 
     from bilt._migration_cleanup import CleanupOptions
     from bilt._source_project import SourceSelection
-
-
-@dataclass(frozen=True, slots=True)
-class Edit:
-    start: int
-    end: int
-    replacement: bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,12 +33,8 @@ class MigrationContext(LexicalVisitor):
     def __init__(self, source: str, tree: ast.Module, rules: tuple[MigrationRule, ...]) -> None:
         super().__init__(source, tree)
         self.rules = rules
-        self.source = source.encode()
-        self.offsets = [0]
-        for line in self.source.splitlines(keepends=True):
-            self.offsets.append(self.offsets[-1] + len(line))
-        self.edits: list[Edit] = []
         self.notes: list[str] = []
+        self.editor = SourceEditor(source, self.notes)
         self.imports: dict[tuple[str, str], str] = {}
 
     @typing.override
@@ -62,58 +51,6 @@ class MigrationContext(LexicalVisitor):
     @typing.override
     def unresolved_scope(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self.notes.append(f"{node.lineno}: review unresolved lexical scope manually")
-
-    def _span(self, node: ast.expr) -> tuple[int, int]:
-        assert node.end_lineno is not None  # noqa: S101
-        assert node.end_col_offset is not None  # noqa: S101
-        return (
-            self.offsets[node.lineno - 1] + node.col_offset,
-            self.offsets[node.end_lineno - 1] + node.end_col_offset,
-        )
-
-    def text(self, node: ast.expr) -> bytes:
-        """Return original UTF-8 source bytes of an expression."""
-        start, end = self._span(node)
-        return self.source[start:end]
-
-    def render(self, node: ast.expr) -> bytes:
-        """Render a source span including already planned edits to its children."""
-        start, end = self._span(node)
-        result = self.source[start:end]
-        for edit in sorted(self.edits, key=lambda item: item.start, reverse=True):
-            if start <= edit.start and edit.end <= end:
-                result = result[: edit.start - start] + edit.replacement + result[edit.end - start :]
-        return result
-
-    def replace(self, node: ast.expr, replacement: bytes, *, multiline: bool = False) -> bool:
-        """Replace an expression without discarding comments."""
-        original = self.text(node)
-        if b"#" in original or (not multiline and (b"\n" in original or b"\r" in original)):
-            self.notes.append(f"{node.lineno}: review multiline or commented expression manually")
-            return False
-        start, end = self._span(node)
-        self.edits = [edit for edit in self.edits if not (start <= edit.start and edit.end <= end)]
-        self.edits.append(Edit(start, end, replacement))
-        return True
-
-    def replace_expression(self, node: ast.expr, replacement: bytes) -> bool:
-        """Replace an expression, adding grouping only where the grammar requires it."""
-        start, end = self._span(node)
-        try:
-            rendered = contextual_expression(self.source, start, end, replacement)
-        except ValueError as error:
-            self.note(node, str(error))
-            return False
-        return self.replace(node, rendered, multiline=True)
-
-    def replace_binary(self, node: ast.expr, left: ast.expr, operator: str, right: ast.expr) -> bool:
-        """Replace an expression with a binary operation, preserving nested edits."""
-        try:
-            replacement = binary_expression(self.render(left), operator, self.render(right))
-        except ValueError as error:
-            self.note(node, str(error))
-            return False
-        return self.replace_expression(node, replacement)
 
     def ensure_import(self, module: str, member: str) -> bytes:
         """Return a usable imported reference, reserving a fresh alias if necessary."""
@@ -133,30 +70,9 @@ class MigrationContext(LexicalVisitor):
             self.imports[key] = name
         return self.imports[key].encode()
 
-    def import_edit(self) -> Edit | None:
-        if not self.imports:
-            return None
-        body = self.tree.body
-        index = 0
-        if ast.get_docstring(self.tree) is not None:
-            index = 1
-        while index < len(body):
-            statement = body[index]
-            if not isinstance(statement, ast.ImportFrom) or statement.module != "__future__":
-                break
-            index += 1
-        if index == len(body):
-            return None
-        offset = self.offsets[body[index].lineno - 1]
-        if index and body[index - 1].end_lineno == body[index].lineno:
-            msg = "Cannot insert imports after a same-line docstring or future import"
-            raise ValueError(msg)
-        newline = b"\r\n" if b"\r\n" in self.source else b"\n"
-        source = b"".join(
-            (f"from {module} import {member}" + (f" as {name}" if member != name else "")).encode() + newline
-            for (module, member), name in sorted(self.imports.items())
-        )
-        return Edit(offset, offset, source)
+    def finish(self) -> str:
+        self.editor.insert_imports(self.tree, self.imports)
+        return self.editor.finish()
 
 
 def migrate_source(
@@ -171,18 +87,7 @@ def migrate_source(
     tree = ast.parse(source)
     visitor = MigrationContext(source, tree, rules)
     visitor.visit(tree)
-    if (edit := visitor.import_edit()) is not None:
-        visitor.edits.append(edit)
-    result = visitor.source
-    boundary = len(result)
-    for edit in sorted(visitor.edits, key=lambda item: (item.start, item.end), reverse=True):
-        if edit.end > boundary:
-            msg = "Overlapping migration edits"
-            raise ValueError(msg)
-        result = result[: edit.start] + edit.replacement + result[edit.end :]
-        boundary = edit.start
-    migrated = result.decode()
-    ast.parse(migrated)
+    migrated = visitor.finish()
     if cleanup is not None and not visitor.notes:
         migrated = cleanup.apply(source, migrated, path=path)
     if review is not None:

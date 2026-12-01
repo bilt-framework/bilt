@@ -1,6 +1,7 @@
 """Review diagnostics are advisory and do not invent scalar semantics."""
 
 from bilt._migrate import migrate_source
+from bilt._migration_review import review_quantity_shapes
 
 
 def test_quantity_runtime_checks_alone_do_not_require_review() -> None:
@@ -124,3 +125,12 @@ def test_no_review_for_unrelated_magnitude_or_shape_independent_use() -> None:
         "    return np.broadcast_to(value.value, shape)\n"
     )
     assert not migrate_source(source).notes
+
+
+def test_read_only_review_matches_migration_notes() -> None:
+    source = "from bilt import Quantity\ndef extract(value: Quantity) -> float:\n    return value.value\n"
+    assert (
+        review_quantity_shapes(source)
+        == migrate_source(source).notes
+        == ("3: review magnitude at scalar or NumPy boundary; explicitly narrow or extract the intended shape",)
+    )
