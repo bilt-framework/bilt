@@ -21,6 +21,7 @@ from bilt.core._structural_analysis._causalization_block_solver import _expanded
 from bilt.core._structural_analysis._causalization_block_solver import _expanded_search as scc_expanded_search
 from bilt.core._structural_analysis._causalization_block_solver import _planning as scc_planning
 from bilt.core._structural_analysis._causalization_block_solver import _search as scc_search
+from bilt.core._structural_analysis._causalization_block_solver import _settle_assignments as scc_settlement
 from bilt.core._structural_analysis._causalization_block_solver._dm import dulmage_mendelsohn
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
@@ -168,8 +169,34 @@ def check_coupled_rejection(result: object, *, solver: str, output: str) -> dict
     }
 
 
-def instrument(solver: str) -> tuple[ExitStack, Counter[str]]:
-    """Count search operations without adding overhead to timing-only trials."""
+class SearchWorkBudgetError(Exception):
+    """A bounded trial would exceed its structural work budget."""
+
+    def __init__(self, counter: str) -> None:
+        """Identify the work counter that reached its limit."""
+        self.counter = counter
+        super().__init__(counter)
+
+
+def _counted_operation(
+    counts: Counter[str], budgets: dict[str, int | None], name: str, function: Callable[..., object]
+) -> Callable[..., object]:
+    budget = budgets.get(name)
+
+    @functools.wraps(function)
+    def call(*args: object, **kwargs: object) -> object:
+        if budget is not None and counts[name] >= budget:
+            raise SearchWorkBudgetError(name)
+        counts[name] += 1
+        return function(*args, **kwargs)
+
+    return call
+
+
+def instrument(
+    solver: str, *, matching_budget: int | None = None, resolution_budget: int | None = None
+) -> tuple[ExitStack, Counter[str]]:
+    """Count search operations and optionally bound SCC matching and resolution work."""
     stack = ExitStack()
     counts: Counter[str] = Counter()
     queries: set[tuple[int, frozenset[str], str]] = set()
@@ -186,13 +213,8 @@ def instrument(solver: str) -> tuple[ExitStack, Counter[str]]:
             counts["distinct_child_route_queries"] += 1
         return original_required(self, available, output)
 
-    def counted(name: str, function: Callable[..., object]) -> Callable[..., object]:
-        @functools.wraps(function)
-        def call(*args: object, **kwargs: object) -> object:
-            counts[name] += 1
-            return function(*args, **kwargs)
-
-        return call
+    budgets = {"execution_matching_calls": matching_budget, "dependency_resolution_entries": resolution_budget}
+    counted = functools.partial(_counted_operation, counts, budgets)
 
     stack.enter_context(patch.object(factory, "required_inputs_for_target", required))
     if solver == "scc":
@@ -200,6 +222,7 @@ def instrument(solver: str) -> tuple[ExitStack, Counter[str]]:
             (scc_search, "find_matching", "execution_matching_calls"),
             (scc_expanded_search, "find_matching", "execution_matching_calls"),
             (scc_planning, "settle_assignments", "settlement_calls"),
+            (scc_settlement._TargetSettlement, "_resolve", "dependency_resolution_entries"),  # noqa: SLF001
             (scc, "realize_plan", "realisation_attempts"),
             (scc_expanded_search, "realize_qualified_plan", "realisation_attempts"),
             (scc, "validate_request_structure", "structural_validation_calls"),
@@ -212,7 +235,11 @@ def instrument(solver: str) -> tuple[ExitStack, Counter[str]]:
                 counts["candidate_checks"] += 1
                 if output not in available and output not in assignments:
                     counts["candidates_without_target_assignment"] += 1
-                return function(assignments, available, output, **kwargs)
+                try:
+                    return function(assignments, available, output, **kwargs)
+                except BiltAnalysisError:
+                    counts["planning_rejections"] += 1
+                    raise
 
             return plan
 
