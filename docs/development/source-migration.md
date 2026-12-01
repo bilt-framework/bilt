@@ -86,3 +86,5 @@ collisions, shadowing, quoted references or dynamic namespace access.
 Otherwise, the old local name is preserved as an alias. Explicit aliases
 and package initialiser exports are preserved. Implicit cross-module
 re-exports outside package initialisers are not analysed.
+
+Project migration uses a source-only index of the original project files to resolve local imports and explicit return annotations. A selected file or directory limits edits, not the dependency analysis; excluded files and ignored directories remain outside the index unless explicitly selected. Source files are never imported or executed by migration.
