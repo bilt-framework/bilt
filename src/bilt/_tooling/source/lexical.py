@@ -76,6 +76,23 @@ def _written_names(node: ast.AST) -> set[str]:
     return names
 
 
+def _annotation_operands(tree: ast.Module) -> set[ast.expr]:
+    """Find direct union operands in annotations, not executable or metadata expressions."""
+    pending: list[ast.expr] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.arg, ast.AnnAssign)) and node.annotation is not None:
+            pending.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
+            pending.append(node.returns)
+    operands: set[ast.expr] = set()
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            operands.update((node.left, node.right))
+            pending.extend((node.left, node.right))
+    return operands
+
+
 class LexicalScopes:
     """Conservative lexical bindings for source analysis, independent of runtime values."""
 
@@ -83,6 +100,7 @@ class LexicalScopes:
         root = symtable.symtable(source, "<source>", "exec")
         self.functions: dict[tuple[str, int], list[symtable.SymbolTable]] = {}
         self.names = set(root.get_identifiers())
+        self.shadowed: set[str] = set()
         self._index(root)
         globals_written = {name for node in ast.walk(tree) if isinstance(node, ast.Global) for name in node.names}
         stable = _stable_imports(tree.body, root, tree, package) - globals_written
@@ -105,10 +123,43 @@ class LexicalScopes:
                 for name in _import_names(statement, package):
                     self.lines[name] = statement.lineno
         self.bindings = {name: value for name, value in imports.items() if name in stable}
+        self.type_only = self._type_only_imports(tree, root, package, globals_written)
+        self.annotation_operands = _annotation_operands(tree) if self.type_only else set()
+
+    def _type_only_imports(
+        self, tree: ast.Module, root: symtable.SymbolTable, package: str, globals_written: set[str]
+    ) -> dict[str, tuple[str, int]]:
+        """Recognise unique direct imports under a stable module-level TYPE_CHECKING guard."""
+        guarded: list[ast.stmt] = []
+        for statement in tree.body:
+            if not isinstance(statement, ast.If) or statement.orelse:
+                continue
+            test = statement.test
+            if isinstance(test, ast.Name):
+                name, suffix = test.id, ""
+            elif isinstance(test, ast.Attribute) and isinstance(test.value, ast.Name):
+                name, suffix = test.value.id, f".{test.attr}"
+            else:
+                continue
+            reference = self.bindings.get(name)
+            if reference is None or reference + suffix != "typing.TYPE_CHECKING" or self.lines[name] >= test.lineno:
+                continue
+            guarded.extend(item for item in statement.body if isinstance(item, (ast.Import, ast.ImportFrom)))
+        if not guarded:
+            return {}
+        stable = _stable_imports(guarded, root, tree, package) - globals_written - self.shadowed
+        return {
+            name: (reference, statement.lineno)
+            for statement in guarded
+            if isinstance(statement, (ast.Import, ast.ImportFrom))
+            for name, reference in _import_names(statement, package).items()
+            if name in stable
+        }
 
     def _index(self, table: symtable.SymbolTable) -> None:
         for child in table.get_children():
             self.names.update(child.get_identifiers())
+            self.shadowed.update(symbol.get_name() for symbol in child.get_symbols() if symbol.is_local())
             if child.get_type() == symtable.SymbolTableType.FUNCTION:
                 # Python versions may expose the compiler name "<lambda>".
                 name = child.get_name()
@@ -186,6 +237,22 @@ class LexicalVisitor(ast.NodeVisitor):
         """Resolve references without treating inferred objects as constructors."""
         binding = self.binding(node)
         return binding if isinstance(binding, str) else None
+
+    def annotation_reference(self, node: ast.expr) -> str | None:
+        """Allow type-only evidence for direct annotation union operands only."""
+        reference = self.resolve(node)
+        if reference is not None or node not in self.lexical.annotation_operands:
+            return reference
+        return self._type_only_reference(node)
+
+    def _type_only_reference(self, node: ast.expr) -> str | None:
+        if isinstance(node, ast.Name):
+            imported = self.lexical.type_only.get(node.id)
+            if imported is not None and imported[1] < node.lineno:
+                return imported[0]
+        elif isinstance(node, ast.Attribute) and (parent := self._type_only_reference(node.value)) is not None:
+            return f"{parent}.{node.attr}"
+        return None
 
     def binding(self, node: ast.expr | None) -> Binding:
         """Resolve lexical binding evidence; subclasses may infer object kinds."""

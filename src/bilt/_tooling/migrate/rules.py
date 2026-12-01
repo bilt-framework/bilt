@@ -100,8 +100,8 @@ def _simplify_quantity_union(node: ast.expr, context: MigrationContext) -> None:
     """Simplify the old scalar-or-tensor quantity union."""
     if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.BitOr):
         return
-    left = context.resolve(node.left)
-    right = context.resolve(node.right)
+    left = context.annotation_reference(node.left)
+    right = context.annotation_reference(node.right)
     if left in QUANTITY_TYPES and right == QUANTITY_TENSOR:
         context.editor.replace_expression(node, context.editor.render(node.left))
     elif right in QUANTITY_TYPES and left == QUANTITY_TENSOR:
