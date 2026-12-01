@@ -118,12 +118,12 @@ class ApiChecker(ObjectVisitor):
             self._report(node, "BILT106", constructor_message(kind))
 
     @typing.override
-    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> InferredKind | None:
+    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> Binding:
         for decorator in node.decorator_list:
             kind = self.resolve(decorator)
             if kind is not None and kind in {"bilt.equation", "bilt.transform"}:
                 return InferredKind(kind)
-        return None
+        return super().function_binding(node)
 
 
 def scan_api(source: str, tree: ast.Module, path: str, package: str, exports: dict[str, Binding]) -> ApiChecker:

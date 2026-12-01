@@ -352,3 +352,99 @@ def test_dynamic_access_retains_lint_compatible_alias() -> None:
     assert not result.notes
     assert not _diagnostics(result.source)
     assert migrate_source(result.source, _RULES) == result
+
+
+@pytest.mark.parametrize("exit_statement", ("return ()", "raise ValueError"))
+def test_negative_tensor_guard_narrows_continuation(exit_statement: str) -> None:
+    source = (
+        "from bilt import QuantityTensor\n"
+        "def read(value):\n"
+        "    if not isinstance(value, QuantityTensor):\n"
+        f"        {exit_statement}\n"
+        "    return tuple(str(d) for d in value.domain.dims)\n"
+    )
+    result = migrate_source(source, _RULES)
+    assert result.source == source.replace(".dims", ".axes")
+    assert not result.notes
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."]
+    assert not _diagnostics(result.source)
+
+
+def test_negative_guard_without_exit_does_not_narrow() -> None:
+    source = (
+        "from bilt import QuantityTensor\n"
+        "def read(value):\n"
+        "    if not isinstance(value, QuantityTensor):\n"
+        "        print(value)\n"
+        "    return value.domain.dims\n"
+    )
+    assert migrate_source(source, _RULES).source == source
+    assert not _diagnostics(source)
+
+
+def test_multiline_retained_import_alias() -> None:
+    source = (
+        "from bilt import (\n"
+        "    QuantityTensor,\n"
+        "    dim,\n"
+        "    tensor,\n"
+        ")\n"
+        "scenario = dim('time')\n"
+        "def read(model, name):\n"
+        "    return getattr(model, name)\n"
+    )
+    expected = source.replace("    dim,\n", "").replace(")\n", ")\nfrom bilt import (\n    axis as dim,\n)\n", 1)
+    result = migrate_source(source, _RULES)
+    assert result.source == expected
+    assert not result.notes
+    assert migrate_source(result.source, _RULES) == result
+
+
+@pytest.mark.parametrize("annotation", ("QuantityTensor", "'QuantityTensor'", "Annotated[QuantityTensor, MASS]"))
+def test_module_helper_return_annotation(annotation: str) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from bilt import QuantityTensor\n"
+        f"def load() -> {annotation}:\n"
+        "    return model.output\n"
+        "def read():\n"
+        "    mass = load()\n"
+        "    return mass.domain.dims, load().domain.dims\n"
+    )
+    result = migrate_source(source, _RULES)
+    assert result.source == source.replace(".dims", ".axes")
+    assert not result.notes
+    assert _diagnostics(source) == [
+        "Obsolete API name 'dims'; use 'axes' instead.",
+        "Obsolete API name 'dims'; use 'axes' instead.",
+    ]
+    assert not _diagnostics(result.source)
+
+
+@pytest.mark.parametrize(
+    "definition",
+    (
+        "async def load() -> QuantityTensor:\n    return model.output\n",
+        "def load() -> QuantityTensor:\n    yield model.output\n",
+        "@decorate\ndef load() -> QuantityTensor:\n    return model.output\n",
+        "def load() -> QuantityTensor | float:\n    return model.output\n",
+        "def load() -> QuantityTensor:\n    return model.output\nload = other\n",
+    ),
+)
+def test_ambiguous_helper_return_is_not_inferred(definition: str) -> None:
+    source = "from bilt import QuantityTensor\n" + definition + "result = load().domain.dims\n"
+    assert migrate_source(source, _RULES).source == source
+    assert not _diagnostics(source)
+
+
+def test_helper_binding_does_not_infer_shadowed_calls_or_function_attributes() -> None:
+    source = (
+        "from bilt import QuantityTensor\n"
+        "def load() -> QuantityTensor:\n"
+        "    return model.output\n"
+        "def read(load):\n"
+        "    return load().domain.dims\n"
+        "result = load.domain.dims\n"
+    )
+    assert migrate_source(source, _RULES).source == source
+    assert not _diagnostics(source)

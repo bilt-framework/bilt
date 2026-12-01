@@ -201,7 +201,14 @@ class InferredKind:
     name: str
 
 
-type Binding = str | InferredKind | None
+@dataclass(frozen=True, slots=True)
+class FunctionReturn:
+    """A callable's annotated return kind, distinct from the returned object."""
+
+    kind: InferredKind
+
+
+type Binding = str | InferredKind | FunctionReturn | None
 
 
 @dataclass
