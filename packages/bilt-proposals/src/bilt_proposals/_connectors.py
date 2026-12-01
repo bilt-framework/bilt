@@ -1,6 +1,6 @@
 """Proposal: connecting components through groups of across and flow ports.
 
-Modelled on Modelica connectors and ModelingToolkit's `connect`, but adding as little
+Modeled on Modelica connectors and ModelingToolkit's `connect`, but adding as little
 as possible to Bilt. It adds one type, one keyword, and one change in meaning.
 
 **Interface-typed fields are groups of ports (change in meaning).** A field typed by an

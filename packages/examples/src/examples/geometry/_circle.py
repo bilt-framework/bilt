@@ -12,9 +12,9 @@ from examples.geometry._point import Point
 
 @system
 class Circle(metaclass=Interface):
-    """The circle of `radius` about `centre`."""
+    """The circle of `radius` about `center`."""
 
-    centre: Point = field()
+    center: Point = field()
     radius: Annotated[Quantity, LENGTH] = field()
 
 
@@ -27,8 +27,8 @@ def radius_is_nonnegative(radius: Annotated[Quantity, LENGTH]) -> bool:
 @equation
 def point_is_on_circle(point: Point, circle: Circle) -> bool:
     """`point` lies on `circle`."""
-    dx = point.x - circle.centre.x
-    dy = point.y - circle.centre.y
+    dx = point.x - circle.center.x
+    dy = point.y - circle.center.y
     return dx**2 + dy**2 == circle.radius**2
 
 
