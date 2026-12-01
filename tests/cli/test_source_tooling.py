@@ -50,6 +50,83 @@ def test_ambiguous_constructor_bindings_are_not_assumed(source: str) -> None:
     assert (codes, migrated.source) == ([], source)
 
 
+@pytest.mark.parametrize(
+    "source",
+    (
+        pytest.param(
+            "from other import Q\nfor item in items:\n    from bilt import Quantity as Q\nx = Q(2, meter)\n",
+            id="for-zero-iterations",
+        ),
+        pytest.param(
+            "from bilt import Quantity as Q\nfor item in items:\n    x = Q(2, meter)\n    Q = other\n",
+            id="for-later-iteration",
+        ),
+        pytest.param(
+            "from bilt import Quantity as Q\nwhile Q(2, meter):\n    Q = other\n",
+            id="while-repeated-condition",
+        ),
+        pytest.param(
+            "from other import Q\nwhile flag:\n    from bilt import Quantity as Q\n    break\nx = Q(2, meter)\n",
+            id="while-conditional-import",
+        ),
+        pytest.param(
+            "from other import Q\nfor item in items:\n    break\nelse:\n    from bilt import Quantity as Q\nx = Q(2, meter)\n",
+            id="for-else-break",
+        ),
+        pytest.param(
+            "from bilt import Quantity as Q\ntry:\n    Q = other\nexcept Error:\n    x = Q(2, meter)\n",
+            id="exception-before-assignment",
+        ),
+        pytest.param(
+            "from other import Q\ntry:\n    risky()\nexcept Error:\n    from bilt import Quantity as Q\nx = Q(2, meter)\n",
+            id="exception-only-import",
+        ),
+        pytest.param(
+            "from other import Q\ntry:\n    risky()\nexcept First:\n    from bilt import Quantity as Q\nexcept Second:\n    x = Q(2, meter)\n",
+            id="mutually-exclusive-handlers",
+        ),
+        pytest.param(
+            "from bilt import Quantity as Q\ntry:\n    risky()\nexcept Error as Q:\n    x = Q(2, meter)\n",
+            id="exception-target",
+        ),
+        pytest.param(
+            "from other import Q\ntry:\n    risky()\n    from bilt import Quantity as Q\nfinally:\n    x = Q(2, meter)\n",
+            id="finally-partial-try",
+        ),
+        pytest.param(
+            "from other import Q\ntry:\n    risky()\nexcept* Error:\n    from bilt import Quantity as Q\nx = Q(2, meter)\n",
+            id="exception-group",
+        ),
+        pytest.param(
+            "from bilt import Quantity as Q\nasync def run():\n    async for Q in items:\n        pass\n    return Q(2, meter)\n",
+            id="async-for-target",
+        ),
+    ),
+)
+def test_ambiguous_control_flow_bindings_are_not_assumed(source: str) -> None:
+    assert (_codes(source), migrate_source(source).source) == ([], source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "from bilt import Quantity as Q\nfor item in items:\n    x = Q(2, meter)\n",
+        "from bilt import Quantity as Q\nwhile flag:\n    x = Q(2, meter)\n",
+        "from bilt import Quantity as Q\ntry:\n    risky()\nexcept Error:\n    x = Q(2, meter)\n",
+        "from bilt import Quantity as Q\ntry:\n    risky()\nfinally:\n    x = Q(2, meter)\n",
+        "from bilt import Quantity as Q\nfor Q in Q(2, meter):\n    pass\n",
+        "for item in items:\n    from bilt import Quantity as Q\n    x = Q(2, meter)\n",
+        "try:\n    risky()\nexcept Error:\n    from bilt import Quantity as Q\n    x = Q(2, meter)\n",
+    ),
+)
+def test_unambiguous_control_flow_references_are_migrated(source: str) -> None:
+    assert _codes(source) == ["BILT106"]
+    migrated = migrate_source(source)
+    assert "2 * meter" in migrated.source
+    assert not _codes(migrated.source)
+    assert migrate_source(migrated.source) == migrated
+
+
 def test_identical_conditional_bindings_are_preserved() -> None:
     source = "if flag:\n    from bilt import Quantity\nelse:\n    from bilt import Quantity\nx = Quantity(2, meter)\n"
     assert _codes(source) == ["BILT106"]

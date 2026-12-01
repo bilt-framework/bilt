@@ -58,6 +58,24 @@ def _stable_imports(
     }
 
 
+def _written_names(node: ast.AST) -> set[str]:
+    """Overapproximate names that may be rebound, including nested writes."""
+    names: set[str] = set()
+    for item in ast.walk(node):
+        if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
+            names.add(item.id)
+        elif isinstance(item, (ast.Import, ast.ImportFrom)):
+            names.update(alias.asname or alias.name.partition(".")[0] for alias in item.names)
+        elif isinstance(
+            item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)
+        ):
+            if item.name is not None:
+                names.add(item.name)
+        elif isinstance(item, ast.MatchMapping) and item.rest is not None:
+            names.add(item.rest)
+    return names
+
+
 class LexicalScopes:
     """Conservative lexical bindings for source analysis, independent of runtime values."""
 
@@ -212,6 +230,76 @@ class LexicalVisitor(ast.NodeVisitor):
         for name in body.keys() | bindings.keys():
             if body.get(name) != bindings.get(name):
                 bindings[name] = None
+
+    def _invalidate(self, names: set[str]) -> None:
+        # Keep unknown bindings explicit so consumers cannot fall back to prior evidence.
+        if "*" in names:
+            names = names | self.scope.bindings.keys()
+        self.scope.bindings.update(dict.fromkeys(names))
+
+    def _loop(self, node: ast.For | ast.AsyncFor | ast.While) -> None:
+        # A for iterable is evaluated once, before the first iteration.
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            self.visit(node.iter)
+        writes = _written_names(node)
+        # The body and while condition may execute after any previous iteration.
+        self._invalidate(writes)
+        self.visit(node.test if isinstance(node, ast.While) else node.target)
+        for statement in node.body:
+            self.visit(statement)
+        # The loop may execute zero times or exit before a later assignment.
+        self._invalidate(writes)
+        for statement in node.orelse:
+            self.visit(statement)
+        self._invalidate(writes)
+
+    @typing.override
+    def visit_For(self, node: ast.For) -> None:
+        self._loop(node)
+
+    @typing.override
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self._loop(node)
+
+    @typing.override
+    def visit_While(self, node: ast.While) -> None:
+        self._loop(node)
+
+    def _try(self, node: ast.Try | ast.TryStar) -> None:
+        writes = _written_names(node)
+        for statement in node.body:
+            self.visit(statement)
+        # A handler can run after any prefix of the try suite. Except-star
+        # handlers can also run after another handler. Do not assume either.
+        for handler in node.handlers:
+            self._invalidate(writes)
+            self.visit(handler)
+        # Preserve only evidence independent of this whole construct when
+        # entering else/finally or continuing after the statement.
+        for suite in (node.orelse, node.finalbody):
+            self._invalidate(writes)
+            for statement in suite:
+                self.visit(statement)
+        self._invalidate(writes)
+
+    @typing.override
+    def visit_Try(self, node: ast.Try) -> None:
+        self._try(node)
+
+    @typing.override
+    def visit_TryStar(self, node: ast.TryStar) -> None:
+        self._try(node)
+
+    @typing.override
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.type is not None:
+            self.visit(node.type)
+        if node.name is not None:
+            self._invalidate({node.name})
+        for statement in node.body:
+            self.visit(statement)
+        if node.name is not None:
+            self._invalidate({node.name})
 
     @typing.override
     def visit_Name(self, node: ast.Name) -> None:
