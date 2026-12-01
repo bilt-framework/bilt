@@ -4,7 +4,7 @@ from typing import Annotated
 
 from bilt_proposals import field
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, system
+from bilt import Implementation, Interface, Quantity, system
 from bilt.units.dimensions import CURRENT, VOLTAGE
 from examples.circuits._pin import Pin
 from examples.circuits._two_terminal import (
@@ -20,8 +20,8 @@ class VoltageSource(metaclass=Interface):
 
     positive: Pin = field()
     negative: Pin = field()
-    voltage: Annotated[Quantity | QuantityTensor, VOLTAGE] = field()
-    current: Annotated[Quantity | QuantityTensor, CURRENT] = field()
+    voltage: Annotated[Quantity, VOLTAGE] = field()
+    current: Annotated[Quantity, CURRENT] = field()
 
 
 ideal_voltage_source = Implementation(

@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from bilt import Interface, Quantity, QuantityTensor, equation, field, system
+from bilt import Interface, Quantity, equation, field, system
 from bilt.units.dimensions import DIMENSIONLESS, LENGTH
 from examples.geometry._point import Point
 
@@ -16,8 +16,8 @@ class Line(metaclass=Interface):
     `Point`, it has no implementation.
     """
 
-    gradient: Annotated[Quantity | QuantityTensor, DIMENSIONLESS] = field()
-    intercept: Annotated[Quantity | QuantityTensor, LENGTH] = field()
+    gradient: Annotated[Quantity, DIMENSIONLESS] = field()
+    intercept: Annotated[Quantity, LENGTH] = field()
 
 
 @equation

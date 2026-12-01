@@ -4,7 +4,7 @@ from typing import Annotated
 
 from bilt_proposals import field
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, equation, system
+from bilt import Implementation, Interface, Quantity, equation, system
 from bilt.units.dimensions import CURRENT, RESISTANCE, VOLTAGE
 from examples.circuits._pin import Pin
 from examples.circuits._two_terminal import (
@@ -20,9 +20,9 @@ class Resistor(metaclass=Interface):
 
     positive: Pin = field()
     negative: Pin = field()
-    voltage: Annotated[Quantity | QuantityTensor, VOLTAGE] = field()
-    current: Annotated[Quantity | QuantityTensor, CURRENT] = field()
-    resistance: Annotated[Quantity | QuantityTensor, RESISTANCE] = field()
+    voltage: Annotated[Quantity, VOLTAGE] = field()
+    current: Annotated[Quantity, CURRENT] = field()
+    resistance: Annotated[Quantity, RESISTANCE] = field()
 
 
 @equation

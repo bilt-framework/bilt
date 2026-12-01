@@ -8,7 +8,7 @@ from typing import Annotated
 
 from bilt_proposals import field
 
-from bilt import Implementation, Interface, Quantity, QuantityTensor, equation, system
+from bilt import Implementation, Interface, Quantity, equation, system
 from bilt.units.dimensions import VOLTAGE
 from examples.circuits._pin import Pin
 
@@ -18,7 +18,7 @@ class Ground(metaclass=Interface):
     """A single pin held at a reference potential."""
 
     terminal: Pin = field()
-    potential: Annotated[Quantity | QuantityTensor, VOLTAGE] = field()
+    potential: Annotated[Quantity, VOLTAGE] = field()
 
 
 @equation
