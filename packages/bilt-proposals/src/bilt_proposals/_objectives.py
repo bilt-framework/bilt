@@ -41,6 +41,19 @@ determine whatever the decision variables are (nothing to choose); on a tensor-v
 port; or on more than one port in a request (multi-objective optimization is out of
 scope).
 
+**Deferred: a tensor objective is a sweep.** The intended long-term meaning of
+`Minimize()` on a tensor port is one independent optimization per element, as for any
+other pointwise relation: supply over a `scenario` makes a transportation problem's
+`total_cost` a tensor over `scenario`, and each scenario gets its own plan. It is valid
+only along dimensions no constraint couples (a reduction over `scenario` would make the
+elements one problem with many objectives). Until then it is an error; an `xfail` test
+in `tests/logistics/test_transportation.py` shows the intended result.
+
+**Unknown tensors take their shape from the model.** A `ContinuousUnknown()` for a tensor
+port needs no guess: the field's minimum domain (`Annotated[QuantityTensor, MASS,
+Domain((plant, customer))]`) gives its dimensions, and the request's data their extents.
+A guess, if given, is checked against the field's domain like a value.
+
 **Open.** Where solver status, Lagrange multipliers and active constraints are reported
 (the explanation of a result?), and how a solver and its options are chosen (in the `with`
 statement, like an implementation?).
