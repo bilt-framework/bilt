@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    paths:
+      - ".github/workflows/docs.yml"
+      - ".github/scripts/docs-versions*"
+      - ".github/scripts/package-index*"
   workflow_dispatch:
   workflow_call:
 
@@ -12,7 +17,7 @@ permissions:
 
 # Deploy the full site and current release index together.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-preview-{0}', github.event.pull_request.number) || 'pages' }}
   cancel-in-progress: false
 
 env:
@@ -31,7 +36,8 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v7
         with:
-          ref: refs/heads/main
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Install uv
@@ -41,28 +47,37 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
-      - name: Install Rust
-        run: rustup toolchain install
+      - name: Test documentation version selection and package index
+        run: node --test .github/scripts/docs-versions.test.mjs .github/scripts/package-index.test.mjs
 
-      - name: Install dependencies
-        run: uv sync --no-dev --extra jax --group docs
-
-      - name: Build with Zensical
-        run: uv run --no-sync zensical build --clean
-
-      - name: Generate package index
+      - name: Build versioned documentation and package index
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -o pipefail
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | node .github/scripts/package-index.mjs site/packages
+          set -euo pipefail
+          releases=$(mktemp)
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases"
+          node .github/scripts/docs-versions.mjs < "$releases"
+          node .github/scripts/package-index.mjs site/packages < "$releases"
+          rm "$releases"
+
+      - name: Upload assembled documentation preview
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: versioned-docs-preview
+          path: site/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
+    if: github.event_name != 'pull_request'
     name: Deploy docs
     needs:
       - build
