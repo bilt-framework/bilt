@@ -39,7 +39,7 @@ Start from a clean checkout or a dedicated branch. Keep a copy of the original
 dependency lock and run the original tests to establish a baseline. Upgrade
 the Bilt dependency using the project's normal dependency source and lockfile
 workflow. If testing a release candidate, pin the exact prerelease version.
-See the [installation instructions](../index.md) for the package source.
+See the [installation instructions](first-model.md#1-set-up-a-project) for the package source.
 
 Preview before writing:
 
