@@ -475,3 +475,68 @@ def test_fuels_model_output_and_import_migration() -> None:
     assert result.source == expected
     assert not result.notes
     assert migrate_source(result.source) == result
+
+
+def test_project_migration_resolves_relative_helper_without_editing_dependency(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\nversion = '0.1.0'\n", encoding="utf-8")
+    package = tmp_path / "src" / "demo"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    helper = package / "helpers.py"
+    original = (
+        "from bilt import QuantityTensor\n"
+        "def load() -> QuantityTensor:\n"
+        "    return other\n"
+        "raise RuntimeError('analysis must not execute source')\n"
+    )
+    helper.write_text(original, encoding="utf-8")
+    consumer = package / "consumer.py"
+    source = "from .helpers import load as read\nresult = read()\naxes = result.domain.dims\n"
+    consumer.write_text(source, encoding="utf-8")
+    assert main(["migrate", str(consumer)]) == 0
+    assert "+axes = result.domain.axes" in capsys.readouterr().out
+    assert consumer.read_text(encoding="utf-8") == source
+    assert main(["migrate", str(consumer), "--write"]) == 0
+    assert consumer.read_text(encoding="utf-8") == source.replace(".dims", ".axes")
+    assert helper.read_text(encoding="utf-8") == original
+    assert main(["migrate", str(consumer), "--write"]) == 0
+    assert "Updated 0 file(s)" in capsys.readouterr().out
+
+
+def test_project_migration_resolves_src_import_from_explicit_tests_target(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\nversion = '0.1.0'\n", encoding="utf-8")
+    package = tmp_path / "src" / "demo"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    helper = package / "helpers.py"
+    helper.write_text(
+        "from bilt import QuantityTensor\ndef load() -> QuantityTensor:\n    return other\n", encoding="utf-8"
+    )
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    consumer = tests / "test_model.py"
+    source = "from demo.helpers import load\naxes = load().domain.dims\n"
+    consumer.write_text(source, encoding="utf-8")
+    assert main(["migrate", str(tests), "--write"]) == 0
+    assert consumer.read_text(encoding="utf-8") == source.replace(".dims", ".axes")
+
+
+def test_project_migration_preserves_shadowed_and_unknown_helpers(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'demo'\nversion = '0.1.0'\n", encoding="utf-8")
+    helper = tmp_path / "helpers.py"
+    helper.write_text(
+        "from bilt import QuantityTensor\ndef load() -> QuantityTensor:\n    return other\n", encoding="utf-8"
+    )
+    consumer = tmp_path / "consumer.py"
+    source = (
+        "from helpers import load\n"
+        "from missing import unknown\n"
+        "def read(load):\n"
+        "    return load().domain.dims\n"
+        "axes = unknown().domain.dims\n"
+    )
+    consumer.write_text(source, encoding="utf-8")
+    assert main(["migrate", str(consumer), "--write"]) == 0
+    assert consumer.read_text(encoding="utf-8") == source

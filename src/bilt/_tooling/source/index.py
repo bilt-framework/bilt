@@ -2,14 +2,17 @@
 
 import ast
 import typing
+from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 
 from bilt._tooling.source.lexical import InferredKind, import_entries
 from bilt._tooling.source.objects import ObjectVisitor
+from bilt._tooling.source.project import source_files
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from bilt._tooling.source.lexical import Binding
@@ -109,7 +112,8 @@ def _module_exports(source: SourceFile, exports: dict[str, Binding]) -> dict[str
 
 def build_exports(sources: list[SourceFile]) -> dict[str, Binding]:
     """Inspect dependencies before consumers; bound work on circular imports."""
-    by_module = {source.module: source for source in sources if source.module}
+    counts = Counter(source.module for source in sources if source.module)
+    by_module = {source.module: source for source in sources if counts[source.module] == 1}
     modules = set(by_module)
     order = TopologicalSorter({name: sorted(_dependencies(source, modules)) for name, source in by_module.items()})
     # get_ready still exposes the acyclic portion if a cycle is present.
@@ -137,3 +141,30 @@ def build_exports(sources: list[SourceFile]) -> dict[str, Binding]:
         exports = updated
     # Do not use unstable evidence from a component that failed to converge.
     return fixed
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectIndex:
+    """Original project sources and their resolved exports for a single invocation."""
+
+    sources: dict[Path, SourceFile]
+    exports: dict[str, Binding]
+
+    @classmethod
+    def load(cls, root: Path, targets: Sequence[Path], excludes: tuple[str, ...]) -> ProjectIndex:
+        """Read project dependencies and explicitly selected targets without executing them."""
+        sources: dict[Path, SourceFile] = {}
+        for path in sorted(set(source_files(root, root, excludes)) | set(targets)):
+            try:
+                source = path.read_bytes().decode("utf-8")
+                tree = ast.parse(source, filename=str(path))
+            except OSError, UnicodeError, SyntaxError:
+                # Selected invalid files are reported by the migration itself.
+                continue
+            module, import_root = module_location(path, root) or ("", None)
+            sources[path] = SourceFile(path.relative_to(root).as_posix(), source, tree, module, import_root)
+        return cls(sources, build_exports(list(sources.values())))
+
+    def package(self, path: Path | None) -> str:
+        """Return the package context of a selected source."""
+        return self.sources[path].package if path is not None and path in self.sources else ""

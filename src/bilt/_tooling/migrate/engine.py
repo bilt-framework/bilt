@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from bilt._tooling._errors import BiltCheckConfigurationError
 from bilt._tooling.source.edit import SourceEditor
-from bilt._tooling.source.objects import ObjectVisitor
+from bilt._tooling.source.index import ProjectIndex, ProjectVisitor
 from bilt._tooling.source.project import source_files, validate_target
 
 if typing.TYPE_CHECKING:
@@ -30,13 +30,21 @@ type MigrationNode = ast.expr | ast.ImportFrom
 type MigrationRule = Callable[[MigrationNode, MigrationContext], None]
 
 
-class MigrationContext(ObjectVisitor):
+class MigrationContext(ProjectVisitor):
     """Compose source edits for registered rules using lexical analysis."""
 
     def __init__(
-        self, source: str, tree: ast.Module, rules: tuple[MigrationRule, ...], *, path: Path | None = None
+        self,
+        source: str,
+        tree: ast.Module,
+        rules: tuple[MigrationRule, ...],
+        *,
+        path: Path | None = None,
+        project: ProjectIndex | None = None,
     ) -> None:
-        super().__init__(source, tree)
+        package = project.package(path) if project is not None else ""
+        exports = project.exports if project is not None else {}
+        super().__init__(source, tree, package, exports)
         self.rules = rules
         self.path = path
         self.notes: list[str] = []
@@ -81,17 +89,18 @@ class MigrationContext(ObjectVisitor):
         return self.editor.finish()
 
 
-def migrate_source(
+def migrate_source(  # noqa: PLR0913 - independent source, rules, cleanup and analysis context.
     source: str,
     rules: tuple[MigrationRule, ...],
     *,
     cleanup: CleanupOptions | None = None,
     path: Path | None = None,
     review: Callable[[str, str], tuple[str, ...]] | None = None,
+    project: ProjectIndex | None = None,
 ) -> Migration:
     """Rewrite a source string without importing or executing the model."""
     tree = ast.parse(source)
-    visitor = MigrationContext(source, tree, rules, path=path)
+    visitor = MigrationContext(source, tree, rules, path=path, project=project)
     visitor.visit(tree)
     migrated = visitor.finish()
     if cleanup is not None and not visitor.notes:
@@ -118,12 +127,15 @@ def migrate(  # noqa: PLR0913 - independent selection, rewrite and review polici
         return 2
     root = selection.root.resolve() if selection is not None else (target if target.is_dir() else target.parent)
     excludes = selection.excludes if selection is not None else ()
+    targets = source_files(target, root, excludes)
+    project = ProjectIndex.load(root, targets, excludes)
     changed = 0
     unresolved = 0
-    for path in source_files(target, root, excludes):
+    for path in targets:
         try:
-            source = path.read_bytes().decode("utf-8")
-            result = migrate_source(source, rules, cleanup=cleanup, path=path, review=review)
+            original = project.sources.get(path)
+            source = original.source if original is not None else path.read_bytes().decode("utf-8")
+            result = migrate_source(source, rules, cleanup=cleanup, path=path, review=review, project=project)
             if source != result.source:
                 changed += 1
                 if write:
