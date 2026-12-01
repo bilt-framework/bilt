@@ -1,0 +1,109 @@
+"""Characterise shared source analysis before refactoring check and migrate."""
+
+import ast
+from typing import TYPE_CHECKING
+
+import pytest
+
+from bilt._check_api import scan_api
+from bilt._check_discovery import discover
+from bilt._migrate import migrate_source
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _codes(source: str) -> list[str]:
+    return [item.code for item in scan_api(source, ast.parse(source), "model.py", "", {}).diagnostics]
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        pytest.param(
+            "if use_custom:\n    from other import Quantity\nelse:\n    from bilt import Quantity\nx = Quantity(2, meter)\n",
+            marks=pytest.mark.xfail(reason="Module-level conditional bindings are visited sequentially"),
+            id="conditional-bilt-last",
+        ),
+        pytest.param(
+            "if use_custom:\n    from bilt import Quantity\nelse:\n    from other import Quantity\nx = Quantity(2, meter)\n",
+            id="conditional-other-last",
+        ),
+        pytest.param(
+            "from other import Quantity\nif use_bilt:\n    from bilt import Quantity\nx = Quantity(2, meter)\n",
+            marks=pytest.mark.xfail(reason="A conditional import can replace an unconditional binding"),
+            id="conditional-rebinding",
+        ),
+        pytest.param(
+            "from other import Quantity\nif use_bilt:\n    from bilt import Quantity\nelse:\n    Quantity = other\nx = Quantity(2, meter)\n",
+            id="conditional-assignment",
+        ),
+        pytest.param(
+            "def run():\n    if use_bilt:\n        from bilt import Quantity\n    return Quantity(2, meter)\n",
+            id="function-conditional-import",
+        ),
+    ),
+)
+def test_ambiguous_constructor_bindings_are_not_assumed(source: str) -> None:
+    # Both commands should require evidence that the reference really denotes Bilt.
+    codes = _codes(source)
+    migrated = migrate_source(source)
+    assert (codes, migrated.source) == ([], source)
+
+
+def test_nested_constructor_check_and_migration_agree() -> None:
+    source = "from bilt import Quantity, Tensor\nx = Tensor([Quantity(2, meter).value], domain)\n"
+    assert _codes(source) == ["BILT106", "BILT106"]
+
+    migrated = migrate_source(source)
+
+    assert not _codes(migrated.source)
+    assert not migrated.notes
+    assert migrate_source(migrated.source) == migrated
+
+
+@pytest.mark.parametrize(
+    "depth",
+    (
+        pytest.param(1, id="single-reexport"),
+        pytest.param(
+            12,
+            marks=pytest.mark.xfail(reason="Cross-module export resolution is limited to two passes"),
+            id="long-reexport-chain",
+        ),
+    ),
+)
+def test_api_check_follows_reexport_chain(tmp_path: Path, depth: int) -> None:
+    # File names force discovery to encounter the consumer before its dependencies.
+    (tmp_path / "a_consumer.py").write_text("from alias_00 import model\nmodel.evaluate()\n", encoding="utf-8")
+    for index in range(depth):
+        target = f"alias_{index + 1:02}" if index + 1 < depth else "z_model"
+        (tmp_path / f"alias_{index:02}.py").write_text(f"from {target} import model\n", encoding="utf-8")
+    (tmp_path / "z_model.py").write_text(
+        "from bilt import Implementation\nmodel = Implementation(None, [])\n", encoding="utf-8"
+    )
+
+    found = discover(tmp_path, tmp_path, ())
+
+    assert len(found.errors) == 1
+    assert found.errors[0].startswith("a_consumer.py:2:1: error: BILT104 ")
+
+
+def test_api_check_leaves_circular_reexports_unresolved(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("from b import model\nmodel.evaluate()\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("from a import model\n", encoding="utf-8")
+
+    assert not discover(tmp_path, tmp_path, ()).errors
+
+
+@pytest.mark.xfail(reason="The obsolete constructor scan does not receive cross-module exports")
+def test_api_check_recognises_reexported_obsolete_constructor(tmp_path: Path) -> None:
+    # The checker has enough project-level evidence to diagnose this reference.
+    # Whether a future migration should rewrite across re-exports is a separate policy decision.
+    (tmp_path / "a_consumer.py").write_text("from z_compat import Quantity\nx = Quantity(2, meter)\n", encoding="utf-8")
+    (tmp_path / "z_compat.py").write_text("from bilt import Quantity\n", encoding="utf-8")
+
+    found = discover(tmp_path, tmp_path, ())
+
+    assert len(found.errors) == 1
+    assert found.errors[0].startswith("a_consumer.py:2:5: error: BILT106 ")
