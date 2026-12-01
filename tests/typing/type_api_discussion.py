@@ -8,7 +8,19 @@ the existing typing checks without intentionally breaking CI.
 
 import typing
 
-from bilt import Implementation, Interface, Number, Quantity, QuantityTensor, Tensor, dim, equation, field, system, tensor
+from bilt import (
+    Implementation,
+    Interface,
+    Number,
+    Quantity,
+    QuantityTensor,
+    Tensor,
+    dim,
+    equation,
+    field,
+    system,
+    tensor,
+)
 from bilt.units import kilogram, second, year
 from bilt.units.dimensions import MASS
 
@@ -33,9 +45,9 @@ def scalar_inference(elapsed_seconds: float) -> int:
     typing.assert_type(general_quantity.convert_to(second).value, Number)
 
     # Sam's original constructor returned Quantity, like general_quantity.
-    # calendar_year(general_quantity.convert_to(second).value, elapsed_seconds)
-    # would be rejected: the magnitude could be a tensor. Should callers narrow
-    # explicitly, or should the constructor retain knowledge of the scalar shape?
+    # Passing general_quantity.convert_to(second).value to calendar_year is
+    # rejected: the magnitude could be a tensor. Should callers narrow explicitly,
+    # or should the constructor retain knowledge of the scalar shape?
     return calendar_year(known_scalar.convert_to(second).value, elapsed_seconds)
 
 
@@ -118,7 +130,7 @@ def runtime_probes() -> None:
     # unitless_input(labelled) and PassengerCount(count=labelled) are rejected
     # by type checkers today. Should a capability-based Tensor also accept
     # kilograms here, or should Number use a distinct unitless tensor type?
-    assert PassengerCount(count=plain).count is not None
+    typing.assert_type(PassengerCount(count=plain).count, Number)
     typing.assert_type(labelled.value, Tensor)
     # Should a quantity's magnitude guarantee it has no unit?
 
@@ -127,7 +139,8 @@ def runtime_probes() -> None:
     with Implementation(DoubleMass, [doubling]):
         scalar_result = DoubleMass(mass=scalar).doubled
         tensor_result = DoubleMass(mass=labelled).doubled
-    assert float(scalar_result.value) == 4.0
+    expected_scalar = 4.0
+    assert float(scalar_result.value) == expected_scalar
     assert isinstance(tensor_result, QuantityTensor)
     assert tensor_result.values.tolist() == [2.0, 4.0]
 
@@ -145,4 +158,5 @@ def runtime_probes() -> None:
 
 if __name__ == "__main__":
     runtime_probes()
-    assert scalar_inference((1.0 * year).convert_to(second).value) == 2021
+    expected_year = 2021
+    assert scalar_inference((1.0 * year).convert_to(second).value) == expected_year
