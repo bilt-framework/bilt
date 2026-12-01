@@ -30,7 +30,7 @@ def test_model_bound_selects_the_radius() -> None:
     )
 
     intersection = CircleLineIntersection(
-        circle=Circle(centre=Point(x=1.0 * meter, y=2.0 * meter)),
+        circle=Circle(center=Point(x=1.0 * meter, y=2.0 * meter)),
         line=Line(gradient=-2.0 * UNITLESS),
         point=Point(x=4.0 * meter, y=6.0 * meter),
     )
@@ -43,7 +43,7 @@ def test_model_bound_selects_the_radius() -> None:
 @pytest.mark.xfail(
     raises=ProposalNotImplementedError, reason="groups of ports, ContinuousUnknown and Scope are proposed"
 )
-def test_bound_selects_an_intersection() -> None:
+def test_guess_selects_the_other_intersection() -> None:
     from examples.geometry import (  # noqa: PLC0415
         Circle,
         CircleLineIntersection,
@@ -54,9 +54,9 @@ def test_bound_selects_an_intersection() -> None:
     )
 
     intersection = CircleLineIntersection(
-        circle=Circle(centre=Point(x=1.0 * meter, y=2.0 * meter), radius=5.0 * meter),
+        circle=Circle(center=Point(x=1.0 * meter, y=2.0 * meter), radius=5.0 * meter),
         line=Line(gradient=-2.0 * UNITLESS, intercept=14.0 * meter),
-        point=Point(x=ContinuousUnknown(lower=5.0 * meter)),
+        point=Point(x=ContinuousUnknown(guess=7.0 * meter), y=ContinuousUnknown(guess=1.0 * meter)),
     )
 
     with euclidean_circle_line_intersection, euclidean_circle:
@@ -78,7 +78,7 @@ def test_guess_selects_an_intersection() -> None:
     )
 
     intersection = CircleLineIntersection(
-        circle=Circle(centre=Point(x=1.0 * meter, y=2.0 * meter), radius=5.0 * meter),
+        circle=Circle(center=Point(x=1.0 * meter, y=2.0 * meter), radius=5.0 * meter),
         line=Line(gradient=-2.0 * UNITLESS, intercept=14.0 * meter),
         point=Point(x=ContinuousUnknown(guess=3.0 * meter), y=ContinuousUnknown(guess=8.0 * meter)),
     )
