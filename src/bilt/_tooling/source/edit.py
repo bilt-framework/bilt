@@ -25,6 +25,9 @@ def _apply_edits(source: bytes, edits: list[Edit], *, offset: int = 0) -> bytes:
     return source
 
 
+type SourceNode = ast.expr | ast.alias | ast.keyword | ast.ImportFrom
+
+
 class SourceEditor:
     """Plan and apply source edits without resolving Python names."""
 
@@ -36,7 +39,7 @@ class SourceEditor:
         self.edits: list[Edit] = []
         self.notes = notes
 
-    def _span(self, node: ast.expr) -> tuple[int, int]:
+    def _span(self, node: SourceNode) -> tuple[int, int]:
         assert node.end_lineno is not None  # noqa: S101
         assert node.end_col_offset is not None  # noqa: S101
         return (
@@ -64,6 +67,20 @@ class SourceEditor:
         start, end = self._span(node)
         self.edits = [edit for edit in self.edits if not (start <= edit.start and edit.end <= end)]
         self.edits.append(Edit(start, end, replacement))
+        return True
+
+    def replace_identifier(self, node: SourceNode, old: str, replacement: str, *, at_end: bool = False) -> bool:
+        """Edit an identifier at the start or end of a node, preserving surrounding trivia."""
+        start, end = self._span(node)
+        original = old.encode()
+        if at_end:
+            start = end - len(original)
+        else:
+            end = start + len(original)
+        if self.source[start:end] != original:
+            self.notes.append(f"{node.lineno}: review spelling of {old!r} manually")
+            return False
+        self.edits.append(Edit(start, end, replacement.encode()))
         return True
 
     def replace_expression(self, node: ast.expr, replacement: bytes) -> bool:

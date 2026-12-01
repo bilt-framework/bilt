@@ -1,0 +1,161 @@
+"""Shared conservative recognition of explicitly known Bilt object kinds."""
+
+import ast
+import typing
+from collections import Counter
+
+from bilt._tooling.source.lexical import InferredKind, LexicalVisitor
+from bilt._tooling.source.obsolete_api import QUANTITY_KINDS
+
+if typing.TYPE_CHECKING:
+    import symtable
+
+    from bilt._tooling.source.lexical import Binding
+
+OBJECTS = frozenset(
+    {
+        *QUANTITY_KINDS,
+        "bilt.Implementation",
+        "bilt.Number",
+        "bilt.Tensor",
+        "bilt.PYTHON_BACKEND",
+        "bilt.JAX_BACKEND",
+        "bilt.equation",
+        "bilt.transform",
+        "bilt.tensor",
+        "bilt.Domain",
+        "bilt.Dim",
+        "bilt.CoordinateAxis",
+        "bilt.Axis",
+    }
+)
+_FACTORIES = {
+    **{name: name for name in OBJECTS},
+    "bilt.tensor": "bilt.Tensor",
+    "bilt.domain": "bilt.Domain",
+    "bilt.as_domain": "bilt.Domain",
+    "bilt.dim": "bilt.Dim",
+    "bilt.axis": "bilt.Axis",
+    "bilt.coordinate_axis": "bilt.CoordinateAxis",
+}
+_PROPERTIES = {
+    ("bilt.Tensor", "domain"): "bilt.Domain",
+    ("bilt.QuantityTensor", "domain"): "bilt.Domain",
+    ("bilt.QuantityTensor", "value"): "bilt.Tensor",
+}
+
+
+def _stable_module_values(tree: ast.Module) -> set[str]:
+    candidates: set[str] = set()
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign):
+            candidates.update(target.id for target in statement.targets if isinstance(target, ast.Name))
+        elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+            candidates.add(statement.target.id)
+        elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            candidates.add(statement.name)
+    writes: Counter[str] = Counter()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            writes[node.id] += 1
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            writes[node.name] += 1
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            writes.update(alias.asname or alias.name.partition(".")[0] for alias in node.names)
+        elif isinstance(node, ast.Global):
+            writes.update(node.names)
+    return {name for name in candidates if writes[name] == 1}
+
+
+class ObjectVisitor(LexicalVisitor):
+    """Track known object kinds without turning instances into callable references."""
+
+    def __init__(self, source: str, tree: ast.Module, *, package: str = "") -> None:
+        super().__init__(source, tree, package=package)
+        self.module_bindings = self.scope.bindings
+        self.stable_values = _stable_module_values(tree)
+
+    def canonical_reference(self, reference: str) -> Binding:
+        return reference
+
+    @typing.override
+    def binding(self, node: ast.expr | None) -> Binding:
+        reference = super().binding(node)
+        if isinstance(reference, str):
+            return self.canonical_reference(reference)
+        if reference is not None:
+            return reference
+        if isinstance(node, ast.Name) and node.id not in self.scope.bindings:
+            return self._parameter_binding(node.id)
+        if isinstance(node, ast.Call):
+            kind = self.resolve(node.func)
+            if kind is not None and (result := _FACTORIES.get(kind)) is not None:
+                return InferredKind(result)
+        if isinstance(node, ast.Attribute):
+            owner = self.binding(node.value)
+            if isinstance(owner, InferredKind) and (result := _PROPERTIES.get((owner.name, node.attr))) is not None:
+                return InferredKind(result)
+        return None
+
+    def _parameter_binding(self, name: str) -> InferredKind | None:
+        members = self.scope.parameter_members.get(name, set())
+        if len(members) == 1 and members <= OBJECTS:
+            return InferredKind(next(iter(members)))
+        return InferredKind("bilt.Quantity") if members and members <= QUANTITY_KINDS else None
+
+    @typing.override
+    def annotation_binding(self, node: ast.expr | None) -> InferredKind | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            try:
+                return self.annotation_binding(ast.parse(node.value, mode="eval").body)
+            except SyntaxError:
+                return None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            left = self.annotation_binding(node.left)
+            right = self.annotation_binding(node.right)
+            if left is not None and right is not None and {left.name, right.name} <= QUANTITY_KINDS:
+                return InferredKind("bilt.Quantity")
+        if (
+            isinstance(node, ast.Subscript)
+            and self.resolve(node.value) == "typing.Annotated"
+            and isinstance(node.slice, ast.Tuple)
+            and node.slice.elts
+        ):
+            return self.annotation_binding(node.slice.elts[0])
+        kind = self.resolve(node)
+        return InferredKind(kind) if kind is not None and kind in OBJECTS else None
+
+    @typing.override
+    def union_members(self, node: ast.expr | None) -> set[str]:
+        members = super().union_members(node)
+        if not members and (kind := self.annotation_binding(node)) is not None:
+            return {kind.name}
+        return members
+
+    def object_kind(self, node: ast.expr) -> str | None:
+        binding = self.binding(node)
+        return binding.name if isinstance(binding, InferredKind) else binding
+
+    @typing.override
+    def function_bindings(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda, table: symtable.SymbolTable
+    ) -> dict[str, Binding]:
+        bindings = super().function_bindings(node, table)
+        bindings.update(
+            {
+                name: self.module_bindings[name]
+                for name in self.stable_values.intersection(self.module_bindings)
+                if name not in table.get_identifiers() or table.lookup(name).is_global()
+            }
+        )
+        return bindings
+
+    @typing.override
+    def local_names(self, node: ast.FunctionDef | ast.AsyncFunctionDef, table: symtable.SymbolTable) -> set[str]:
+        return super().local_names(node, table) | {
+            name
+            for name in table.get_identifiers()
+            if table.lookup(name).is_local()
+            and table.lookup(name).is_assigned()
+            and not table.lookup(name).is_imported()
+        }

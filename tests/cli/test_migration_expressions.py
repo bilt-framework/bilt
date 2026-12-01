@@ -9,7 +9,7 @@ from bilt._tooling.migrate.engine import migrate_source
 from bilt._tooling.source.expressions import binary_expression, contextual_expression
 
 if typing.TYPE_CHECKING:
-    from bilt._tooling.migrate.engine import MigrationContext
+    from bilt._tooling.migrate.engine import MigrationContext, MigrationNode
 
 
 @pytest.mark.parametrize(
@@ -61,7 +61,7 @@ def test_contextual_grouping(source: str, expected: str) -> None:
     assert (encoded[:start] + result + encoded[end:]).decode() == expected
 
 
-def _binary(node: ast.expr, context: MigrationContext) -> None:
+def _binary(node: MigrationNode, context: MigrationContext) -> None:
     if (
         isinstance(node, ast.Call)
         and context.resolve(node.func) == "example.old"

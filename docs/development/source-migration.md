@@ -1,7 +1,7 @@
 # Source migration framework
 
 Bilt's internal migration engine is independent of individual API changes. A migration
-consists of an ordered tuple of rules, each inspecting an expression in its lexical
+consists of an ordered tuple of rules, each inspecting an expression or import statement in its lexical
 context and optionally proposing a replacement or a manual-review diagnostic.
 
 Rules are callables accepting `(node, context)`, described by `MigrationRule` in `bilt._tooling.migrate.engine`.
@@ -71,3 +71,18 @@ import findings describe the current rewrite, not pre-existing unused imports.
 These syntactic checks are intentionally incomplete: run the project's type
 checker, linter and regression tests after migration. A zero review count is
 not proof of semantic equivalence.
+
+## Qualified API renames
+
+`ApiRenames` describes qualified symbols, members and keyword arguments.
+`RenameApiRule` applies the same matches that the API checker reports.
+Both use the shared object visitor, which distinguishes references from
+inferred kinds and follows explicitly known factories and properties.
+Unresolved union members prevent single-kind inference.
+
+Identifier edits retain surrounding formatting. For unaliased imports, a
+clean local rename is attempted only for a stable module import without
+collisions, shadowing, quoted references or dynamic namespace access.
+Otherwise, the old local name is preserved as an alias. Explicit aliases
+and package initialiser exports are preserved. Implicit cross-module
+re-exports outside package initialisers are not analysed.

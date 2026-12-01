@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from bilt._tooling._errors import BiltCheckConfigurationError
 from bilt._tooling.source.edit import SourceEditor
-from bilt._tooling.source.lexical import LexicalVisitor
+from bilt._tooling.source.objects import ObjectVisitor
 from bilt._tooling.source.project import source_files, validate_target
 
 if typing.TYPE_CHECKING:
@@ -16,6 +16,7 @@ if typing.TYPE_CHECKING:
     from pathlib import Path
 
     from bilt._tooling.migrate.cleanup import CleanupOptions
+    from bilt._tooling.source.edit import SourceNode
     from bilt._tooling.source.project import SourceSelection
 
 
@@ -25,15 +26,19 @@ class Migration:
     notes: tuple[str, ...]
 
 
-type MigrationRule = Callable[[ast.expr, MigrationContext], None]
+type MigrationNode = ast.expr | ast.ImportFrom
+type MigrationRule = Callable[[MigrationNode, MigrationContext], None]
 
 
-class MigrationContext(LexicalVisitor):
+class MigrationContext(ObjectVisitor):
     """Compose source edits for registered rules using lexical analysis."""
 
-    def __init__(self, source: str, tree: ast.Module, rules: tuple[MigrationRule, ...]) -> None:
+    def __init__(
+        self, source: str, tree: ast.Module, rules: tuple[MigrationRule, ...], *, path: Path | None = None
+    ) -> None:
         super().__init__(source, tree)
         self.rules = rules
+        self.path = path
         self.notes: list[str] = []
         self.editor = SourceEditor(source, self.notes)
         self.imports: dict[tuple[str, str], str] = {}
@@ -41,11 +46,11 @@ class MigrationContext(LexicalVisitor):
     @typing.override
     def visit(self, node: ast.AST) -> None:
         super().visit(node)
-        if isinstance(node, ast.expr):
+        if isinstance(node, (ast.expr, ast.ImportFrom)):
             for rule in self.rules:
                 rule(node, self)
 
-    def note(self, node: ast.expr, message: str) -> None:
+    def note(self, node: SourceNode, message: str) -> None:
         """Record a source-located manual review item."""
         self.notes.append(f"{node.lineno}: {message}")
 
@@ -86,7 +91,7 @@ def migrate_source(
 ) -> Migration:
     """Rewrite a source string without importing or executing the model."""
     tree = ast.parse(source)
-    visitor = MigrationContext(source, tree, rules)
+    visitor = MigrationContext(source, tree, rules, path=path)
     visitor.visit(tree)
     migrated = visitor.finish()
     if cleanup is not None and not visitor.notes:

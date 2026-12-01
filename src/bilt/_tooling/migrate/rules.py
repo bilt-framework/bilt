@@ -15,7 +15,7 @@ from bilt._tooling.source.obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES, T
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
-    from bilt._tooling.migrate.engine import Migration, MigrationContext, MigrationRule
+    from bilt._tooling.migrate.engine import Migration, MigrationContext, MigrationNode, MigrationRule
     from bilt._tooling.source.project import SourceSelection
 
 _PAIR = 2
@@ -85,7 +85,7 @@ def _rewrite_tensor(node: ast.Call, context: MigrationContext, kind: str) -> boo
     return context.editor.replace_expression(node, factory + b"(" + b", ".join(parts) + b")")
 
 
-def _migrate_constructor(node: ast.expr, context: MigrationContext) -> None:
+def _migrate_constructor(node: MigrationNode, context: MigrationContext) -> None:
     if not isinstance(node, ast.Call) or (kind := obsolete_constructor(node, context)) is None:
         return
     if kind in QUANTITY_TYPES and _rewrite_quantity(node, context):
@@ -96,7 +96,7 @@ def _migrate_constructor(node: ast.expr, context: MigrationContext) -> None:
     context.note(node, f"review obsolete {kind} constructor manually")
 
 
-def _simplify_quantity_union(node: ast.expr, context: MigrationContext) -> None:
+def _simplify_quantity_union(node: MigrationNode, context: MigrationContext) -> None:
     """Simplify the old scalar-or-tensor quantity union."""
     if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.BitOr):
         return
@@ -108,7 +108,7 @@ def _simplify_quantity_union(node: ast.expr, context: MigrationContext) -> None:
         context.editor.replace_expression(node, context.editor.render(node.right))
 
 
-def _migrate_dimensioned_tensor_annotation(node: ast.expr, context: MigrationContext) -> None:
+def _migrate_dimensioned_tensor_annotation(node: MigrationNode, context: MigrationContext) -> None:
     """Use the dimensioned tensor protocol for explicit physical dimensions."""
     if (
         not isinstance(node, ast.Subscript)
@@ -127,7 +127,7 @@ def _migrate_dimensioned_tensor_annotation(node: ast.expr, context: MigrationCon
             return
 
 
-def _migrate_tensor_runtime_check(node: ast.expr, context: MigrationContext) -> None:
+def _migrate_tensor_runtime_check(node: MigrationNode, context: MigrationContext) -> None:
     """Preserve legacy runtime checks for explicitly mixed tensor parameters."""
     if (
         not isinstance(node, ast.Call)
