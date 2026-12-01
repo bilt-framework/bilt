@@ -3,8 +3,8 @@
 import ast
 import typing
 
-from bilt._tooling.source.lexical import InferredKind
-from bilt._tooling.source.objects import OBJECTS, ObjectVisitor
+from bilt._tooling.source.index import ProjectVisitor
+from bilt._tooling.source.objects import OBJECTS
 from bilt._tooling.source.obsolete_api import AXIS_RENAMES, constructor_message, obsolete_constructor
 from bilt.core._validation import Diagnostic
 
@@ -26,36 +26,17 @@ def _private_path(path: str) -> bool:
     )
 
 
-def resolve_export(reference: str, exports: dict[str, Binding]) -> Binding:
-    """Follow explicit project aliases without treating cycles as evidence."""
-    seen: set[str] = set()
-    while reference in exports:
-        if reference in seen:
-            return None
-        seen.add(reference)
-        binding = exports[reference]
-        if not isinstance(binding, str) or binding == reference:
-            return binding
-        reference = binding
-    return reference
-
-
-class ApiChecker(ObjectVisitor):
+class ApiChecker(ProjectVisitor):
     """Track explicit imports, straightforward assignments and annotations within scopes."""
 
     def __init__(self, source: str, tree: ast.Module, path: str, package: str, exports: dict[str, Binding]) -> None:
-        super().__init__(source, tree, package=package)
+        super().__init__(source, tree, package, exports)
         self.path = path
-        self.exports = exports
         self.renames: ApiRenames | None = AXIS_RENAMES
         self.diagnostics: list[Diagnostic] = []
 
     def _report(self, node: ast.expr | ast.stmt | ast.alias | ast.keyword, code: str, message: str) -> None:
         self.diagnostics.append(Diagnostic(f"{self.path}:{node.lineno}:{node.col_offset + 1}", message, code))
-
-    @typing.override
-    def canonical_reference(self, reference: str) -> Binding:
-        return resolve_export(reference, self.exports)
 
     @typing.override
     def visit(self, node: ast.AST) -> None:
@@ -73,8 +54,7 @@ class ApiChecker(ObjectVisitor):
     def bind_import(self, node: ast.Import | ast.ImportFrom, name: str, reference: str, path: str) -> None:
         if _private_path(path):
             self._report(node, "BILT101", f"Private Bilt import {path!r}; use a documented public import instead.")
-        if name != "*":
-            self.scope.bindings[name] = resolve_export(reference, self.exports)
+        super().bind_import(node, name, reference, path)
 
     def _member(self, node: ast.expr, parent: str | None, name: str) -> None:
         if name.startswith("__bilt_"):
@@ -116,14 +96,6 @@ class ApiChecker(ObjectVisitor):
         self.generic_visit(node)
         if (kind := obsolete_constructor(node, self)) is not None:
             self._report(node, "BILT106", constructor_message(kind))
-
-    @typing.override
-    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> Binding:
-        for decorator in node.decorator_list:
-            kind = self.resolve(decorator)
-            if kind is not None and kind in {"bilt.equation", "bilt.transform"}:
-                return InferredKind(kind)
-        return super().function_binding(node)
 
 
 def scan_api(source: str, tree: ast.Module, path: str, package: str, exports: dict[str, Binding]) -> ApiChecker:
