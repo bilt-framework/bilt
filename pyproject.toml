@@ -1,6 +1,6 @@
 [project]
 name = "bilt"
-version = "0.4.1"
+version = "0.5.0rc1"
 description = "Causal and acausal systems models in Python."
 readme = "README.md"
 requires-python = ">=3.15"
