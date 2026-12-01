@@ -158,16 +158,14 @@ class TensorRuntimeCheckRule:
     def apply(self, node: ast.expr, context: MigrationContext) -> None:
         if (
             not isinstance(node, ast.Call)
-            or not isinstance(node.func, ast.Name)
-            or node.func.id != "isinstance"
-            or not context.builtin_visible("isinstance")
+            or not context.is_builtin_call(node, "isinstance")
             or node.keywords
             or len(node.args) != _PAIR
             or context.resolve(node.args[1]) != "bilt.Tensor"
         ):
             return
         value, target = node.args
-        members = context.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
+        members = context.scope.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
         if "bilt.Tensor" in members and members & (_QUANTITY | {_TENSOR}):
             quantity_tensor = context.ensure_import("bilt", "QuantityTensor")
             if context.replace(target, b"(" + context.text(target) + b", " + quantity_tensor + b")"):

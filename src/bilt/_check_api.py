@@ -70,7 +70,7 @@ class ApiChecker(LexicalVisitor):
         super().__init__(source, tree, package=package)
         self.path = path
         self.exports = exports
-        self.module_bindings = self.bindings
+        self.module_bindings = self.scope.bindings
         self.stable_values = _stable_module_values(tree)
         self.diagnostics: list[Diagnostic] = []
 
@@ -85,7 +85,7 @@ class ApiChecker(LexicalVisitor):
         """Resolve references and infer only explicitly recognised Bilt object types."""
         if (reference := super().resolve(node)) is not None:
             return self.exports.get(reference, reference)
-        if isinstance(node, ast.Name) and node.id not in self.bindings:
+        if isinstance(node, ast.Name) and node.id not in self.scope.bindings:
             return self._parameter_binding(node.id)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left = self.annotation_binding(node.left)
@@ -106,7 +106,7 @@ class ApiChecker(LexicalVisitor):
         return None
 
     def _parameter_binding(self, name: str) -> str | None:
-        members = self.parameter_members.get(name, set())
+        members = self.scope.parameter_members.get(name, set())
         if len(members) == 1:
             return next(iter(members))
         return "bilt.Quantity" if members and members <= _QUANTITIES else None
@@ -121,29 +121,11 @@ class ApiChecker(LexicalVisitor):
         kind = self.resolve(node)
         return kind if kind in _OBJECTS else None
 
-    def _import(self, node: ast.stmt, name: str, path: str) -> None:
+    @typing.override
+    def bind_import(self, node: ast.Import | ast.ImportFrom, name: str, reference: str, path: str) -> None:
         if _private_path(path):
             self._report(node, "BILT101", f"Private Bilt import {path!r}; use a documented public import instead.")
-        self.bindings[name] = self.exports.get(path, path)
-
-    @typing.override
-    def visit_Import(self, node: ast.Import) -> None:
-        for alias in node.names:
-            name = alias.asname or alias.name.partition(".")[0]
-            self._import(node, name, alias.name)
-            if not alias.asname:
-                self.bindings[name] = name
-
-    @typing.override
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
-        module = node.module or ""
-        if node.level:
-            parts = self.package.split(".") if self.package else []
-            if node.level > len(parts):
-                return
-            module = ".".join((*parts[: len(parts) - node.level + 1], *([module] if module else [])))
-        for alias in node.names:
-            self._import(node, alias.asname or alias.name, f"{module}.{alias.name}")
+        super().bind_import(node, name, self.exports.get(reference, reference), path)
 
     def _member(self, node: ast.expr, parent: str | None, name: str) -> None:
         if name.startswith("__bilt_"):
@@ -176,9 +158,7 @@ class ApiChecker(LexicalVisitor):
     @typing.override
     def visit_Call(self, node: ast.Call) -> None:
         if (
-            isinstance(node.func, ast.Name)
-            and node.func.id in {"getattr", "setattr", "delattr", "hasattr"}
-            and self.builtin_visible(node.func.id)
+            self.is_builtin_call(node, "getattr", "setattr", "delattr", "hasattr")
             and len(node.args) >= _ATTRIBUTE_ARGUMENTS
             and isinstance(node.args[1], ast.Constant)
             and isinstance(node.args[1].value, str)

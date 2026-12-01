@@ -22,7 +22,6 @@ def _codes(source: str) -> list[str]:
     (
         pytest.param(
             "if use_custom:\n    from other import Quantity\nelse:\n    from bilt import Quantity\nx = Quantity(2, meter)\n",
-            marks=pytest.mark.xfail(reason="Module-level conditional bindings are visited sequentially"),
             id="conditional-bilt-last",
         ),
         pytest.param(
@@ -31,7 +30,6 @@ def _codes(source: str) -> list[str]:
         ),
         pytest.param(
             "from other import Quantity\nif use_bilt:\n    from bilt import Quantity\nx = Quantity(2, meter)\n",
-            marks=pytest.mark.xfail(reason="A conditional import can replace an unconditional binding"),
             id="conditional-rebinding",
         ),
         pytest.param(
@@ -49,6 +47,12 @@ def test_ambiguous_constructor_bindings_are_not_assumed(source: str) -> None:
     codes = _codes(source)
     migrated = migrate_source(source)
     assert (codes, migrated.source) == ([], source)
+
+
+def test_identical_conditional_bindings_are_preserved() -> None:
+    source = "if flag:\n    from bilt import Quantity\nelse:\n    from bilt import Quantity\nx = Quantity(2, meter)\n"
+    assert _codes(source) == ["BILT106"]
+    assert not _codes(migrate_source(source).source)
 
 
 def test_nested_constructor_check_and_migration_agree() -> None:
