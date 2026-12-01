@@ -17,7 +17,7 @@ from bilt import (
     Quantity,
     QuantityTensor,
     Tensor,
-    dim,
+    axis,
     domain,
     equation,
     field,
@@ -37,7 +37,7 @@ if typing.TYPE_CHECKING:
     from bilt import Unit
     from bilt._backend import Backend, BackendCallable
 
-COORDINATE = dim("branch")
+COORDINATE = axis("branch")
 Current = typing.Annotated[QuantityTensor, CURRENT]
 Voltage = typing.Annotated[Quantity, VOLTAGE]
 Resistance = typing.Annotated[Quantity, RESISTANCE]
@@ -398,7 +398,7 @@ class LinearTrial:
             else (2 if self.case.family == "electrical" else 3) * self.case.coordinates,
             "expected_values": {name: value.values.tolist() for name, value in self.expected.items()},
             "expected_domains": {
-                name: [str(dim) for dim in value.domain.dims] for name, value in self.expected.items()
+                name: [str(axis) for axis in value.domain.axes] for name, value in self.expected.items()
             },
         }
 

@@ -21,9 +21,9 @@ from bilt.symbolic._atoms import (
     RelationOpType,
     axis,
     coordinate,
-    dimension,
     floating,
     integer,
+    named_axis,
     quantity,
     relation_operator,
     symbol,
@@ -31,7 +31,7 @@ from bilt.symbolic._atoms import (
 from bilt.symbolic._errors import BiltTreeMutationError
 
 if typing.TYPE_CHECKING:
-    from bilt.symbolic._dimensions import Coordinate, Dim
+    from bilt.symbolic._axes import Axis, Coordinate
     from bilt.units import Dimension
 
 _tree_cache: weakref.WeakValueDictionary[
@@ -44,7 +44,6 @@ __all__ = [
     "axis_tree",
     "conditional_tree",
     "coordinate_tree",
-    "dimension_tree",
     "equality_tree",
     "float_tree",
     "index_tree",
@@ -53,6 +52,7 @@ __all__ = [
     "max_tree",
     "mean_tree",
     "min_tree",
+    "named_axis_tree",
     "prod_tree",
     "quantity_tree",
     "reduction_tree",
@@ -212,8 +212,8 @@ def symbol_tree(name: str) -> Tree:
     return Tree(symbol(name))
 
 
-def dimension_tree(dim: Dim) -> Tree:
-    return Tree(dimension(dim))
+def named_axis_tree(axis: Axis) -> Tree:
+    return Tree(named_axis(axis))
 
 
 def coordinate_tree(value: Coordinate) -> Tree:
@@ -236,7 +236,7 @@ def quantity_tree(coherent_value: float, dimensionality: Dimension, *, absolute:
     return Tree(quantity(coherent_value, dimensionality, absolute=absolute))
 
 
-def reduction_tree(operator: Atom, value: Tree, dim: Dim) -> Tree:
+def reduction_tree(operator: Atom, value: Tree, named_axis: Axis) -> Tree:
     """Construct a symbolic reduction tree."""
     if operator.atom_type is not ReductionOpType:
         msg = f"Expected reduction operator atom, got {operator!r}."
@@ -246,40 +246,40 @@ def reduction_tree(operator: Atom, value: Tree, dim: Dim) -> Tree:
         operator,
         (
             value,
-            dimension_tree(dim),
+            named_axis_tree(named_axis),
         ),
     )
 
 
-def mean_tree(value: Tree, dim: Dim) -> Tree:
+def mean_tree(value: Tree, named_axis: Axis) -> Tree:
     """Construct a symbolic mean reduction tree."""
-    return reduction_tree(MEAN, value, dim)
+    return reduction_tree(MEAN, value, named_axis)
 
 
-def sum_tree(value: Tree, dim: Dim) -> Tree:
+def sum_tree(value: Tree, named_axis: Axis) -> Tree:
     """Construct a symbolic sum reduction tree."""
-    return reduction_tree(SUM, value, dim)
+    return reduction_tree(SUM, value, named_axis)
 
 
-def min_tree(value: Tree, dim: Dim) -> Tree:
+def min_tree(value: Tree, named_axis: Axis) -> Tree:
     """Construct a symbolic minimum reduction tree."""
-    return reduction_tree(MIN, value, dim)
+    return reduction_tree(MIN, value, named_axis)
 
 
-def max_tree(value: Tree, dim: Dim) -> Tree:
+def max_tree(value: Tree, named_axis: Axis) -> Tree:
     """Construct a symbolic maximum reduction tree."""
-    return reduction_tree(MAX, value, dim)
+    return reduction_tree(MAX, value, named_axis)
 
 
-def prod_tree(value: Tree, dim: Dim) -> Tree:
+def prod_tree(value: Tree, named_axis: Axis) -> Tree:
     """Construct a symbolic product reduction tree."""
-    return reduction_tree(PROD, value, dim)
+    return reduction_tree(PROD, value, named_axis)
 
 
 def index_tree(
     operator: Atom,
     value: Tree,
-    dim: Dim,
+    named_axis: Axis,
     selector: Tree,
 ) -> Tree:
     """Construct a symbolic indexing tree."""
@@ -291,20 +291,20 @@ def index_tree(
         operator,
         (
             value,
-            dimension_tree(dim),
+            named_axis_tree(named_axis),
             selector,
         ),
     )
 
 
-def isel_tree(value: Tree, dim: Dim, index: Tree) -> Tree:
+def isel_tree(value: Tree, named_axis: Axis, index: Tree) -> Tree:
     """Construct a symbolic positional selection tree."""
-    return index_tree(ISEL, value, dim, index)
+    return index_tree(ISEL, value, named_axis, index)
 
 
-def sel_tree(value: Tree, dim: Dim, coordinate: Tree) -> Tree:
+def sel_tree(value: Tree, named_axis: Axis, coordinate: Tree) -> Tree:
     """Construct a symbolic coordinate selection tree."""
-    return index_tree(SEL, value, dim, coordinate)
+    return index_tree(SEL, value, named_axis, coordinate)
 
 
 def relation_tree(operator: Atom | str, left: Tree, right: Tree) -> Tree:

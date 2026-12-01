@@ -49,7 +49,7 @@ def merge_domain_hints(hints: collections.abc.Iterable[tuple[str, Domain]]) -> d
     """Merge hints by attribute name, preserving the existing axis-set agreement rule."""
     result: dict[str, Domain] = {}
     for name, hint in hints:
-        if name in result and set(result[name].dims) != set(hint.dims):
+        if name in result and set(result[name].axes) != set(hint.axes):
             message = f"Conflicting linear-block domain hints for {name!r}."
             raise BiltLinearBlockError(message)
         result[name] = hint

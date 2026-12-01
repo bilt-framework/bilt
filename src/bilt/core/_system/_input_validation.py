@@ -37,7 +37,7 @@ def validate_inputs(
             or (
                 expected.required_domain is not None
                 and isinstance(value, _TensorBase)
-                and not set(expected.required_domain.dims).issubset(value.domain.dims)
+                and not set(expected.required_domain.axes).issubset(value.domain.axes)
             )
         ):
             raise BiltInputDimensionalityError(system_name, port, expected, value)

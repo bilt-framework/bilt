@@ -23,7 +23,7 @@ class QualifiedEquation:
 
     Identity is the source object and path, not its display name or expression.
     Only variable symbols and parameter hint names are qualified; operators,
-    dimensions, coordinate labels and quantity constants retain their meaning.
+    axes, coordinate labels and quantity constants retain their meaning.
     The original equation and its annotations are never rewritten.
     """
 

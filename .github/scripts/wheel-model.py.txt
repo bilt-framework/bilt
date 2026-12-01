@@ -1,7 +1,7 @@
 # Copied into an isolated installed-wheel project by the release workflow.
 import numpy as np
 
-from bilt import Implementation, Interface, Tensor, dim, domain, equation, field, system, tensor
+from bilt import Implementation, Interface, Tensor, axis, domain, equation, field, system, tensor
 from bilt.units import kilometer, meter
 
 
@@ -19,8 +19,8 @@ def energy_relation(distance: float, intensity: float, energy: float) -> bool:
 
 model = Implementation(FlightEnergy, [energy_relation])
 
-route = dim("route")
-technology = dim("technology")
+route = axis("route")
+technology = axis("technology")
 
 with model:
     assert FlightEnergy(distance=500.0, intensity=0.5).energy == 250.0

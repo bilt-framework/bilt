@@ -40,9 +40,9 @@ from bilt.symbolic._atoms import (
     SUM,
     WHERE,
     CoordinateType,
-    DimensionType,
     FloatType,
     IntType,
+    NamedAxisType,
     QuantityType,
     SymbolType,
 )
@@ -52,7 +52,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from bilt.core._domain_registry import DomainRegistry
-    from bilt.symbolic._dimensions import Dim
+    from bilt.symbolic._axes import Axis
     from bilt.symbolic._tree import Tree
 
 
@@ -68,20 +68,20 @@ class BiltOperatorSemanticsError(ValueError):
 class AxisSelector:
     """A literal position or coordinate label for one named axis."""
 
-    dimension: Dim
+    axis: Axis
     kind: typing.Literal["position", "label"]
     value: object
 
     def position(self, bindings: DomainRegistry) -> int:
         """Resolve an axis selection without evaluating tensor values."""
         if self.kind == "label":
-            return bindings.position(self.dimension, self.value)
+            return bindings.position(self.axis, self.value)
         if not isinstance(self.value, int) or isinstance(self.value, bool):
             message = "A positional selector must be a literal integer."
             raise BiltOperatorSemanticsError(message)
-        length = bindings.size(self.dimension)
+        length = bindings.size(self.axis)
         if not -length <= self.value < length:
-            message = f"Index {self.value} is outside dimension {self.dimension!s} of size {length}."
+            message = f"Index {self.value} is outside axis {self.axis!s} of size {length}."
             raise BiltOperatorSemanticsError(message)
         return self.value % length
 
@@ -97,7 +97,7 @@ class CoordinateRelation:
 
     operand_domain: Domain
     output_domain: Domain
-    reduced_axes: tuple[Dim, ...] = ()
+    reduced_axes: tuple[Axis, ...] = ()
     selector: AxisSelector | None = None
 
     def inputs(
@@ -106,26 +106,26 @@ class CoordinateRelation:
         bindings: DomainRegistry,
     ) -> Iterator[tuple[int, ...]]:
         """Generate contributing input coordinates, without materialising edges."""
-        if len(output_indices) != len(self.output_domain.dims):
+        if len(output_indices) != len(self.output_domain.axes):
             message = "Output coordinate rank does not match the expression domain."
             raise BiltOperatorSemanticsError(message)
-        positions = dict(zip(self.output_domain.dims, output_indices, strict=True))
-        for dim, position in positions.items():
-            if not 0 <= position < bindings.size(dim):
-                message = f"Output position {position} is outside dimension {dim!s}."
+        positions = dict(zip(self.output_domain.axes, output_indices, strict=True))
+        for named_axis, position in positions.items():
+            if not 0 <= position < bindings.size(named_axis):
+                message = f"Output position {position} is outside axis {named_axis!s}."
                 raise BiltOperatorSemanticsError(message)
 
         axes: list[tuple[int, ...] | range] = []
-        for dim in self.operand_domain.dims:
-            if self.selector is not None and dim == self.selector.dimension:
+        for named_axis in self.operand_domain.axes:
+            if self.selector is not None and named_axis == self.selector.axis:
                 selected = self.selector.position(bindings)
                 axes.append((selected,))
-            elif dim in positions:
-                axes.append((positions[dim],))
-            elif dim in self.reduced_axes:
-                axes.append(range(bindings.size(dim)))
+            elif named_axis in positions:
+                axes.append((positions[named_axis],))
+            elif named_axis in self.reduced_axes:
+                axes.append(range(bindings.size(named_axis)))
             else:
-                message = f"No coordinate relation for operand dimension {dim!s}."
+                message = f"No coordinate relation for operand axis {named_axis!s}."
                 raise BiltOperatorSemanticsError(message)
         yield from itertools.product(*axes)
 
@@ -134,7 +134,7 @@ class CoordinateRelation:
 class OperatorSemantics:
     """One operator's output domain and relations for its syntactic operands.
 
-    Metadata operands (named dimensions and literal selectors) have no
+    Metadata operands (named axes and literal selectors) have no
     coordinate dependency relation and are represented by None.
     """
 
@@ -194,7 +194,7 @@ def describe_expression(
                 message = f"No domain supplied for symbol {name!r}."
                 raise BiltOperatorSemanticsError(message) from None
             return ExpressionSemantics(tree, layout)
-        if tree.head.atom_type in (IntType, FloatType, QuantityType, CoordinateType, DimensionType):
+        if tree.head.atom_type in (IntType, FloatType, QuantityType, CoordinateType, NamedAxisType):
             return ExpressionSemantics(tree, Domain.scalar())
         message = f"Unsupported symbolic leaf {tree.head!s}."
         raise BiltOperatorSemanticsError(message)
@@ -260,16 +260,16 @@ def _arithmetic_operator(tree: Tree, operand_domains: tuple[Domain, ...]) -> Ope
     return OperatorSemantics(result, tuple(CoordinateRelation(item, result) for item in operand_domains))
 
 
-def without_axis(value_domain: Domain, dimension: Dim) -> Domain:
+def without_axis(value_domain: Domain, named_axis: Axis) -> Domain:
     """Remove one named axis using the same domain rule as structural analysis.
 
     This is independent of coordinate bindings or numerical axis positions,
     so expression lowering can use it for both literal and symbolic selectors.
     """
-    if dimension not in value_domain.dims:
-        message = f"Dimension {dimension!s} is not present in domain {value_domain!s}."
+    if named_axis not in value_domain.axes:
+        message = f"Axis {named_axis!s} is not present in domain {value_domain!s}."
         raise BiltOperatorSemanticsError(message)
-    return Domain(tuple(dim for dim in value_domain.dims if dim != dimension))
+    return Domain(tuple(axis for axis in value_domain.axes if axis != named_axis))
 
 
 def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics:
@@ -279,15 +279,15 @@ def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics
         raise BiltOperatorSemanticsError(message)
 
     axis_tree = tree.args[1]
-    if not axis_tree.is_leaf or axis_tree.head.atom_type is not DimensionType:
-        message = f"Operator {tree.head!s} requires a literal named dimension."
+    if not axis_tree.is_leaf or axis_tree.head.atom_type is not NamedAxisType:
+        message = f"Operator {tree.head!s} requires a literal named axis."
         raise BiltOperatorSemanticsError(message)
-    dimension = typing.cast("Dim", axis_tree.head.value)
+    named_axis = typing.cast("Axis", axis_tree.head.value)
     source = domains[0]
-    if dimension not in source.dims:
-        message = f"Cannot apply {tree.head!s} to absent dimension {dimension!s}."
+    if named_axis not in source.axes:
+        message = f"Cannot apply {tree.head!s} to absent axis {named_axis!s}."
         raise BiltOperatorSemanticsError(message)
-    output = without_axis(source, dimension)
+    output = without_axis(source, named_axis)
 
     if tree.head in (ISEL, SEL):
         selector = tree.args[2]
@@ -295,8 +295,8 @@ def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics
         if not selector.is_leaf or selector.head.atom_type is not atom_type:
             message = f"{tree.head!s} requires a literal selector."
             raise BiltOperatorSemanticsError(message)
-        selection = AxisSelector(dimension, "position" if tree.head is ISEL else "label", selector.head.value)
+        selection = AxisSelector(named_axis, "position" if tree.head is ISEL else "label", selector.head.value)
         relation = CoordinateRelation(source, output, selector=selection)
     else:
-        relation = CoordinateRelation(source, output, reduced_axes=(dimension,))
+        relation = CoordinateRelation(source, output, reduced_axes=(named_axis,))
     return OperatorSemantics(output, (relation, *(None for _ in range(count - 1))))

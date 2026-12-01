@@ -10,7 +10,7 @@ import typing
 import numpy as np
 
 from bilt.core._tensors._errors import BiltTensorDomainError
-from bilt.symbolic._dimensions import Coordinate, Dim
+from bilt.symbolic._axes import Axis, Coordinate
 from bilt.symbolic._domains import Domain
 from bilt.units._category import UnitCategory
 from bilt.units._conversion import conversion_between
@@ -22,7 +22,7 @@ if typing.TYPE_CHECKING:
     from bilt.core._tensors._protocols import QuantityTensor, Tensor
     from bilt.units._protocols import Quantity
 
-OverArg = Dim | collections.abc.Iterable[Dim]
+OverArg = Axis | collections.abc.Iterable[Axis]
 
 
 @dataclasses.dataclass(frozen=True, slots=True, repr=False)
@@ -68,7 +68,7 @@ class _TensorBase:
         return self.values.ndim
 
     def __float__(self) -> float:
-        """The value of a tensor with no dimensions; any other tensor raises `TypeError`, as in NumPy."""
+        """The value of a tensor with no axes; any other tensor raises `TypeError`, as in NumPy."""
         return float(self.values)
 
     # Arithmetic is symbolic: these methods exist to type equation bodies and raise outside a model.
@@ -183,32 +183,32 @@ class _TensorBase:
     def __ge__(self, other: object) -> bool:
         raise _symbolic_operation_only()
 
-    def mean(self, dim: Dim) -> typing.Self:  # noqa: ARG002
-        """Return the mean over a named dimension in a Bilt model."""
+    def mean(self, axis: Axis) -> typing.Self:  # noqa: ARG002
+        """Return the mean over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def sum(self, dim: Dim) -> typing.Self:  # noqa: ARG002
-        """Return the sum over a named dimension in a Bilt model."""
+    def sum(self, axis: Axis) -> typing.Self:  # noqa: ARG002
+        """Return the sum over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def min(self, dim: Dim) -> typing.Self:  # noqa: ARG002
-        """Return the minimum over a named dimension in a Bilt model."""
+    def min(self, axis: Axis) -> typing.Self:  # noqa: ARG002
+        """Return the minimum over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def max(self, dim: Dim) -> typing.Self:  # noqa: ARG002
-        """Return the maximum over a named dimension in a Bilt model."""
+    def max(self, axis: Axis) -> typing.Self:  # noqa: ARG002
+        """Return the maximum over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def prod(self, dim: Dim) -> typing.Self:  # noqa: ARG002
-        """Return the product over a named dimension in a Bilt model."""
+    def prod(self, axis: Axis) -> typing.Self:  # noqa: ARG002
+        """Return the product over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def isel(self, dim: Dim, index: int) -> typing.Self:  # noqa: ARG002
-        """Select a position along a named dimension in a Bilt model."""
+    def isel(self, axis: Axis, index: int) -> typing.Self:  # noqa: ARG002
+        """Select a position along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def sel(self, dim: Dim, coordinate: Coordinate) -> typing.Self:  # noqa: ARG002
-        """Select a coordinate along a named dimension in a Bilt model."""
+    def sel(self, axis: Axis, coordinate: Coordinate) -> typing.Self:  # noqa: ARG002
+        """Select a coordinate along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
     def convert_to(self, unit: Unit) -> typing.Self:
@@ -435,14 +435,14 @@ def tensor(
 
 
 def _domain_from_over(over: OverArg) -> Domain:
-    if isinstance(over, Dim):
+    if isinstance(over, Axis):
         return Domain((over,))
 
     return Domain(tuple(over))
 
 
 def _check_rank(values: np.ndarray, domain: Domain) -> None:
-    domain_rank = len(domain.dims)
+    domain_rank = len(domain.axes)
 
     if values.ndim != domain_rank:
         message = f"Value rank {values.ndim} does not match domain rank {domain_rank} for domain {domain!r}."

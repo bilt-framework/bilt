@@ -4,7 +4,7 @@ lazy from contextlib import AbstractContextManager
 import numpy as np
 import pytest
 
-from bilt import JAX_BACKEND, PYTHON_BACKEND, Implementation, Interface, Tensor, dim, equation, field, system, tensor
+from bilt import JAX_BACKEND, PYTHON_BACKEND, Implementation, Interface, Tensor, axis, equation, field, system, tensor
 from bilt.errors import BiltAnalysisError
 
 
@@ -99,7 +99,7 @@ def test_inverse_through_conditional_is_reported_as_analysis_failure(backend: Ab
 def test_tensor_predicate_selects_elementwise(backend: AbstractContextManager[object]) -> None:
     implementation = Implementation(Piecewise, [piecewise_value])
     with backend, implementation:
-        result = Piecewise(x=tensor([2.0, -3.0, 0.0], over=dim("site"))).value  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+        result = Piecewise(x=tensor([2.0, -3.0, 0.0], over=axis("site"))).value  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
     assert isinstance(result, Tensor)
     np.testing.assert_allclose(result.values, [4.0, 3.0, 0.0])
 
@@ -108,7 +108,7 @@ def test_tensor_predicate_selects_elementwise(backend: AbstractContextManager[ob
 @pytest.mark.parametrize("branch", ("positive", "negative"))
 def test_scalar_predicate_selects_tensor_and_broadcasts(backend: AbstractContextManager[object], branch: str) -> None:
     implementation = Implementation(SelectedValue, [selected_value])
-    values = tensor([6.0, 7.0], over=dim("site"))
+    values = tensor([6.0, 7.0], over=axis("site"))
     if branch == "positive":
         model = SelectedValue(selector=2.0, threshold=0.0, positive=values, negative=9.0)  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
         expected = [6.0, 7.0]
@@ -234,6 +234,6 @@ def test_nested_sequential_branch_assignments(
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 def test_sequential_branch_assignments_with_tensor_mask(backend: AbstractContextManager[object]) -> None:
     with backend, Implementation(Piecewise, [staged_value]):
-        result = Piecewise(x=tensor([2.0, -2.0, 0.0], over=dim("site"))).value  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
+        result = Piecewise(x=tensor([2.0, -2.0, 0.0], over=axis("site"))).value  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
     assert isinstance(result, Tensor)
     np.testing.assert_allclose(result.values, [8.0, 5.0, 1.0])

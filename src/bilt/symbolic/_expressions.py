@@ -36,7 +36,7 @@ from bilt.units._units import BASE_UNIT_SYSTEM
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._dimensions import Coordinate, Dim
+    from bilt.symbolic._axes import Axis, Coordinate
 
 __all__ = [
     "Expr",
@@ -229,36 +229,36 @@ class TensorExpr(Expr):
     def __pos__(self) -> TensorExpr:
         return self
 
-    def mean(self, dim: Dim) -> TensorExpr:
-        """Return the symbolic mean over a dimension."""
-        return TensorExpr(mean_tree(self.tree, dim))
+    def mean(self, axis: Axis) -> TensorExpr:
+        """Return the symbolic mean over an axis."""
+        return TensorExpr(mean_tree(self.tree, axis))
 
-    def sum(self, dim: Dim) -> TensorExpr:
-        """Return the symbolic sum over a dimension."""
-        return TensorExpr(sum_tree(self.tree, dim))
+    def sum(self, axis: Axis) -> TensorExpr:
+        """Return the symbolic sum over an axis."""
+        return TensorExpr(sum_tree(self.tree, axis))
 
-    def min(self, dim: Dim) -> TensorExpr:
-        """Return the symbolic minimum over a dimension."""
-        return TensorExpr(min_tree(self.tree, dim))
+    def min(self, axis: Axis) -> TensorExpr:
+        """Return the symbolic minimum over an axis."""
+        return TensorExpr(min_tree(self.tree, axis))
 
-    def max(self, dim: Dim) -> TensorExpr:
-        """Return the symbolic maximum over a dimension."""
-        return TensorExpr(max_tree(self.tree, dim))
+    def max(self, axis: Axis) -> TensorExpr:
+        """Return the symbolic maximum over an axis."""
+        return TensorExpr(max_tree(self.tree, axis))
 
-    def prod(self, dim: Dim) -> TensorExpr:
-        """Return the symbolic product over a dimension."""
-        return TensorExpr(prod_tree(self.tree, dim))
+    def prod(self, axis: Axis) -> TensorExpr:
+        """Return the symbolic product over an axis."""
+        return TensorExpr(prod_tree(self.tree, axis))
 
-    def isel(self, dim: Dim, index: int | Expr) -> TensorExpr:
-        """Select a position along a symbolic dimension."""
-        return TensorExpr(isel_tree(self.tree, dim, as_tree(index)))
+    def isel(self, axis: Axis, index: int | Expr) -> TensorExpr:
+        """Select a position along a symbolic axis."""
+        return TensorExpr(isel_tree(self.tree, axis, as_tree(index)))
 
-    def sel(self, dim: Dim, coordinate: Coordinate) -> TensorExpr:
-        """Select a coordinate along a symbolic dimension."""
+    def sel(self, axis: Axis, coordinate: Coordinate) -> TensorExpr:
+        """Select a coordinate along a symbolic axis."""
         return TensorExpr(
             sel_tree(
                 self.tree,
-                dim,
+                axis,
                 coordinate_tree(coordinate),
             )
         )

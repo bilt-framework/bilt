@@ -8,12 +8,12 @@ and then removes the file.
 
 from typing import Annotated
 
-from bilt import Interface, Number, Quantity, QuantityTensor, Tensor, dim, field, system, tensor
+from bilt import Interface, Number, Quantity, QuantityTensor, Tensor, axis, field, system, tensor
 from bilt.units import kilogram
 from bilt.units.dimensions import MASS
 
 
-time = dim("time")
+time = axis("time")
 scalar = 2.0 * kilogram
 labelled = tensor([1.0, 2.0], over=time, unit=kilogram)
 unitless = tensor([1.0, 2.0], over=time)

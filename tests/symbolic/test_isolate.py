@@ -13,7 +13,7 @@ from bilt.symbolic._algebra._expr_ops import (
     make_neg,
     same_tree,
 )
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._expressions import Expr, tensor_symbol_expr
 from bilt.symbolic._isolation._isolate import isolate
 from bilt.symbolic._tree import int_tree, relation_tree
@@ -171,7 +171,7 @@ def test_isolate_raises_when_repeated_target_is_nonlinear() -> None:
 
 
 def test_isolate_allows_mean_on_rhs() -> None:
-    time = Dim("time")
+    time = Axis("time")
     x = tensor_symbol_expr("x")
     y = Expr.symbol("y")
 
@@ -183,7 +183,7 @@ def test_isolate_allows_mean_on_rhs() -> None:
 
 
 def test_isolate_rearranges_around_mean() -> None:
-    time = Dim("time")
+    time = Axis("time")
     x = tensor_symbol_expr("x")
     a = Expr.symbol("a")
     y = Expr.symbol("y")
@@ -196,7 +196,7 @@ def test_isolate_rearranges_around_mean() -> None:
 
 
 def test_isolate_cannot_invert_mean() -> None:
-    time = Dim("time")
+    time = Axis("time")
     x = tensor_symbol_expr("x")
     y = Expr.symbol("y")
 

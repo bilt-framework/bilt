@@ -3,16 +3,17 @@ import typing
 import numpy as np
 import pytest
 
-from bilt import Domain, Implementation, Interface, Tensor, dim, domain, equation, field, system, tensor
+from bilt import Domain, Implementation, Interface, Tensor, domain, equation, field, system, tensor
+from bilt import axis as make_axis
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
-from bilt.symbolic._dimensions import coordinate_axis
+from bilt.symbolic._axes import coordinate_axis
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
 
-TIME = dim("time")
-SITE = dim("site")
+TIME = make_axis("time")
+SITE = make_axis("site")
 OverTime = typing.Annotated[Tensor, domain(TIME)]
 PerSite = typing.Annotated[Tensor, domain(SITE)]
 Shared = typing.Annotated[Tensor, Domain.scalar()]

@@ -6,7 +6,7 @@ from bilt.symbolic._errors import BiltAtomMutationError
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._dimensions import Coordinate, Dim
+    from bilt.symbolic._axes import Axis, Coordinate
     from bilt.units import Dimension
 
 __all__ = [
@@ -37,10 +37,10 @@ __all__ = [
     "AtomType",
     "AxisType",
     "CoordinateType",
-    "DimensionType",
     "FloatType",
     "IndexOpType",
     "IntType",
+    "NamedAxisType",
     "OpType",
     "QuantityType",
     "ReductionOpType",
@@ -50,9 +50,9 @@ __all__ = [
     "axis",
     "clear_atom_cache",
     "coordinate",
-    "dimension",
     "floating",
     "integer",
+    "named_axis",
     "quantity",
     "relation_operator",
     "symbol",
@@ -97,7 +97,7 @@ RelationOpType = AtomType("RelationOp")
 ReductionOpType = AtomType("ReductionOp")
 IndexOpType = AtomType("IndexOp")
 CoordinateType = AtomType("Coordinate")
-DimensionType = AtomType("Dimension")
+NamedAxisType = AtomType("NamedAxis")
 AxisType = AtomType("Axis")
 IntType = AtomType("Integer")
 FloatType = AtomType("Float")
@@ -162,8 +162,8 @@ def symbol(name: str) -> Atom:
     return Atom(SymbolType, name)
 
 
-def dimension(value: Dim) -> Atom:
-    return Atom(DimensionType, value)
+def named_axis(value: Axis) -> Atom:
+    return Atom(NamedAxisType, value)
 
 
 def integer(value: int) -> Atom:

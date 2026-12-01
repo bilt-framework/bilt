@@ -58,7 +58,7 @@ def realize_linear_block(
     else:
         linear = extract_supported_linear_block(block)
     lowering = _LinearLowering(linear, symbol_domains, solution_name)
-    batch_rank = len(lowering.canonical.dims)
+    batch_rank = len(lowering.canonical.axes)
     rhs = (
         [lowering.lower(tree, symbol_domains) for tree in lowering.linear.rhs]
         if isinstance(lowering.linear, LinearBlock)
@@ -140,8 +140,8 @@ class _LinearLowering:
 
     def output_domains(self, coefficients: list[list[Lowered]], rhs: list[Lowered]) -> tuple[dict[str, Domain], bool]:
         known = union(*(self.symbol_domains[name] for name in self.parameters))
-        if any(dim not in self.canonical.dims for dim in known.dims):
-            message = "Linear-block input dimensions must be registered in the evaluation context."
+        if any(named_axis not in self.canonical.axes for named_axis in known.axes):
+            message = "Linear-block input axes must be registered in the evaluation context."
             raise BiltLinearBlockError(message)
         hints = (
             dict(self.linear.block.domain_hints)
@@ -149,7 +149,7 @@ class _LinearLowering:
             else declared_linear_domains(self.linear.block)
         )
         for name in hints.keys() & self.symbol_domains.keys():
-            if set(hints[name].dims) != set(self.symbol_domains[name].dims):
+            if set(hints[name].axes) != set(self.symbol_domains[name].axes):
                 message = f"Input {name!r} does not match its linear-block Domain hint."
                 raise BiltLinearBlockError(message)
         common = union(*(domain for row in coefficients for _, domain in row), *(domain for _, domain in rhs))
@@ -157,8 +157,8 @@ class _LinearLowering:
         result = {}
         for name in self.linear.unknowns:
             domain = hints.get(name, common)
-            if any(dim not in known.dims for dim in domain.dims):
-                message = f"The domain of {name!r} must use dimensions present in the block inputs."
+            if any(named_axis not in known.axes for named_axis in domain.axes):
+                message = f"The domain of {name!r} must use axes present in the block inputs."
                 raise BiltLinearBlockError(message)
             result[name] = self.ordered(domain)
         pointwise = isinstance(self.linear, LinearBlock) and all(domain == common for domain in result.values())
@@ -176,10 +176,10 @@ class _LinearLowering:
         return result, pointwise
 
     def ordered(self, domain: Domain) -> Domain:
-        return Domain(tuple(dim for dim in self.canonical.dims if dim in domain.dims))
+        return Domain(tuple(named_axis for named_axis in self.canonical.axes if named_axis in domain.axes))
 
     def axes(self, domain: Domain) -> tuple[int, ...]:
-        return tuple(i for i, dim in enumerate(self.canonical.dims) if dim in domain.dims)
+        return tuple(i for i, named_axis in enumerate(self.canonical.axes) if named_axis in domain.axes)
 
     def local_name(self, suffix: str) -> str:
         name = self.solution_name + suffix
@@ -223,7 +223,7 @@ class _LinearLowering:
         layout = (
             tuple(self.axes(domains[name]) for name in self.linear.unknowns),
             tuple(map(self.axes, row_domains)),
-            len(self.canonical.dims),
+            len(self.canonical.axes),
         )
         layout_ast = ast.parse(repr(layout), mode="eval").body
         values = ast.Tuple(

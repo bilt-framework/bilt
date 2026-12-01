@@ -4,7 +4,7 @@ import typing
 
 import pytest
 
-from bilt import Implementation, Interface, QuantityTensor, Tensor, dim, equation, field, system, tensor
+from bilt import Implementation, Interface, QuantityTensor, Tensor, axis, equation, field, system, tensor
 from bilt.errors import BiltInputDimensionalityError
 from bilt.units import UNITLESS, Quantity
 from bilt.units.dimensions import ABSOLUTE, CURRENT, DIMENSIONLESS, LENGTH, MASS, RESISTANCE, TEMPERATURE, VOLTAGE
@@ -120,7 +120,7 @@ def test_a_declared_port_accepts_a_quantity_in_any_unit_of_its_dimensionality() 
 
 
 def test_a_tensor_with_no_unit_at_an_annotated_port_raises_and_names_the_label() -> None:
-    masses = tensor([1.0, 2.0], over=dim("time"))
+    masses = tensor([1.0, 2.0], over=axis("time"))
     with pytest.raises(BiltInputDimensionalityError, match="'m'") as raised:
         MassScale(m=masses)  # pyrefly: ignore[bad-argument-type]  # ty: ignore[invalid-argument-type]
 
@@ -131,7 +131,7 @@ def test_a_tensor_with_no_unit_at_an_annotated_port_raises_and_names_the_label()
 
 
 def test_a_tensor_is_checked_for_dimensionality() -> None:
-    lengths = tensor([1.0, 2.0], over=dim("time"), unit=meter)
+    lengths = tensor([1.0, 2.0], over=axis("time"), unit=meter)
     with pytest.raises(BiltInputDimensionalityError, match="'m'") as raised:
         MassScale(m=lengths)
 
@@ -141,19 +141,19 @@ def test_a_tensor_is_checked_for_dimensionality() -> None:
 
 
 def test_an_absolute_tensor_at_a_relative_port_raises() -> None:
-    temperatures = tensor([1.0, 2.0], over=dim("time"), unit=absolute_celsius)
+    temperatures = tensor([1.0, 2.0], over=axis("time"), unit=absolute_celsius)
     with pytest.raises(BiltInputDimensionalityError, match="'t'"):
         Thermometer(t=temperatures)
 
 
 def test_a_relative_tensor_at_an_absolute_port_raises() -> None:
-    temperatures = tensor([1.0, 2.0], over=dim("time"), unit=kelvin)
+    temperatures = tensor([1.0, 2.0], over=axis("time"), unit=kelvin)
     with pytest.raises(BiltInputDimensionalityError, match="'t'"):
         AbsoluteThermometer(t=temperatures)
 
 
 def test_a_unit_carrying_tensor_at_a_plain_port_raises() -> None:
-    masses = tensor([1.0, 2.0], over=dim("time"), unit=kilogram)
+    masses = tensor([1.0, 2.0], over=axis("time"), unit=kilogram)
     with pytest.raises(BiltInputDimensionalityError, match="'x'") as raised:
         PlainScale(x=typing.cast("Tensor", masses))
 

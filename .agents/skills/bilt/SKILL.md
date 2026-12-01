@@ -26,7 +26,7 @@ Use the same quantity alias for a system field and a pointwise equation. The mod
 ```python
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, dim, equation, field, system, tensor
+from bilt import Implementation, Interface, Quantity, axis, equation, field, system, tensor
 from bilt.units import meter, second
 from bilt.units.dimensions import LENGTH, TIME
 
@@ -48,7 +48,7 @@ def motion_relation(distance: Length, speed: Speed, duration: Duration) -> bool:
 
 
 motion = Implementation(Motion, [motion_relation])
-scenario = dim("scenario")
+scenario = axis("scenario")
 
 with motion:
     assert Motion(speed=20.0 * meter / second, duration=5.0 * second).distance == 100.0 * meter
@@ -63,7 +63,7 @@ from bilt import QuantityTensor
 
 assert isinstance(distances, QuantityTensor)
 assert distances.unit == meter
-assert distances.domain.dims == (scenario,)
+assert distances.domain.axes == (scenario,)
 assert distances.values.tolist() == [50.0, 100.0]
 ```
 
@@ -82,7 +82,7 @@ assert distances.values.tolist() == [50.0, 100.0]
 - Declare physical dimensions, not units, in annotations. Use a shared alias such as `Mass = Annotated[Quantity, MASS]` on fields and pointwise relationships. Use `QuantityTensor` when named tensor operations require it. `Number` is a unitless scalar or tensor; `Tensor` is unitless tensor-only. There is no scalar-only quantity protocol. Do not create paired aliases solely for system fields. Annotations must be available at runtime.
 - Supply quantities with explicit compatible units. Calculated outputs use coherent units; convert to the desired display unit. Dimensionless quantities still need a unit, e.g. `UNITLESS`; plain floats are outside the unit system. Distinguish absolute readings from relative changes and preserve metadata tags when relevant.
 - In transforms, extract magnitudes with `q.convert_to(unit).value` (typed `Number` for a general quantity), not bare `q.value`, and construct quantities with `value * unit`. At an ordinary Python scalar boundary, explicitly narrow the magnitude to a float when its shape matters. Transforms do not prove arbitrary Python dimensionally correct.
-- Use `dim` and `tensor(..., over=axis, unit=...)` to name axes. Shared axes align by name and must have matching lengths; independent axes broadcast. Do not add loops or positional reshaping for pointwise model calculations.
+- Use `axis` and `tensor(..., over=axis, unit=...)` to name axes. Shared axes align by name and must have matching lengths; independent axes broadcast. Do not add loops or positional reshaping for pointwise model calculations.
 - Use named reductions and selections in supported equations; use `QuantityTensor` (or unitless `Tensor`) for tensor-method parameters. Transforms support a restricted reduction form. Concrete tensors outside model execution do not implement general eager arithmetic or reductions; use their numerical arrays with explicit units/domains when post-processing. Public coordinate binding is not yet available; resolve labels to positions and use `isel` instead. Do not use private APIs as a workaround.
 
 ### Backends and performance
@@ -107,7 +107,7 @@ Use the documentation for details rather than duplicating the entire API in this
 - [Equations and acausal modelling](https://bilt-framework.github.io/bilt/guide/equations-and-acausal-modelling/)
 - [Coupled systems](https://bilt-framework.github.io/bilt/guide/coupled-systems/)
 - [Units](https://bilt-framework.github.io/bilt/guide/units/), [quantity annotations](https://bilt-framework.github.io/bilt/api/quantity-annotations/)
-- [Dimensions, domains and tensors](https://bilt-framework.github.io/bilt/guide/dimensions-domains-and-tensors/), [tensor API](https://bilt-framework.github.io/bilt/api/tensors/)
+- [Axes, domains and tensors](https://bilt-framework.github.io/bilt/guide/dimensions-domains-and-tensors/), [tensor API](https://bilt-framework.github.io/bilt/api/tensors/)
 - [Equations and transforms API](https://bilt-framework.github.io/bilt/api/relationships/), [backends](https://bilt-framework.github.io/bilt/api/backends/)
 - [Worked examples](https://bilt-framework.github.io/bilt/#worked-examples)
 - [Model checker](https://bilt-framework.github.io/bilt/check/)

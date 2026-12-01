@@ -36,7 +36,7 @@ Write the dimension once, in an alias, and use it on systems and equations alike
 ```python exec="on" session="quantity-annotations" source="above"
 from typing import Annotated
 
-from bilt import Implementation, Interface, Quantity, dim, equation, field, system, tensor
+from bilt import Implementation, Interface, Quantity, axis, equation, field, system, tensor
 from bilt.units import kilogram
 from bilt.units.dimensions import MASS
 
@@ -54,7 +54,7 @@ def doubling(mass: Mass, doubled: Mass) -> bool:
     return doubled == mass * 2.0
 
 
-time = dim("time")
+time = axis("time")
 
 with Implementation(DoubleMass, [doubling]):
     scalar_result = DoubleMass(mass=2.0 * kilogram).doubled
@@ -111,7 +111,7 @@ def grams(mass: Mass) -> Number:
 ```
 
 To get a Python `float` from a result you know is a scalar, call `float(...)`
-on its value; this also works for a tensor with no dimensions.
+on its value; this also works for a tensor with no axes.
 
 ```python exec="on" session="quantity-annotations" source="above"
 assert float(scalar_result.value) == 4.0

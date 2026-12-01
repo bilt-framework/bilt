@@ -386,9 +386,9 @@ An equation for a midpoint can use `midpoint == cold + (hot - cold) / 2.0`: the 
 Units also work with the tensors introduced in [Domains and tensors](dimensions-domains-and-tensors.md). Our original motion system already accepts them, and its equation does not need to change.
 
 ```python exec="on" source="above" session="units-models"
-from bilt import dim, domain, tensor
+from bilt import axis, domain, tensor
 
-sample = dim("sample")
+sample = axis("sample")
 
 with motion_model:
     travelled = Motion(
@@ -403,7 +403,7 @@ assert list(travelled.values) == [50.0, 100.0]
 
 The domain says where the value varies. The unit says what its numbers represent.
 
-These are independent: `dim("sample")` names an array axis, while `LENGTH` describes a physical dimension.
+These are independent: `axis("sample")` names an array axis, while `LENGTH` describes a physical dimension.
 
 The same pointwise annotations work for both scalar and tensor quantities. Use a tensor-only annotation when the field requires a tensor or the equation uses named methods such as `sum` or `isel`. See [Quantity annotations and typing](../api/quantity-annotations.md#named-tensor-operations-in-equations) for more detail.
 

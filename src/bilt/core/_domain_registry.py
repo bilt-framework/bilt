@@ -7,12 +7,12 @@ import typing
 import numpy as np
 
 from bilt.core._errors import BiltDomainBindingError, BiltDomainRegistryLockedError
-from bilt.symbolic._dimensions import CoordinateAxis
+from bilt.symbolic._axes import CoordinateAxis
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._dimensions import Coordinate, Dim
+    from bilt.symbolic._axes import Axis, Coordinate
     from bilt.symbolic._domains import Domain
 
 
@@ -28,15 +28,15 @@ class _DomainValue(typing.Protocol):
 
 
 class DomainRegistry:
-    """Concrete dimension bindings for one evaluation.
+    """Concrete axis bindings for one evaluation.
 
-    Each named dimension has one extent and may optionally have a
+    Each named axis has one extent and may optionally have a
     coordinate axis.
     """
 
     def __init__(self) -> None:
-        self._bindings: dict[Dim, int | CoordinateAxis] = {}
-        self._locked_against_new_dimensions = False
+        self._bindings: dict[Axis, int | CoordinateAxis] = {}
+        self._locked_against_new_axes = False
 
     def bind(self, value: object) -> None:
         """Bind any domain information exposed by a value."""
@@ -54,65 +54,65 @@ class DomainRegistry:
             self.bind(value)
 
     def bind_value(self, value: _DomainValue) -> None:
-        """Bind the dimensions discovered from a concrete value."""
-        if len(value.domain.dims) != len(value.shape):
-            message = f"Value rank {len(value.shape)} does not match domain rank {len(value.domain.dims)}."
+        """Bind the axes discovered from a concrete value."""
+        if len(value.domain.axes) != len(value.shape):
+            message = f"Value rank {len(value.shape)} does not match domain rank {len(value.domain.axes)}."
             raise BiltDomainBindingError(message)
 
-        for dimension, size in zip(
-            value.domain.dims,
+        for named_axis, size in zip(
+            value.domain.axes,
             value.shape,
             strict=True,
         ):
-            self._bind_size(dimension, size)
+            self._bind_size(named_axis, size)
 
     def bind_axis(self, axis: CoordinateAxis) -> None:
-        """Bind concrete coordinates to a dimension."""
-        existing = self._bindings.get(axis.dimension)
+        """Bind concrete coordinates to an axis."""
+        existing = self._bindings.get(axis.axis)
 
         if existing is None:
-            if self._locked_against_new_dimensions:
+            if self._locked_against_new_axes:
                 raise BiltDomainRegistryLockedError
 
-            self._bindings[axis.dimension] = axis
+            self._bindings[axis.axis] = axis
             return
 
         if isinstance(existing, int):
             if existing != len(axis):
-                message = f"Dimension {axis.dimension!s} has inconsistent sizes: {existing} and {len(axis)}."
+                message = f"Axis {axis.axis!s} has inconsistent sizes: {existing} and {len(axis)}."
                 raise BiltDomainBindingError(message)
 
-            if self._locked_against_new_dimensions:
+            if self._locked_against_new_axes:
                 raise BiltDomainRegistryLockedError
 
-            self._bindings[axis.dimension] = axis
+            self._bindings[axis.axis] = axis
             return
 
         if existing.coordinates != axis.coordinates:
-            message = f"Dimension {axis.dimension!s} has conflicting coordinate definitions."
+            message = f"Axis {axis.axis!s} has conflicting coordinate definitions."
             raise BiltDomainBindingError(message)
 
-    def size(self, dimension: Dim) -> int:
-        """Return the size bound to a dimension."""
-        binding = self._binding(dimension)
+    def size(self, named_axis: Axis) -> int:
+        """Return the size bound to an axis."""
+        binding = self._binding(named_axis)
 
         if isinstance(binding, int):
             return binding
 
         return len(binding)
 
-    def axis(self, dimension: Dim) -> CoordinateAxis:
-        """Return the coordinate axis bound to a dimension."""
-        binding = self._binding(dimension)
+    def axis(self, named_axis: Axis) -> CoordinateAxis:
+        """Return the coordinate axis bound to an axis."""
+        binding = self._binding(named_axis)
 
         if isinstance(binding, int):
-            message = f"Dimension {dimension!s} has no coordinate axis."
+            message = f"Axis {named_axis!s} has no coordinate axis."
             raise BiltDomainBindingError(message)
 
         return binding
 
-    def position(self, dim: Dim, coordinate: object) -> int:
-        axis = self.axis(dim)
+    def position(self, named_axis: Axis, coordinate: object) -> int:
+        axis = self.axis(named_axis)
 
         for position, candidate in enumerate(axis.coordinates):
             if candidate == coordinate:
@@ -123,45 +123,45 @@ class DomainRegistry:
                 if abs(candidate - coordinate) <= tolerance:
                     return position
 
-        message = f"Coordinate {coordinate!r} is not present on dimension {dim!r}."
+        message = f"Coordinate {coordinate!r} is not present on axis {named_axis!r}."
         raise BiltDomainBindingError(message)
 
     def coordinate_signature(
         self,
-    ) -> tuple[tuple[Dim, tuple[Coordinate, ...]], ...]:
+    ) -> tuple[tuple[Axis, tuple[Coordinate, ...]], ...]:
         """Return the coordinate bindings that affect compiled evaluation."""
         return tuple(
-            (dimension, binding.coordinates)
-            for dimension, binding in self._bindings.items()
+            (named_axis, binding.coordinates)
+            for named_axis, binding in self._bindings.items()
             if isinstance(binding, CoordinateAxis)
         )
 
-    def lock_against_new_dimensions(self) -> None:
-        self._locked_against_new_dimensions = True
+    def lock_against_new_axes(self) -> None:
+        self._locked_against_new_axes = True
 
     def _bind_size(
         self,
-        dimension: Dim,
+        named_axis: Axis,
         size: int,
     ) -> None:
-        existing = self._bindings.get(dimension)
+        existing = self._bindings.get(named_axis)
 
         if existing is None:
-            if self._locked_against_new_dimensions:
+            if self._locked_against_new_axes:
                 raise BiltDomainRegistryLockedError
 
-            self._bindings[dimension] = size
+            self._bindings[named_axis] = size
             return
 
         existing_size = existing if isinstance(existing, int) else len(existing)
 
         if existing_size != size:
-            message = f"Dimension {dimension!s} has inconsistent sizes: {existing_size} and {size}."
+            message = f"Axis {named_axis!s} has inconsistent sizes: {existing_size} and {size}."
             raise BiltDomainBindingError(message)
 
-    def _binding(self, dimension: Dim) -> int | CoordinateAxis:
+    def _binding(self, named_axis: Axis) -> int | CoordinateAxis:
         try:
-            return self._bindings[dimension]
+            return self._bindings[named_axis]
         except KeyError:
-            message = f"Dimension {dimension!s} is not bound."
+            message = f"Axis {named_axis!s} is not bound."
             raise BiltDomainBindingError(message) from None

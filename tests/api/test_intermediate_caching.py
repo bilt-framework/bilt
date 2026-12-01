@@ -17,7 +17,7 @@ from bilt.core._structural_analysis._exhaustive import ExhaustiveStructuralAnaly
 from bilt.core._system import _implementation as implementation_module
 from bilt.core._system._dispatch import _prefetch_outputs
 from bilt.core._system._sentinel import MISSING
-from bilt.symbolic._dimensions import Dim, coordinate_axis
+from bilt.symbolic._axes import Axis, coordinate_axis
 from bilt.symbolic._domains import domain
 from bilt.units.dimensions import CURRENT, MASS, POWER, RESISTANCE, VOLTAGE
 from bilt.units.units import ampere, gram, kilogram, ohm, volt, watt
@@ -178,8 +178,8 @@ def test_dotted_child_ports_are_cached_without_exposing_child_internals(backend:
 
 @pytest.mark.parametrize("joint", (False, True), ids=("single", "joint"))
 def test_each_tensor_intermediate_is_lifted_in_its_own_domain_and_unit(backend: Backend, joint: bool) -> None:
-    location = Dim("cache_location")
-    time = Dim("cache_time")
+    location = Axis("cache_location")
+    time = Axis("cache_time")
 
     @system
     class Demo(metaclass=Interface):
@@ -246,7 +246,7 @@ def test_scalar_declared_tensor_intermediate_stays_a_tensor(backend: Backend) ->
 
 
 def test_scalar_intermediate_in_a_batched_plan_needs_no_axis_squeezing(backend: Backend) -> None:
-    time = Dim("cache_batch_time")
+    time = Axis("cache_batch_time")
 
     @system
     class Demo(metaclass=Interface):
@@ -346,7 +346,7 @@ def test_single_value_and_intermediate_compilation_modes_are_separate(backend: B
 
 @pytest.mark.parametrize("joint", (False, True), ids=("single", "joint"))
 def test_instance_compilation_respects_coordinate_context(backend: Backend, joint: bool) -> None:
-    time = Dim("cache_selection_time")
+    time = Axis("cache_selection_time")
 
     @system
     class Demo(metaclass=Interface):

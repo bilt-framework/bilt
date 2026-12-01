@@ -4,7 +4,7 @@ import pytest
 
 from bilt import Tensor  # noqa: TC001
 from bilt.core._equation import equation
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._expressions import Expr, TensorExpr, tensor_symbol_expr
 from bilt.symbolic._tree import (
     Tree,
@@ -65,9 +65,9 @@ def test_non_tensor_parameter_uses_plain_expression() -> None:
 )
 def test_tensor_expression_reduction_preserves_tensor_expression(
     method_name: str,
-    tree_builder: collections.abc.Callable[[Tree, Dim], Tree],
+    tree_builder: collections.abc.Callable[[Tree, Axis], Tree],
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     result = getattr(value, method_name)(time)
@@ -86,7 +86,7 @@ def test_tensor_expression_arithmetic_preserves_tensor_expression() -> None:
 
 
 def test_tensor_expression_isel_preserves_tensor_expression() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     result = value.isel(time, 1)
@@ -100,7 +100,7 @@ def test_tensor_expression_isel_preserves_tensor_expression() -> None:
 
 
 def test_tensor_expression_sel_preserves_tensor_expression() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     result = value.sel(time, 2025)

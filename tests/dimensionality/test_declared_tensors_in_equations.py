@@ -10,7 +10,7 @@ from bilt import (
     Interface,
     Quantity,
     QuantityTensor,
-    dim,
+    axis,
     equation,
     field,
     system,
@@ -18,7 +18,7 @@ from bilt import (
 )
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.errors import BiltEquationDimensionalityError
-from bilt.symbolic._dimensions import coordinate_axis
+from bilt.symbolic._axes import coordinate_axis
 from bilt.units import fraction, kelvin, kilogram
 from bilt.units.dimensions import ABSOLUTE, DIMENSIONLESS, FORCE, MASS, TEMPERATURE
 
@@ -29,7 +29,7 @@ Ratio = typing.Annotated[Quantity, DIMENSIONLESS]
 RatioOverADomain = typing.Annotated[QuantityTensor, DIMENSIONLESS]
 AbsoluteTemperature = typing.Annotated[Quantity, TEMPERATURE, ABSOLUTE]
 AbsoluteTemperatureOverADomain = typing.Annotated[QuantityTensor, TEMPERATURE, ABSOLUTE]
-time = dim("time")
+time = axis("time")
 
 
 @system

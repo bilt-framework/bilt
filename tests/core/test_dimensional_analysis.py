@@ -6,9 +6,9 @@ import pytest
 from bilt.core._dimensional_analysis import absoluteness_of, dimensionality_of
 from bilt.core._port_declaration import PortDeclaration
 from bilt.errors import BiltDimensionalityError, BiltEquationDimensionalityError
-from bilt.symbolic import dim
-from bilt.symbolic._atoms import Atom, DimensionType, OpType
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic import axis
+from bilt.symbolic._atoms import Atom, NamedAxisType, OpType
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._expressions import as_tree, symbol_expr, tensor_symbol_expr
 from bilt.symbolic._tree import Tree, symbol_tree
 from bilt.units.dimensions import AREA, DIMENSIONLESS, FORCE, LENGTH, MASS, TEMPERATURE, TIME
@@ -68,27 +68,27 @@ def test_dimensionless_base_accepts_a_dimensionless_exponent() -> None:
 
 @pytest.mark.parametrize("reduction", ("mean", "sum", "min", "max"))
 def test_reductions_but_a_product_preserve_the_dimensionality(reduction: str) -> None:
-    assert dimensionality_of(getattr(tensor_x, reduction)(dim("t")).tree, {"x": MASS}) is MASS
+    assert dimensionality_of(getattr(tensor_x, reduction)(axis("t")).tree, {"x": MASS}) is MASS
 
 
 def test_a_selection_keeps_the_dimensionality_of_what_it_selects_from() -> None:
-    assert dimensionality_of(tensor_x.isel(dim("t"), y).tree, {"x": MASS, "y": TIME}) is MASS
-    assert dimensionality_of(tensor_x.sel(dim("t"), "a").tree, {"x": MASS}) is MASS
+    assert dimensionality_of(tensor_x.isel(axis("t"), y).tree, {"x": MASS, "y": TIME}) is MASS
+    assert dimensionality_of(tensor_x.sel(axis("t"), "a").tree, {"x": MASS}) is MASS
 
 
 def test_a_product_along_an_axis_of_a_dimensional_tensor_raises() -> None:
     with pytest.raises(BiltDimensionalityError, match="along an axis") as raised:
-        dimensionality_of(tensor_x.prod(dim("t")).tree, {"x": LENGTH})
+        dimensionality_of(tensor_x.prod(axis("t")).tree, {"x": LENGTH})
 
     assert str(LENGTH) in str(raised.value)
 
 
 def test_a_product_along_an_axis_of_a_dimensionless_tensor_is_dimensionless() -> None:
-    assert dimensionality_of(tensor_x.prod(dim("t")).tree, {"x": DIMENSIONLESS}) is DIMENSIONLESS
+    assert dimensionality_of(tensor_x.prod(axis("t")).tree, {"x": DIMENSIONLESS}) is DIMENSIONLESS
 
 
 def test_a_product_along_an_axis_of_an_unknown_tensor_is_unknown() -> None:
-    assert dimensionality_of(tensor_x.prod(dim("t")).tree, {}) is None
+    assert dimensionality_of(tensor_x.prod(axis("t")).tree, {}) is None
 
 
 def test_adding_unlike_dimensionalities_raises() -> None:
@@ -168,7 +168,7 @@ def test_a_relation_between_unlike_dimensionalities_raises() -> None:
 
 
 def test_an_axis_is_unknown() -> None:
-    assert dimensionality_of(Tree(Atom(DimensionType, Dim("t"))), {}) is None
+    assert dimensionality_of(Tree(Atom(NamedAxisType, Axis("t"))), {}) is None
 
 
 def test_an_unknown_operation_raises() -> None:
@@ -249,23 +249,23 @@ def test_a_relation_between_an_absolute_and_a_relative_quantity_raises() -> None
 
 @pytest.mark.parametrize("reduction", ("mean", "min", "max"))
 def test_reductions_but_a_sum_and_a_product_preserve_the_absoluteness(reduction: str) -> None:
-    assert absoluteness_of("balance", getattr(tensor_x, reduction)(dim("t")).tree, DECLARATIONS) == {1}
+    assert absoluteness_of("balance", getattr(tensor_x, reduction)(axis("t")).tree, DECLARATIONS) == {1}
 
 
 def test_a_selection_keeps_the_absoluteness_of_what_it_selects_from() -> None:
-    assert absoluteness_of("balance", tensor_x.isel(dim("t"), y).tree, DECLARATIONS) == {1}
-    assert absoluteness_of("balance", tensor_x.sel(dim("t"), "a").tree, DECLARATIONS) == {1}
+    assert absoluteness_of("balance", tensor_x.isel(axis("t"), y).tree, DECLARATIONS) == {1}
+    assert absoluteness_of("balance", tensor_x.sel(axis("t"), "a").tree, DECLARATIONS) == {1}
 
 
 def test_a_sum_along_an_axis_of_an_absolute_tensor_raises() -> None:
     with pytest.raises(BiltEquationDimensionalityError, match="'balance' adds absolute quantities along an axis"):
-        absoluteness_of("balance", tensor_x.sum(dim("t")).tree, DECLARATIONS)
+        absoluteness_of("balance", tensor_x.sum(axis("t")).tree, DECLARATIONS)
 
 
 def test_a_sum_along_an_axis_is_relative_whatever_it_sums() -> None:
-    assert absoluteness_of("balance", tensor_y.sum(dim("t")).tree, DECLARATIONS) == {0}
-    assert absoluteness_of("balance", tensor_symbol_expr("w").sum(dim("t")).tree, DECLARATIONS) == {0}
+    assert absoluteness_of("balance", tensor_y.sum(axis("t")).tree, DECLARATIONS) == {0}
+    assert absoluteness_of("balance", tensor_symbol_expr("w").sum(axis("t")).tree, DECLARATIONS) == {0}
 
 
 def test_a_product_along_an_axis_is_read_either_way() -> None:
-    assert absoluteness_of("balance", tensor_x.prod(dim("t")).tree, DECLARATIONS) == {0, 1}
+    assert absoluteness_of("balance", tensor_x.prod(axis("t")).tree, DECLARATIONS) == {0, 1}

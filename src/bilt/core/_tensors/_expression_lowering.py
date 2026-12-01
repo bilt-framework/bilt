@@ -1,7 +1,7 @@
 __all__ = [
     "LoweredExpression",
     "lower_expression",
-    "reduce_dimension",
+    "reduce_axis",
 ]
 
 import dataclasses
@@ -25,10 +25,10 @@ from bilt.symbolic._atoms import (
     WHERE,
     AxisType,
     CoordinateType,
-    DimensionType,
     FloatType,
     IndexOpType,
     IntType,
+    NamedAxisType,
     QuantityType,
     ReductionOpType,
     RelationOpType,
@@ -41,20 +41,20 @@ from bilt.symbolic._tree import Tree, axis_tree, int_tree, where_tree
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from bilt.symbolic._dimensions import Dim
+    from bilt.symbolic._axes import Axis
     from bilt.symbolic._expressions import Expr
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class LoweredExpression:
-    """A tensor expression with named dimensions lowered to positional axes."""
+    """A tensor expression with named axes lowered to positional axes."""
 
     tree: Tree
     domain: Domain
 
     def __post_init__(self) -> None:
-        if _contains_atom_type(self.tree, DimensionType):
-            message = "Lowered expressions cannot contain symbolic dimensions."
+        if _contains_atom_type(self.tree, NamedAxisType):
+            message = "Lowered expressions cannot contain symbolic axes."
             raise BiltSymbolicLoweringError(message)
 
 
@@ -76,37 +76,37 @@ def lower_expression(
     )
 
 
-def reduce_dimension(
+def reduce_axis(
     value_domain: Domain,
-    dim: Dim,
+    named_axis: Axis,
     *,
     canonical_order: Domain,
 ) -> tuple[Domain, int]:
     """Return the output domain and positional axis for a named reduction."""
-    if dim not in value_domain.dims:
-        message = f"Cannot reduce dimension {dim!s}; it is not present in domain {value_domain!s}."
+    if named_axis not in value_domain.axes:
+        message = f"Cannot reduce axis {named_axis!s}; it is not present in domain {value_domain!s}."
         raise BiltTensorDomainError(message)
 
-    return _remove_dimension(
+    return _remove_axis(
         value_domain,
-        dim,
+        named_axis,
         canonical_order=canonical_order,
     )
 
 
-def _remove_dimension(
+def _remove_axis(
     value_domain: Domain,
-    dim: Dim,
+    named_axis: Axis,
     *,
     canonical_order: Domain,
 ) -> tuple[Domain, int]:
     try:
-        axis = canonical_order.dims.index(dim)
+        axis = canonical_order.axes.index(named_axis)
     except ValueError:
-        message = f"Dimension {dim!s} is not present in canonical order {canonical_order!s}."
+        message = f"Axis {named_axis!s} is not present in canonical order {canonical_order!s}."
         raise BiltTensorDomainError(message) from None
 
-    output_domain = without_axis(value_domain, dim)
+    output_domain = without_axis(value_domain, named_axis)
 
     return output_domain, axis
 
@@ -287,13 +287,13 @@ def _lower_reduction(
     symbol_domains: Mapping[str, Domain],
     canonical_order: Domain,
 ) -> LoweredExpression:
-    value_tree, dim_tree = tree.args
+    value_tree, named_axis_node = tree.args
 
-    if not dim_tree.is_leaf or dim_tree.head.atom_type is not DimensionType:
-        message = f"{tree.head} reduction requires a symbolic dimension."
+    if not named_axis_node.is_leaf or named_axis_node.head.atom_type is not NamedAxisType:
+        message = f"{tree.head} reduction requires a symbolic axis."
         raise BiltTensorDomainError(message)
 
-    dim = typing.cast("Dim", dim_tree.head.value)
+    named_axis = typing.cast("Axis", named_axis_node.head.value)
 
     value = _lower_tree(
         value_tree,
@@ -301,9 +301,9 @@ def _lower_reduction(
         canonical_order=canonical_order,
     )
 
-    output_domain, axis = reduce_dimension(
+    output_domain, axis = reduce_axis(
         value.domain,
-        dim,
+        named_axis,
         canonical_order=canonical_order,
     )
     return LoweredExpression(
@@ -324,13 +324,13 @@ def _lower_index(
     symbol_domains: Mapping[str, Domain],
     canonical_order: Domain,
 ) -> LoweredExpression:
-    value_tree, dim_tree, selector_tree = tree.args
+    value_tree, named_axis_node, selector_tree = tree.args
 
-    if not dim_tree.is_leaf or dim_tree.head.atom_type is not DimensionType:
-        message = f"{tree.head} requires a symbolic dimension."
+    if not named_axis_node.is_leaf or named_axis_node.head.atom_type is not NamedAxisType:
+        message = f"{tree.head} requires a symbolic axis."
         raise BiltTensorDomainError(message)
 
-    dim = typing.cast("Dim", dim_tree.head.value)
+    named_axis = typing.cast("Axis", named_axis_node.head.value)
 
     value = _lower_tree(
         value_tree,
@@ -347,13 +347,13 @@ def _lower_index(
         message = f"{tree.head} currently requires a scalar selector."
         raise BiltTensorDomainError(message)
 
-    if dim not in value.domain.dims:
-        message = f"Cannot index dimension {dim!s}; it is not present in domain {value.domain!s}."
+    if named_axis not in value.domain.axes:
+        message = f"Cannot index axis {named_axis!s}; it is not present in domain {value.domain!s}."
         raise BiltTensorDomainError(message)
 
-    output_domain, axis = _remove_dimension(
+    output_domain, axis = _remove_axis(
         value.domain,
-        dim,
+        named_axis,
         canonical_order=canonical_order,
     )
 
@@ -366,7 +366,7 @@ def _lower_index(
             raise BiltSymbolicLoweringError(message)
 
         position = current_evaluation().domains.position(
-            dim,
+            named_axis,
             selector_tree.head.value,
         )
         operator = ISEL

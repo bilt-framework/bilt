@@ -8,7 +8,7 @@ from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._equation import equation
 from bilt.core._evaluation_context import EvaluationContext
-from bilt.symbolic._dimensions import Dim, coordinate_axis
+from bilt.symbolic._axes import Axis, coordinate_axis
 from bilt.symbolic._domains import Domain, domain
 
 if TYPE_CHECKING:
@@ -40,8 +40,8 @@ def test_reduction_reduces_named_dimension(
     method_name: str,
     expected: np.ndarray,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -81,7 +81,7 @@ def test_reduction_reduces_named_dimension(
 def test_mean_over_only_dimension_returns_scalar(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -113,8 +113,8 @@ def test_mean_over_only_dimension_returns_scalar(
 def test_reduced_domain_propagates_to_later_equation(
     backend: Backend,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -167,8 +167,8 @@ def test_reduced_domain_propagates_to_later_equation(
 def test_mean_uses_aligned_canonical_axis(
     backend: Backend,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -215,8 +215,8 @@ def test_evaluation_cache_distinguishes_input_domains(
     backend: Backend,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     canonical_order = domain(location, time)
 
     @system
@@ -278,8 +278,8 @@ def test_evaluation_cache_distinguishes_canonical_order(
     backend: Backend,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -326,8 +326,8 @@ def test_evaluation_cache_distinguishes_canonical_order(
 def test_transform_mean_reduces_named_dimension(
     backend: Backend,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -360,8 +360,8 @@ def test_transform_mean_reduces_named_dimension(
 
 
 def test_one_transform_mean_reduces_named_dimension_for_two_input_domains() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -387,8 +387,8 @@ def test_one_transform_mean_reduces_named_dimension_for_two_input_domains() -> N
 def test_transform_mean_inside_arithmetic(
     backend: Backend,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -432,7 +432,7 @@ def test_transform_mean_inside_arithmetic(
 def test_sel_over_only_dimension_returns_scalar(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -475,7 +475,7 @@ def test_sel_over_only_dimension_returns_scalar(
 def test_sel_cache_respects_coordinate_order(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -515,7 +515,7 @@ def test_sel_cache_respects_coordinate_order(
 def test_isel_over_only_dimension_returns_scalar(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -547,8 +547,8 @@ def test_isel_over_only_dimension_returns_scalar(
 def test_isel_uses_aligned_canonical_axis(
     backend: Backend,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):

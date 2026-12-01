@@ -6,11 +6,11 @@ Concrete implementation conformance is part of the subsequent API transition.
 
 import typing
 
-from bilt import dim
+from bilt import axis
 from bilt.core._tensors._protocols import Number, QuantityTensor, Tensor
 from bilt.units._protocols import Quantity
 
-time = dim("time")
+time = axis("time")
 
 
 def _quantity_arithmetic(q: Quantity, other: Quantity, qt: QuantityTensor, t: Tensor) -> None:

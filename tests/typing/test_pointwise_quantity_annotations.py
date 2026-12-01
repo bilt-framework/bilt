@@ -9,7 +9,7 @@ from bilt import (
     Interface,
     Quantity,
     QuantityTensor,
-    dim,
+    axis,
     equation,
     field,
     system,
@@ -19,7 +19,7 @@ from bilt.units import UNITLESS, kilogram
 from bilt.units.dimensions import DIMENSIONLESS, MASS
 
 Mass = typing.Annotated[Quantity, MASS]
-time = dim("time")
+time = axis("time")
 
 
 @system
@@ -42,7 +42,7 @@ def test_pointwise_quantity_alias_supports_scalar_and_tensor_values() -> None:
     assert scalar.value == 2.0 * 2.0
     assert isinstance(varied, QuantityTensor)
     assert varied.unit == kilogram
-    assert varied.domain.dims == (time,)
+    assert varied.domain.axes == (time,)
     np.testing.assert_allclose(varied.values, [4.0, 6.0])
 
 

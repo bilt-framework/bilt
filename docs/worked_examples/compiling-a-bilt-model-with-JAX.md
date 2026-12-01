@@ -134,15 +134,15 @@ hybrid_model = _module.hybrid_model
 
 We evaluate the model over 262,144 (`2**18`) cruise conditions.
 
-The inputs use Bilt tensors over a named `scenario` dimension:
+The inputs use Bilt tensors over a named `scenario` axis:
 
 ```python exec="on" session="jax-backend" source="above"
 import numpy as np
 
-from bilt import Quantity, dim, tensor
+from bilt import Quantity, axis, tensor
 from bilt.units import UNITLESS, kelvin, kilogram, meter, second
 
-scenario = dim("scenario")
+scenario = axis("scenario")
 scenario_count = 2**18
 rng = np.random.default_rng(42)
 
@@ -178,7 +178,7 @@ inputs = {
 print(f"Scenarios: **{scenario_count:,}**")
 ```
 
-The scalar aircraft parameters are broadcast across the `scenario` dimension.
+The scalar aircraft parameters are broadcast across the `scenario` axis.
 
 ## Run with the Python backend
 

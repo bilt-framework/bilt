@@ -5,7 +5,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from bilt import Implementation, Interface, QuantityTensor, Tensor, dim, equation, field, system, tensor
+from bilt import Implementation, Interface, QuantityTensor, Tensor, equation, field, system, tensor
+from bilt import axis as make_axis
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
@@ -14,7 +15,7 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import B
 from bilt.core._system._lowering_and_lifting import lower_inputs
 from bilt.core._tensors._tensor_alignment import generate_alignment_plan
 from bilt.errors import BiltLinearSolveError
-from bilt.symbolic._dimensions import coordinate_axis
+from bilt.symbolic._axes import coordinate_axis
 from bilt.symbolic._domains import Domain, domain
 from bilt.units import Quantity
 from bilt.units.dimensions import LENGTH
@@ -23,10 +24,10 @@ from bilt.units.units import kilometer, meter
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCase
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.symbolic._dimensions import Coordinate, Dim
+    from bilt.symbolic._axes import Axis, Coordinate
 
-TIME = dim("time")
-SITE = dim("site")
+TIME = make_axis("time")
+SITE = make_axis("site")
 OverTime = typing.Annotated[Tensor, domain(TIME)]
 Grid = typing.Annotated[Tensor, domain(TIME, SITE)]
 LengthArray = typing.Annotated[QuantityTensor, LENGTH]
@@ -101,7 +102,7 @@ def test_literal_coordinate_uses_the_bound_axis(backend: Backend, coordinates: t
 
 
 @pytest.mark.parametrize("selected_dim", (SITE, TIME), ids=("first-axis", "last-axis"))
-def test_selection_respects_named_axes_and_domain_order(backend: Backend, selected_dim: Dim) -> None:
+def test_selection_respects_named_axes_and_domain_order(backend: Backend, selected_dim: Axis) -> None:
     @equation
     def first(x: Grid, y: Grid, p: Tensor) -> bool:
         return x + y == p
@@ -187,7 +188,7 @@ def test_selection_requires_the_axis_in_the_unknown_domain(backend: Backend) -> 
     def second(x: OverTime, y: OverTime, q: Tensor) -> bool:
         return x - 0.25 * y.isel(SITE, 0) == q
 
-    with pytest.raises(BiltExecutionPlanError, match="Cannot index dimension"):
+    with pytest.raises(BiltExecutionPlanError, match="Cannot index axis"):
         _evaluate(
             [balance, second], {"p": tensor([2.0, 4.0], over=TIME), "q": tensor([0.0, 1.0], over=TIME)}, "x", backend
         )

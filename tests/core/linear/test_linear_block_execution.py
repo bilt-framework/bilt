@@ -16,7 +16,7 @@ from bilt.core._structural_analysis._causalization_block_solver import _search a
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.errors import BiltAnalysisError, BiltLinearSolveError
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain
 from bilt.units import Quantity
 from bilt.units.dimensions import LENGTH
@@ -194,7 +194,7 @@ def test_nonfinite_inputs_are_reported(bad: float) -> None:
 
 def test_unregistered_domains_are_rejected_without_permanent_assignment_failures() -> None:
     analyser = CausalizationStructuralAnalyzer([total, difference], PYTHON_BACKEND)
-    axis = Dim("axis")
+    axis = Axis("axis")
     with EvaluationContext():
         with pytest.raises(BiltExecutionPlanError, match="must be registered"):
             analyser.analyse(EvaluationRequest(output="x", input_domains={"p": Domain((axis,)), "q": Domain.scalar()}))

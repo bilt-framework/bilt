@@ -8,7 +8,7 @@ from bilt import (
     Interface,
     Quantity,
     QuantityTensor,
-    dim,
+    axis,
     equation,
     field,
     system,
@@ -28,7 +28,7 @@ from bilt.core._structural_analysis._linear_domains import equation_domain_hints
 from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
 from bilt.core._structural_analysis._realize import BlockRealizationFailure, BlockRealizationKey, realize_plan
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain
 from bilt.units import kilogram
 from bilt.units.dimensions import MASS
@@ -145,7 +145,7 @@ def test_duplicate_block_attempts_reuse_rejection_but_other_matchings_remain_ava
 def test_block_rejection_is_specific_to_its_incoming_domains() -> None:
     failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
     with EvaluationContext():
-        rejected = realize_plan(_plan(domain=Domain((Dim("axis"),))), PYTHON_BACKEND, block_failures=failures)
+        rejected = realize_plan(_plan(domain=Domain((Axis("axis"),))), PYTHON_BACKEND, block_failures=failures)
         accepted = realize_plan(_plan(), PYTHON_BACKEND, block_failures=failures)
     assert isinstance(rejected, BlockRealizationFailure)
     assert "must be registered" in str(rejected.cause)
@@ -233,8 +233,8 @@ def test_surplus_assignments_do_not_recompile_the_same_rejected_block(monkeypatc
 
 
 type Mass = typing.Annotated[Quantity, MASS]
-REQ_TIME = dim("required_time")
-REQ_SCENARIO = dim("scenario")
+REQ_TIME = axis("required_time")
+REQ_SCENARIO = axis("scenario")
 type RequiredTimeMass = typing.Annotated[QuantityTensor, MASS, Domain((REQ_TIME,))]
 
 
@@ -257,21 +257,21 @@ def time_limited_output(x: Mass, y: RequiredTimeMass) -> bool:
 def test_equation_minimum_domain_failure_does_not_blacklist_a_later_request() -> None:
     with Implementation(MinimumDomainCopy, [time_limited_copy]):
         bad = tensor([1.0, 2.0], over=REQ_SCENARIO, unit=kilogram)
-        with pytest.raises(BiltExecutionPlanError, match="missing dimensions: required_time") as failure:
+        with pytest.raises(BiltExecutionPlanError, match="missing axes: required_time") as failure:
             _ = MinimumDomainCopy(x=bad).y
         assert isinstance(failure.value.__cause__, BiltEquationDomainRequirementError)
 
         valid = tensor([[1.0, 2.0], [3.0, 4.0]], over=(REQ_SCENARIO, REQ_TIME), unit=kilogram)
         answer = MinimumDomainCopy(x=valid).y
     assert isinstance(answer, QuantityTensor)
-    assert answer.domain.dims == (REQ_SCENARIO, REQ_TIME)
+    assert answer.domain.axes == (REQ_SCENARIO, REQ_TIME)
     np.testing.assert_array_equal(answer.values, valid.values)
 
 
 def test_equation_minimum_domain_checks_computed_output() -> None:
     with (
         Implementation(MinimumDomainCopy, [time_limited_output]),
-        pytest.raises(BiltExecutionPlanError, match="missing dimensions: required_time") as failure,
+        pytest.raises(BiltExecutionPlanError, match="missing axes: required_time") as failure,
     ):
         _ = MinimumDomainCopy(x=3.0 * kilogram).y
     assert isinstance(failure.value.__cause__, BiltEquationDomainRequirementError)

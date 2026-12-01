@@ -3,7 +3,7 @@ import typing
 
 import pytest
 
-from bilt import Implementation, Interface, QuantityTensor, Tensor, dim, domain, equation, field, system, transform
+from bilt import Implementation, Interface, QuantityTensor, Tensor, axis, domain, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
@@ -15,7 +15,7 @@ from bilt.core._structural_analysis._qualified_block import QualifiedBlock, Qual
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._to_ast import tree_to_functiondef
 from bilt.symbolic._algebra._expr_ops import subtract
-from bilt.symbolic._atoms import CoordinateType, DimensionType, QuantityType, SymbolType
+from bilt.symbolic._atoms import CoordinateType, NamedAxisType, QuantityType, SymbolType
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._tree import symbol_tree
 from bilt.symbolic._walk import subtrees
@@ -26,8 +26,8 @@ if typing.TYPE_CHECKING:
     from bilt.core._equation import BasicEquation
     from bilt.symbolic._tree import Tree
 
-TIME = dim("time")
-SITE = dim("site")
+TIME = axis("time")
+SITE = axis("site")
 OverTime = typing.Annotated[Tensor, domain(TIME)]
 OverSite = typing.Annotated[Tensor, domain(SITE)]
 Grid = typing.Annotated[Tensor, domain(SITE, TIME)]
@@ -147,7 +147,7 @@ def test_qualification_preserves_shared_subexpressions_and_source_metadata() -> 
 
 
 def test_dimension_and_coordinate_names_are_not_variable_symbols() -> None:
-    same_name = dim("x")
+    same_name = axis("x")
 
     @equation
     def selected(x: Tensor, p: float) -> bool:
@@ -155,7 +155,7 @@ def test_dimension_and_coordinate_names_are_not_variable_symbols() -> None:
 
     row = QualifiedEquation(selected, ("inner",))
     original_leaves = {node for node in subtrees(selected.__bilt_equation_tree__) if node.is_leaf}
-    retained = {node for node in original_leaves if node.head.atom_type in (DimensionType, CoordinateType)}
+    retained = {node for node in original_leaves if node.head.atom_type in (NamedAxisType, CoordinateType)}
     assert retained
     assert retained <= subtrees(row.tree)
     assert _symbols(row.tree) == {"inner.x", "inner.p"}

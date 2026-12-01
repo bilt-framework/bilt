@@ -13,7 +13,7 @@ from bilt import (
     Quantity,
     QuantityTensor,
     Tensor,
-    dim,
+    axis,
     equation,
     field,
     system,
@@ -35,7 +35,7 @@ Acceleration = typing.Annotated[Quantity, LENGTH / TIME**2]
 AbsoluteTemperature = typing.Annotated[Quantity, TEMPERATURE, ABSOLUTE]
 co2 = Metadata("co2")
 TaggedMass = typing.Annotated[Quantity, MASS * co2]
-time = dim("time")
+time = axis("time")
 
 
 @system
@@ -409,12 +409,12 @@ def _typed_tensor_reduction(value: QuantityTensor) -> QuantityTensor:
 
 
 def test_concrete_quantity_tensor_reduction_preserves_outer_dimension() -> None:
-    scenario = dim("scenario")
+    scenario = axis("scenario")
     masses = tensor([[1.0, 2.0], [3.0, 4.0]], over=(scenario, time), unit=kilogram)
     with Implementation(ConcreteTensorTotals, [concrete_tensor_total]):
         result = ConcreteTensorTotals(m=masses).total
     assert isinstance(result, QuantityTensor)
-    assert result.domain.dims == (scenario,)
+    assert result.domain.axes == (scenario,)
     np.testing.assert_array_equal(result.values, [3.0, 7.0])
     if typing.TYPE_CHECKING:
         _typed_tensor_reduction(masses)
@@ -435,20 +435,20 @@ class RequiredTimeOutput(metaclass=Interface):
 
 
 def test_required_tensor_domain_accepts_outer_axes_and_rejects_missing_axis() -> None:
-    scenario = dim("scenario")
+    scenario = axis("scenario")
     accepted = tensor([[1.0, 2.0], [3.0, 4.0]], over=(scenario, time), unit=kilogram)
     assert RequiredTimeMass(m=accepted).m is accepted
-    with pytest.raises(BiltInputDimensionalityError, match="missing dimensions: time"):
+    with pytest.raises(BiltInputDimensionalityError, match="missing axes: time"):
         RequiredTimeMass(m=tensor([1.0, 2.0], over=scenario, unit=kilogram))
-    with pytest.raises(BiltInputDimensionalityError, match="missing dimensions: time"):
+    with pytest.raises(BiltInputDimensionalityError, match="missing axes: time"):
         RequiredTimeMass(m=tensor(2.0, unit=kilogram))
 
 
 def test_computed_output_obeys_required_tensor_domain() -> None:
-    scenario = dim("scenario")
+    scenario = axis("scenario")
     with Implementation(RequiredTimeOutput, [doubling]):
-        with pytest.raises(BiltInputDimensionalityError, match="missing dimensions: time"):
+        with pytest.raises(BiltInputDimensionalityError, match="missing axes: time"):
             _ = RequiredTimeOutput(m=tensor([1.0, 2.0], over=scenario, unit=kilogram)).doubled
         ok = RequiredTimeOutput(m=tensor([1.0, 2.0], over=time, unit=kilogram)).doubled
     assert isinstance(ok, QuantityTensor)
-    assert ok.domain.dims == (time,)
+    assert ok.domain.axes == (time,)

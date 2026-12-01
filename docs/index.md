@@ -17,7 +17,7 @@ The guide introduces Bilt's ideas and shows how to use its modelling features:
 - [Equations and acausal modelling](guide/equations-and-acausal-modelling.md) — express relationships that can answer different questions.
 - [Transforms and implementations](guide/transforms-and-implementations.md) — use directed calculations and choose implementations.
 - [Models to computation](guide/models-to-computation.md) — understand how Bilt chooses a calculation.
-- [Dimensions, domains and tensors](guide/dimensions-domains-and-tensors.md) — work with named axes and broadcasting.
+- [Axes, domains and tensors](guide/dimensions-domains-and-tensors.md) — work with named axes and broadcasting.
 - [Systems of systems](guide/systems-of-systems.md) — compose reusable models.
 - [Coupled systems](guide/coupled-systems.md) — solve supported simultaneous linear equations.
 - [Backends](guide/backends.md) — use Python and JAX.

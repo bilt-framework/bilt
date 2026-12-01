@@ -10,7 +10,7 @@ from bilt.core._interface import Interface
 from bilt.core._system._field import field
 from bilt.core._system._implementation import Implementation
 from bilt.errors import BiltDomainRegistryError
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain
 
 if TYPE_CHECKING:
@@ -30,8 +30,8 @@ def _select_structural_analyser(analyser_factory: object) -> None:
 def test_different_domains_broadcast_over_scalar_transform(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -72,8 +72,8 @@ def test_different_domains_broadcast_over_scalar_transform(
 def test_subset_domain_broadcasts_over_missing_dimension(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -121,9 +121,9 @@ def test_subset_domain_broadcasts_over_missing_dimension(
 def test_partially_overlapping_domains_broadcast_to_union(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
-    scenario = Dim("scenario")
+    time = Axis("time")
+    node = Axis("node")
+    scenario = Axis("scenario")
 
     @system
     class Demo(metaclass=Interface):
@@ -184,8 +184,8 @@ def test_partially_overlapping_domains_broadcast_to_union(
 def test_equal_sized_distinct_dimensions_do_not_align(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -227,8 +227,8 @@ def test_equal_sized_distinct_dimensions_do_not_align(
 def test_broadcast_domain_propagates_through_transform_dag(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -276,8 +276,8 @@ def test_broadcast_domain_propagates_through_transform_dag(
 def test_diamond_dag_broadcasts_when_branches_rejoin(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -330,8 +330,8 @@ def test_diamond_dag_broadcasts_when_branches_rejoin(
 def test_domain_axes_are_aligned_before_scalar_transform(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -385,8 +385,8 @@ def test_domain_axes_are_aligned_before_scalar_transform(
 def test_equal_shaped_reordered_domains_are_aligned(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -438,9 +438,9 @@ def test_equal_shaped_reordered_domains_are_aligned(
 def test_three_overlapping_inputs_broadcast_to_union(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
-    scenario = Dim("scenario")
+    time = Axis("time")
+    node = Axis("node")
+    scenario = Axis("scenario")
 
     @system
     class Demo(metaclass=Interface):
@@ -506,8 +506,8 @@ def test_three_overlapping_inputs_broadcast_to_union(
 def test_output_domain_order_is_independent_of_transform_parameter_order(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
-    node = Dim("node")
+    time = Axis("time")
+    node = Axis("node")
 
     @system
     class Demo(metaclass=Interface):
@@ -548,8 +548,8 @@ def test_output_domain_order_is_independent_of_transform_parameter_order(
 def test_separately_constructed_dimensions_with_same_name_align(
     backend: Backend,
 ) -> None:
-    first_time = Dim("time")
-    second_time = Dim("time")
+    first_time = Axis("time")
+    second_time = Axis("time")
 
     assert first_time == second_time
 
@@ -586,7 +586,7 @@ def test_separately_constructed_dimensions_with_same_name_align(
 def test_conflicting_sizes_for_same_dimension_raise(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -609,7 +609,7 @@ def test_conflicting_sizes_for_same_dimension_raise(
         basic,
         pytest.raises(
             BiltDomainRegistryError,
-            match=r"Dimension time has inconsistent sizes: 3 and 2",
+            match=r"Axis time has inconsistent sizes: 3 and 2",
         ),
     ):
         _ = demo.c
@@ -622,7 +622,7 @@ def test_conflicting_sizes_for_same_dimension_raise(
 def test_size_one_does_not_broadcast_over_same_named_dimension(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -645,7 +645,7 @@ def test_size_one_does_not_broadcast_over_same_named_dimension(
         basic,
         pytest.raises(
             BiltDomainRegistryError,
-            match="Dimension time has inconsistent sizes: 1 and 3",
+            match="Axis time has inconsistent sizes: 1 and 3",
         ),
     ):
         _ = demo.c
@@ -658,7 +658,7 @@ def test_size_one_does_not_broadcast_over_same_named_dimension(
 def test_failed_evaluation_does_not_contaminate_next_evaluation(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -700,7 +700,7 @@ def test_failed_evaluation_does_not_contaminate_next_evaluation(
 def test_scalar_input_broadcasts_over_tensor_domain(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):
@@ -735,7 +735,7 @@ def test_scalar_input_broadcasts_over_tensor_domain(
 def test_each_attribute_evaluation_uses_fresh_domain_registry(
     backend: Backend,
 ) -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     @system
     class Demo(metaclass=Interface):

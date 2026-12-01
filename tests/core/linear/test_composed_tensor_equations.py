@@ -10,7 +10,7 @@ from bilt import (
     Quantity,
     QuantityTensor,
     Tensor,
-    dim,
+    axis,
     domain,
     equation,
     field,
@@ -28,8 +28,8 @@ from bilt.units.units import kilometer, meter
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
 
-TIME = dim("time")
-BRANCH = dim("branch")
+TIME = axis("time")
+BRANCH = axis("branch")
 LengthArray = typing.Annotated[QuantityTensor, LENGTH]
 LengthScalar = typing.Annotated[Quantity, LENGTH]
 MassScalar = typing.Annotated[Quantity, MASS]

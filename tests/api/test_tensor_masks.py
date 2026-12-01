@@ -13,7 +13,7 @@ from bilt import (
     Implementation,
     Interface,
     Tensor,
-    dim,
+    axis,
     equation,
     field,
     system,
@@ -88,9 +88,9 @@ def broadcast_mask(condition: float, a: float, b: float, output: float) -> bool:
 def test_elementwise_conditional_on_both_backends(backend: AbstractContextManager[object]) -> None:
     implementation = Implementation(Masked, [absolute_value])
     with backend, implementation:
-        result = Masked(x=tensor([-2.0, 3.0, -4.0], over=dim("location"))).output
+        result = Masked(x=tensor([-2.0, 3.0, -4.0], over=axis("location"))).output
     assert isinstance(result, Tensor)
-    assert result.domain == domain(dim("location"))
+    assert result.domain == domain(axis("location"))
     np.testing.assert_allclose(result.values, [2.0, 3.0, 4.0])
 
 
@@ -98,7 +98,7 @@ def test_elementwise_conditional_on_both_backends(backend: AbstractContextManage
 def test_compound_mask_predicate(backend: AbstractContextManager[object]) -> None:
     implementation = Implementation(Masked, [masked_range])
     with backend, implementation:
-        result = Masked(x=tensor([-2.0, 3.0, 6.0], over=dim("location"))).output
+        result = Masked(x=tensor([-2.0, 3.0, 6.0], over=axis("location"))).output
     assert isinstance(result, Tensor)
     np.testing.assert_allclose(result.values, [0.0, 3.0, 0.0])
 
@@ -106,7 +106,7 @@ def test_compound_mask_predicate(backend: AbstractContextManager[object]) -> Non
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 def test_scalar_predicate_selects_complete_tensor(backend: AbstractContextManager[object]) -> None:
     implementation = Implementation(Choice, [select_tensor])
-    location = dim("location")
+    location = axis("location")
     with backend, implementation:
         result = Choice(
             select=1.0,
@@ -119,8 +119,8 @@ def test_scalar_predicate_selects_complete_tensor(backend: AbstractContextManage
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 def test_mask_broadcasts_by_named_domain(backend: AbstractContextManager[object]) -> None:
-    location = dim("location")
-    time = dim("time")
+    location = axis("location")
+    time = axis("time")
     implementation = Implementation(Broadcast, [broadcast_mask])
     with backend, implementation:
         result = Broadcast(
@@ -129,13 +129,13 @@ def test_mask_broadcasts_by_named_domain(backend: AbstractContextManager[object]
             b=tensor([1.0, 2.0, 3.0], over=location),
         ).output
     assert isinstance(result, Tensor)
-    assert set(result.domain.dims) == {time, location}
+    assert set(result.domain.axes) == {time, location}
     expected = np.where(
         np.array([1.0, -1.0])[:, None] > 0,
         np.array([10.0, 20.0])[:, None],
         np.array([1.0, 2.0, 3.0])[None, :],
     )
-    if result.domain.dims == (location, time):
+    if result.domain.axes == (location, time):
         expected = expected.T
     np.testing.assert_allclose(result.values, expected)
 
@@ -186,14 +186,14 @@ def cross_domain_masks(by_time: float, by_location: float, output: float) -> boo
 def test_or_and_not_masks_on_both_backends(backend: AbstractContextManager[object]) -> None:
     implementation = Implementation(Masked, [compound_or_and_not])
     with backend, implementation:
-        result = Masked(x=tensor([-2.0, 0.0, 1.0, 3.0, 4.0], over=dim("location"))).output
+        result = Masked(x=tensor([-2.0, 0.0, 1.0, 3.0, 4.0], over=axis("location"))).output
     assert isinstance(result, Tensor)
     np.testing.assert_allclose(result.values, [-1.0, 1.0, 0.0, 2.0, 5.0])
 
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 def test_compound_masks_broadcast_over_disjoint_named_domains(backend: AbstractContextManager[object]) -> None:
-    time, location = dim("time"), dim("location")
+    time, location = axis("time"), axis("location")
     implementation = Implementation(CrossDomainMasks, [cross_domain_masks])
     with backend, implementation:
         result = CrossDomainMasks(
@@ -201,11 +201,11 @@ def test_compound_masks_broadcast_over_disjoint_named_domains(backend: AbstractC
             by_location=tensor([-1.0, 3.0, -4.0], over=location),
         ).output
     assert isinstance(result, Tensor)
-    assert set(result.domain.dims) == {time, location}
+    assert set(result.domain.axes) == {time, location}
     a = np.array([2.0, -1.0])[:, None]
     b = np.array([-1.0, 3.0, -4.0])[None, :]
     expected = np.where((a > 0) & (b < 0), a + b, 0.0)
-    if result.domain.dims == (location, time):
+    if result.domain.axes == (location, time):
         expected = expected.T
     np.testing.assert_allclose(result.values, expected)
 

@@ -21,9 +21,9 @@ def generate_alignment_plan(inputs: dict[str, object]) -> AlignmentPlan:
     for tensor_name, tensor in tensor_inputs.items():
         mapping: list[int | None] = []
 
-        for dim in canonical_ordering.dims:
-            if dim in tensor.domain.dims:
-                mapping.append(tensor.domain.dims.index(dim))
+        for named_axis in canonical_ordering.axes:
+            if named_axis in tensor.domain.axes:
+                mapping.append(tensor.domain.axes.index(named_axis))
             else:
                 mapping.append(None)
 

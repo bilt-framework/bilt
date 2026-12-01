@@ -15,7 +15,7 @@ from bilt.core._to_ast import (
     PROD_INTRINSIC_NAME,
     SUM_INTRINSIC_NAME,
 )
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain, domain
 
 if typing.TYPE_CHECKING:
@@ -57,8 +57,8 @@ def _lower_transform(
 
 
 def test_lower_transform_lowers_mean_to_backend_intrinsic() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     def averaged(values: Tensor) -> Tensor:
         return values.mean(time)
@@ -97,8 +97,8 @@ def test_lower_transform_lowers_mean_to_backend_intrinsic() -> None:
 
 
 def test_lower_transform_lowers_other_reductions_to_backend_intrinsics() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     def summed(values: Tensor) -> Tensor:
         return values.sum(time)
@@ -140,8 +140,8 @@ def test_lower_transform_lowers_other_reductions_to_backend_intrinsics() -> None
 
 
 def test_lower_transform_uses_canonical_axis() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     def averaged(values: Tensor) -> Tensor:
         return values.mean(time)
@@ -169,8 +169,8 @@ def test_lower_transform_uses_canonical_axis() -> None:
 
 
 def test_lower_transform_lowers_mean_inside_arithmetic() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     def result(
         values: Tensor,
@@ -205,8 +205,8 @@ def test_lower_transform_lowers_mean_inside_arithmetic() -> None:
 
 
 def test_lower_transform_propagates_broadcast_domain() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     def result(
         values: Tensor,
@@ -227,7 +227,7 @@ def test_lower_transform_propagates_broadcast_domain() -> None:
 
 
 def test_lower_transform_strips_annotations() -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     def averaged(values: Tensor) -> Tensor:
         return values.mean(time)
@@ -246,15 +246,15 @@ def test_lower_transform_strips_annotations() -> None:
 
 
 def test_lower_transform_rejects_dimension_not_in_value_domain() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     def averaged(values: Tensor) -> Tensor:
         return values.mean(time)
 
     with pytest.raises(
         BiltTensorDomainError,
-        match="Cannot reduce dimension",
+        match="Cannot reduce axis",
     ):
         _lower_transform(
             averaged,
@@ -266,7 +266,7 @@ def test_lower_transform_rejects_dimension_not_in_value_domain() -> None:
 
 
 def test_lower_transform_preserves_plain_name_return() -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     def result(values: Tensor) -> Tensor:
         return values
@@ -288,8 +288,8 @@ def test_lower_transform_preserves_plain_name_return() -> None:
 
 
 def test_lower_transform_lowers_mean_inside_multiplication() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     expected_scale = 2
 
     def result(values: Tensor) -> Tensor:

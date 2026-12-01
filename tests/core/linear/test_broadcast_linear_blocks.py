@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from bilt import Implementation, Interface, Number, QuantityTensor, Tensor, dim, equation, field, system, tensor
+from bilt import Implementation, Interface, Number, QuantityTensor, Tensor, axis, equation, field, system, tensor
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
@@ -15,7 +15,7 @@ from bilt.core._structural_analysis._causalization_block_solver._backend import 
 from bilt.core._system._lowering_and_lifting import lower_inputs
 from bilt.core._tensors._tensor_alignment import generate_alignment_plan
 from bilt.errors import BiltLinearSolveError
-from bilt.symbolic._dimensions import coordinate_axis
+from bilt.symbolic._axes import coordinate_axis
 from bilt.symbolic._domains import Domain, domain
 from bilt.units.dimensions import LENGTH
 from bilt.units.units import kilometer, meter
@@ -25,8 +25,8 @@ if typing.TYPE_CHECKING:
     from bilt.core._model_constituent import BiltModelConstituent
 
 
-TIME = dim("time")
-SITE = dim("site")
+TIME = axis("time")
+SITE = axis("site")
 LengthArray = typing.Annotated[QuantityTensor, LENGTH]
 
 

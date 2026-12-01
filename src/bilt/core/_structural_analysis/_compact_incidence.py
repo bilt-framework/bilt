@@ -1,4 +1,4 @@
-"""Compact structural incidence for equations with named tensor dimensions.
+"""Compact structural incidence for equations with named tensor axes.
 
 This describes *possible* coordinate dependencies without building one graph
 vertex per scalar tensor element or one edge per possible coefficient. It is
@@ -207,8 +207,8 @@ def _collect_paths(
 
 
 def _size(domain: Domain, bindings: DomainRegistry) -> int:
-    return math.prod(bindings.size(dimension) for dimension in domain.dims)
+    return math.prod(bindings.size(axis) for axis in domain.axes)
 
 
 def _coordinates(domain: Domain, bindings: DomainRegistry) -> Iterator[tuple[int, ...]]:
-    return itertools.product(*(range(bindings.size(dimension)) for dimension in domain.dims))
+    return itertools.product(*(range(bindings.size(axis)) for axis in domain.axes))

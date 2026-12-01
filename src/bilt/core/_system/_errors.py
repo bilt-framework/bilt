@@ -90,12 +90,14 @@ class BiltInputDimensionalityError(BiltDimensionalityError):
         elif (
             expected.required_domain is not None
             and isinstance(value, _TensorBase)
-            and not set(expected.required_domain.dims).issubset(value.domain.dims)
+            and not set(expected.required_domain.axes).issubset(value.domain.axes)
         ):
-            missing = tuple(dim for dim in expected.required_domain.dims if dim not in value.domain.dims)
+            missing = tuple(
+                named_axis for named_axis in expected.required_domain.axes if named_axis not in value.domain.axes
+            )
             msg = (
                 f"Input {port!r} of {system_name!r} requires domain {expected.required_domain}, "
-                f"but received {value.domain}; missing dimensions: {', '.join(str(dim) for dim in missing)}."
+                f"but received {value.domain}; missing axes: {', '.join(str(named_axis) for named_axis in missing)}."
             )
         elif expected.over_a_domain and not isinstance(value, _TensorBase):
             msg = (

@@ -110,12 +110,12 @@ class BiltNoActiveEvaluationError(BiltEvaluationError, RuntimeError):
 
 
 class BiltDomainRegistryError(BiltEvaluationError):
-    """Base for failures binding or looking up dimensions in a domain registry."""
+    """Base for failures binding or looking up axes in a domain registry."""
 
 
 class BiltDomainBindingError(BiltDomainRegistryError, ValueError):
-    """Raised when dimensions have conflicting evaluation bindings."""
+    """Raised when axes have conflicting evaluation bindings."""
 
 
 class BiltDomainRegistryLockedError(BiltDomainRegistryError, RuntimeError):
-    """Raised when trying to bind a new dimension to a locked domain registry."""
+    """Raised when trying to bind a new axis to a locked domain registry."""

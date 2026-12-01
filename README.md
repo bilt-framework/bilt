@@ -90,7 +90,7 @@ Declare physical dimensions on model fields. Bilt checks equation dimensions and
 
 ![Samples of uncertain output energy mapped through the same inverse relationship to an inferred efficiency distribution.](.github/assets/bilt-uncertainty-propagation.svg)
 
-Supply values over named dimensions such as samples, scenarios and routes. Bilt aligns and broadcasts those dimensions, allowing the same relationships to be evaluated across many cases. Propagating samples is not the same as fitting a statistical model or estimating a Bayesian posterior.
+Supply values over named axes such as samples, scenarios and routes. Bilt aligns and broadcasts those axes, allowing the same relationships to be evaluated across many cases. Propagating samples is not the same as fitting a statistical model or estimating a Bayesian posterior.
 
 [Battery-electric mission uncertainty analysis](https://bilt-framework.github.io/bilt/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting/)
 

@@ -5,7 +5,7 @@ import typing
 from bilt.core._canonical_ordering import canonicalized
 from bilt.core._evaluation_context import current_evaluation
 from bilt.core._tensors._errors import BiltTensorDomainError
-from bilt.core._tensors._expression_lowering import reduce_dimension
+from bilt.core._tensors._expression_lowering import reduce_axis
 from bilt.core._to_ast import (
     MAX_INTRINSIC_NAME,
     MEAN_INTRINSIC_NAME,
@@ -14,7 +14,7 @@ from bilt.core._to_ast import (
     SUM_INTRINSIC_NAME,
     reduction_intrinsic_ast,
 )
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain, union
 
 if typing.TYPE_CHECKING:
@@ -189,7 +189,7 @@ def _lower_reduction(
         return None
 
     if len(node.args) != 1 or node.keywords:
-        message = f"Tensor.{node.func.attr}() requires exactly one named dimension."
+        message = f"Tensor.{node.func.attr}() requires exactly one named axis."
         raise NotImplementedError(message)
 
     value_name = node.func.value.id
@@ -200,14 +200,14 @@ def _lower_reduction(
         message = f"No domain is known for transform parameter {value_name!r}."
         raise BiltTensorDomainError(message) from None
 
-    dim = _resolve_dimension(
+    named_axis = _resolve_axis(
         node.args[0],
         bindings=bindings,
     )
 
-    output_domain, axis = reduce_dimension(
+    output_domain, axis = reduce_axis(
         value_domain,
-        dim,
+        named_axis,
         canonical_order=canonical_order,
     )
 
@@ -223,26 +223,26 @@ def _lower_reduction(
     return ast.copy_location(lowered, node), output_domain
 
 
-def _resolve_dimension(
+def _resolve_axis(
     node: ast.expr,
     *,
     bindings: collections.abc.Mapping[str, object],
-) -> Dim:
+) -> Axis:
     if not isinstance(node, ast.Name):
-        message = "Tensor reductions currently require a named dimension."
+        message = "Tensor reductions currently require a named axis."
         raise NotImplementedError(message)
 
     try:
-        dim = bindings[node.id]
+        named_axis = bindings[node.id]
     except KeyError:
-        message = f"Cannot resolve dimension {node.id!r} in transform."
+        message = f"Cannot resolve axis {node.id!r} in transform."
         raise NotImplementedError(message) from None
 
-    if not isinstance(dim, Dim):
-        message = f"Transform name {node.id!r} does not refer to a Bilt dimension."
+    if not isinstance(named_axis, Axis):
+        message = f"Transform name {node.id!r} does not refer to a Bilt axis."
         raise TypeError(message)
 
-    return dim
+    return named_axis
 
 
 def _arguments(function_ast: ast.FunctionDef) -> tuple[ast.arg, ...]:

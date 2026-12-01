@@ -10,12 +10,12 @@ from bilt import (
     Interface,
     Number,
     Tensor,
-    dim,
     field,
     system,
     tensor,
     transform,
 )
+from bilt import axis as make_axis
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._equation import equation
@@ -495,7 +495,7 @@ def test_default_causalization_keeps_supplied_inputs_separate_from_cached_output
         if nested
         else Implementation(Pair, [total, difference])
     )
-    axis = dim("operating_point")
+    axis = make_axis("operating_point")
     p = tensor([10.0, 14.0], over=axis) if batched else 10.0
     expected = {"x": [6.0, 8.0] if batched else 6.0, "y": [4.0, 6.0] if batched else 4.0}
     with backend, model:
@@ -504,7 +504,7 @@ def test_default_causalization_keeps_supplied_inputs_separate_from_cached_output
             result = getattr(instance, name)
             if batched:
                 assert isinstance(result, Tensor)
-                assert result.domain.dims == (axis,)
+                assert result.domain.axes == (axis,)
                 np.testing.assert_allclose(result.values, expected[name], atol=1e-5)
             else:
                 assert result == pytest.approx(expected[name], abs=1e-5)
@@ -527,17 +527,17 @@ def flexible_plain_doubling(x: float, doubled: float) -> bool:
 
 def test_unitless_union_system_field_accepts_scalar_and_tensors() -> None:
     scalar = FlexiblePlainScale(x=2.0)
-    varied = FlexiblePlainScale(x=tensor([1.0, 2.0], over=dim("time")))
+    varied = FlexiblePlainScale(x=tensor([1.0, 2.0], over=make_axis("time")))
     typing.assert_type(scalar.x, FlexibleValue)
     typing.assert_type(varied.x, FlexibleValue)
 
     with Implementation(FlexiblePlainScale, [flexible_plain_doubling]):
         assert FlexiblePlainScale(x=2.0).doubled == pytest.approx(4.0)
-        values = FlexiblePlainScale(x=tensor([[1.0, 2.0]], over=(dim("scenario"), dim("time")))).doubled
+        values = FlexiblePlainScale(x=tensor([[1.0, 2.0]], over=(make_axis("scenario"), make_axis("time")))).doubled
     assert isinstance(values, Tensor)
     np.testing.assert_array_equal(values.values, [[2.0, 4.0]])
 
 
 def test_unitless_union_rejects_unit_bearing_tensor_at_runtime() -> None:
     with pytest.raises(BiltInputDimensionalityError, match="plain port"):
-        FlexiblePlainScale(x=typing.cast("Tensor", tensor([1.0, 2.0], over=dim("time"), unit=kilogram)))
+        FlexiblePlainScale(x=typing.cast("Tensor", tensor([1.0, 2.0], over=make_axis("time"), unit=kilogram)))

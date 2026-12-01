@@ -80,7 +80,7 @@ conditional; only the shared result is. You can nest `match/case` within
 `if/else` or the other way around. An equation supports one top-level conditional.
 
 A tensor predicate selects elementwise, broadcasting the predicate and branches
-by named dimension. A scalar predicate with branches on the same domain stays
+by named axis. A scalar predicate with branches on the same domain stays
 lazy; elementwise selection evaluates both branches even where the mask excludes
 one. All inputs used in **any** branch must be available, and all branches must
 be valid symbolic expressions. Both Python and JAX support these conditionals.
