@@ -1,6 +1,6 @@
 """Discussion probes for the 0.5 type API, not a proposed implementation.
 
-Run this file with uv run python tests/typing/type_api_discussion.py.
+Run this file with uv run python tests/typing/test_type_api_discussion.py.
 Inspect the types in an editor or check the file with ty and Pyrefly.
 The rejected expressions are described in comments so this can live alongside
 the existing typing checks without intentionally breaking CI.
