@@ -10,20 +10,20 @@ if typing.TYPE_CHECKING:
 
     import pytest
 
-    from bilt._tooling.migrate.engine import MigrationContext
+    from bilt._tooling.migrate.engine import MigrationContext, MigrationNode
 
 
-def _rename(node: ast.expr, context: MigrationContext) -> None:
+def _rename(node: MigrationNode, context: MigrationContext) -> None:
     if isinstance(node, ast.Call) and context.resolve(node.func) == "example.old":
         context.editor.replace(node.func, context.ensure_import("example", "new"))
 
 
-def _wrap(node: ast.expr, context: MigrationContext) -> None:
+def _wrap(node: MigrationNode, context: MigrationContext) -> None:
     if isinstance(node, ast.Call) and context.resolve(node.func) == "example.wrap" and node.args:
         context.editor.replace(node, b"(" + context.editor.render(node.args[0]) + b")", multiline=True)
 
 
-def _review(node: ast.expr, context: MigrationContext) -> None:
+def _review(node: MigrationNode, context: MigrationContext) -> None:
     if isinstance(node, ast.Call) and context.resolve(node.func) == "example.ambiguous":
         context.note(node, "ambiguous call")
 

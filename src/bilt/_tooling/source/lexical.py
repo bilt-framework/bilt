@@ -63,6 +63,7 @@ class LexicalScopes:
 
     def __init__(self, source: str, tree: ast.Module, *, package: str = "") -> None:
         root = symtable.symtable(source, "<source>", "exec")
+        self.root = root
         self.functions: dict[tuple[str, int], list[symtable.SymbolTable]] = {}
         self.names = set(root.get_identifiers())
         self._index(root)
@@ -87,6 +88,17 @@ class LexicalScopes:
                 for name in _import_names(statement, package):
                     self.lines[name] = statement.lineno
         self.bindings = {name: value for name, value in imports.items() if name in stable}
+
+    def global_in_children(self, name: str) -> bool:
+        """Check that no nested compiler scope binds or captures this name locally."""
+
+        def check(table: symtable.SymbolTable) -> bool:
+            return all(
+                (name not in child.get_identifiers() or child.lookup(name).is_global()) and check(child)
+                for child in table.get_children()
+            )
+
+        return check(self.root)
 
     def _index(self, table: symtable.SymbolTable) -> None:
         for child in table.get_children():
@@ -253,15 +265,15 @@ class LexicalVisitor(ast.NodeVisitor):
         return _stable_imports(node.body, table, node, self.package)
 
     def union_members(self, node: ast.expr | None) -> set[str]:
-        """Recognise direct union members, not types nested in containers."""
+        """Recognise direct union members, preserving unknown alternatives as an empty string."""
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-            return self.union_members(node.left) | self.union_members(node.right)
+            return (self.union_members(node.left) or {""}) | (self.union_members(node.right) or {""})
         if (
             isinstance(node, ast.Subscript)
             and self.resolve(node.value) == "typing.Union"
             and isinstance(node.slice, ast.Tuple)
         ):
-            return set().union(*(self.union_members(item) for item in node.slice.elts))
+            return set().union(*(self.union_members(item) or {""} for item in node.slice.elts))
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             try:
                 return self.union_members(ast.parse(node.value, mode="eval").body)

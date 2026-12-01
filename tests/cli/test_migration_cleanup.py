@@ -10,12 +10,12 @@ from bilt._tooling.migrate.cleanup import CleanupOptions, remove_obsolete_import
 from bilt._tooling.migrate.engine import migrate_source
 
 if typing.TYPE_CHECKING:
-    from bilt._tooling.migrate.engine import MigrationContext
+    from bilt._tooling.migrate.engine import MigrationContext, MigrationNode
 
 _APPROVED = frozenset({"example.old", "example.other"})
 
 
-def _rename(node: ast.expr, context: MigrationContext) -> None:
+def _rename(node: MigrationNode, context: MigrationContext) -> None:
     if isinstance(node, ast.Call) and context.resolve(node.func) == "example.old":
         context.editor.replace(node.func, context.ensure_import("example", "new"))
 

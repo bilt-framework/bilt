@@ -38,7 +38,7 @@ def _newly_unused_imports(
     return {(path, name) for path, name in _imports(before) if path in removable_imports and name in lost}
 
 
-def _has_dynamic_access(tree: ast.Module) -> bool:
+def has_dynamic_access(tree: ast.Module) -> bool:
     return any(
         (isinstance(node, ast.Name) and node.id in _DYNAMIC)
         or (isinstance(node, ast.Attribute) and node.attr in _DYNAMIC)
@@ -105,7 +105,7 @@ def remove_obsolete_imports(
         return migrated
     before = ast.parse(original)
     after = ast.parse(migrated)
-    if _has_dynamic_access(before) or _has_dynamic_access(after):
+    if has_dynamic_access(before) or has_dynamic_access(after):
         return migrated
     obsolete = _newly_unused_imports(before, after, removable_imports)
     if not obsolete:
