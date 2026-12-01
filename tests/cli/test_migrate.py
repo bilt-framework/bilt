@@ -2,8 +2,8 @@
 
 import typing
 
-from bilt._cli import main
-from bilt._migrate import migrate_source
+from bilt._tooling.cli import main
+from bilt._tooling.migrate.rules import migrate_source
 
 if typing.TYPE_CHECKING:
     from pathlib import Path

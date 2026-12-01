@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from bilt._migration import migrate_source
-from bilt._migration_cleanup import CleanupOptions, remove_obsolete_imports, retained_import_notes
+from bilt._tooling.migrate.cleanup import CleanupOptions, remove_obsolete_imports, retained_import_notes
+from bilt._tooling.migrate.engine import migrate_source
 
 if typing.TYPE_CHECKING:
-    from bilt._migration import MigrationContext
+    from bilt._tooling.migrate.engine import MigrationContext
 
 _APPROVED = frozenset({"example.old", "example.other"})
 

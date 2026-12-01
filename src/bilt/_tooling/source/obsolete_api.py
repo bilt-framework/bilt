@@ -4,7 +4,7 @@ import ast
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from bilt._lexical import LexicalVisitor
+    from bilt._tooling.source.lexical import LexicalVisitor
 
 QUANTITY_TYPES = frozenset({"bilt.Quantity", "bilt.units.Quantity"})
 QUANTITY_TENSOR = "bilt.QuantityTensor"

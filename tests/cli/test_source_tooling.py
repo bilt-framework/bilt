@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from bilt._check_api import scan_api
-from bilt._check_discovery import discover
-from bilt._cli import main
-from bilt._migrate import migrate_source
+from bilt._tooling.check.api import scan_api
+from bilt._tooling.check.discovery import discover
+from bilt._tooling.cli import main
+from bilt._tooling.migrate.rules import migrate_source
 
 if TYPE_CHECKING:
     from pathlib import Path

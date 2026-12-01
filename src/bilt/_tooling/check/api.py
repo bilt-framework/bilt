@@ -4,14 +4,14 @@ import ast
 import typing
 from collections import Counter
 
-from bilt._lexical import InferredKind, LexicalVisitor
-from bilt._obsolete_api import QUANTITY_KINDS, TENSOR, constructor_message, obsolete_constructor
+from bilt._tooling.source.lexical import InferredKind, LexicalVisitor
+from bilt._tooling.source.obsolete_api import QUANTITY_KINDS, TENSOR, constructor_message, obsolete_constructor
 from bilt.core._validation import Diagnostic
 
 if typing.TYPE_CHECKING:
     import symtable
 
-    from bilt._lexical import Binding
+    from bilt._tooling.source.lexical import Binding
 
 _OBJECTS = frozenset(
     {

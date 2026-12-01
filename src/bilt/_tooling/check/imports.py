@@ -13,7 +13,7 @@ import typing
 from pathlib import Path
 
 from bilt._base_error import BiltError
-from bilt._source_models import DECORATORS, IMPLEMENTATIONS, bilt_imports, recognised
+from bilt._tooling.source.models import DECORATORS, IMPLEMENTATIONS, bilt_imports, recognised
 from bilt.core._errors import BiltCollectedValidationError, BiltUnresolvedAnnotationError
 from bilt.core._validation import Diagnostic, code_for
 

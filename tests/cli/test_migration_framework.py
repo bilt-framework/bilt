@@ -3,14 +3,14 @@
 import ast
 import typing
 
-from bilt._migration import migrate, migrate_source
+from bilt._tooling.migrate.engine import migrate, migrate_source
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
 
-    from bilt._migration import MigrationContext
+    from bilt._tooling.migrate.engine import MigrationContext
 
 
 def _rename(node: ast.expr, context: MigrationContext) -> None:
@@ -86,7 +86,7 @@ def test_review_notes_and_file_preview(tmp_path: Path, capsys: pytest.CaptureFix
 
 
 def test_post_review_does_not_prevent_safe_cleanup() -> None:
-    from bilt._migration_cleanup import CleanupOptions  # noqa: PLC0415
+    from bilt._tooling.migrate.cleanup import CleanupOptions  # noqa: PLC0415
 
     source = "from example import old\na = old(1)\n"
     options = CleanupOptions(removable_imports=frozenset({"example.old"}))

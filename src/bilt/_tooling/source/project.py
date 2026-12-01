@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from bilt._errors import BiltCheckConfigurationError
+from bilt._tooling._errors import BiltCheckConfigurationError
 
 if typing.TYPE_CHECKING:
     import collections.abc

@@ -9,7 +9,7 @@ import typing
 from dataclasses import dataclass
 from pathlib import Path
 
-from bilt._check_imports import SkippedDefinition, recovering_project_imports
+from bilt._tooling.check.imports import SkippedDefinition, recovering_project_imports
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltCollectedValidationError
 from bilt.core._interface import Interface

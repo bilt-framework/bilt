@@ -16,7 +16,7 @@ Repository = "https://github.com/bilt-framework/bilt"
 Issues = "https://github.com/bilt-framework/bilt/issues"
 
 [project.scripts]
-bilt = "bilt._cli:main"
+bilt = "bilt._tooling.cli:main"
 
 [project.optional-dependencies]
 jax = [

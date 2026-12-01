@@ -8,7 +8,7 @@ import typing
 
 import pytest
 
-from bilt._cli import _settings
+from bilt._tooling.cli import _settings
 from bilt.errors import BiltCheckConfigurationError
 
 if typing.TYPE_CHECKING:

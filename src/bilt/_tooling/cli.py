@@ -4,11 +4,11 @@ import argparse
 import sys
 from pathlib import Path
 
-from bilt._check import check_modules
-from bilt._check_discovery import discover
-from bilt._errors import BiltCheckConfigurationError
-from bilt._migrate import migrate
-from bilt._source_project import SourceProject
+from bilt._tooling._errors import BiltCheckConfigurationError
+from bilt._tooling.check import check_modules
+from bilt._tooling.check.discovery import discover
+from bilt._tooling.migrate.rules import migrate
+from bilt._tooling.source.project import SourceProject
 
 
 def main(argv: list[str] | None = None) -> int:

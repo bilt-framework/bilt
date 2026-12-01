@@ -66,7 +66,7 @@ __all__ = [
 
 from bilt._backend._errors import BiltBackendError, BiltCompilationError, BiltLinearSolveError, BiltUnsupportedNodeError
 from bilt._base_error import BiltError
-from bilt._errors import BiltCheckConfigurationError, BiltCheckError
+from bilt._tooling._errors import BiltCheckConfigurationError, BiltCheckError
 from bilt.core._errors import (
     BiltAnalysisError,
     BiltCollectedValidationError,

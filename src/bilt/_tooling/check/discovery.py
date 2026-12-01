@@ -6,16 +6,16 @@ from contextlib import suppress
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 
-from bilt._check_api import ApiChecker, scan_api
-from bilt._lexical import import_entries
-from bilt._source_models import DECORATORS, IMPLEMENTATIONS, bilt_imports, recognised
-from bilt._source_project import source_files, validate_target
+from bilt._tooling.check.api import ApiChecker, scan_api
+from bilt._tooling.source.lexical import import_entries
+from bilt._tooling.source.models import DECORATORS, IMPLEMENTATIONS, bilt_imports, recognised
+from bilt._tooling.source.project import source_files, validate_target
 
 if typing.TYPE_CHECKING:
     import collections.abc
     from pathlib import Path
 
-    from bilt._lexical import Binding
+    from bilt._tooling.source.lexical import Binding
 
 
 @dataclass(frozen=True, slots=True)
