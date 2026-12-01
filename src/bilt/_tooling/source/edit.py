@@ -3,7 +3,7 @@
 import ast
 from dataclasses import dataclass
 
-from bilt._migration_expressions import binary_expression, contextual_expression
+from bilt._tooling.source.expressions import binary_expression, contextual_expression
 
 
 @dataclass(frozen=True, slots=True)

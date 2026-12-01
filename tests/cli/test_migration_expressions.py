@@ -5,11 +5,11 @@ import typing
 
 import pytest
 
-from bilt._migration import migrate_source
-from bilt._migration_expressions import binary_expression, contextual_expression
+from bilt._tooling.migrate.engine import migrate_source
+from bilt._tooling.source.expressions import binary_expression, contextual_expression
 
 if typing.TYPE_CHECKING:
-    from bilt._migration import MigrationContext
+    from bilt._tooling.migrate.engine import MigrationContext
 
 
 @pytest.mark.parametrize(

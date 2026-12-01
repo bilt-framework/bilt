@@ -4,7 +4,7 @@ Bilt's internal migration engine is independent of individual API changes. A mig
 consists of an ordered tuple of rules, each inspecting an expression in its lexical
 context and optionally proposing a replacement or a manual-review diagnostic.
 
-Rules are callables accepting `(node, context)`, described by `MigrationRule` in `bilt._migration`.
+Rules are callables accepting `(node, context)`, described by `MigrationRule` in `bilt._tooling.migrate.engine`.
 The context supplies import and alias resolution and owns a `SourceEditor` (`context.editor`).
 The editor supplies source spans and nested edit composition. The context reserves
 collision-free import aliases; the engine handles dry runs, file discovery and write mode.

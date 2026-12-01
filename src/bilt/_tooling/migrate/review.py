@@ -3,8 +3,8 @@
 import ast
 import typing
 
-from bilt._lexical import LexicalVisitor
-from bilt._obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES
+from bilt._tooling.source.lexical import LexicalVisitor
+from bilt._tooling.source.obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterator

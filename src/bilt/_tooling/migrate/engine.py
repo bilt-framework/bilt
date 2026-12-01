@@ -6,17 +6,17 @@ import sys
 import typing
 from dataclasses import dataclass
 
-from bilt._errors import BiltCheckConfigurationError
-from bilt._lexical import LexicalVisitor
-from bilt._source_edit import SourceEditor
-from bilt._source_project import source_files, validate_target
+from bilt._tooling._errors import BiltCheckConfigurationError
+from bilt._tooling.source.edit import SourceEditor
+from bilt._tooling.source.lexical import LexicalVisitor
+from bilt._tooling.source.project import source_files, validate_target
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from bilt._migration_cleanup import CleanupOptions
-    from bilt._source_project import SourceSelection
+    from bilt._tooling.migrate.cleanup import CleanupOptions
+    from bilt._tooling.source.project import SourceSelection
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,17 +6,17 @@ import subprocess
 import sys
 import typing
 
-from bilt._migration import migrate as _migrate
-from bilt._migration import migrate_source as _migrate_source
-from bilt._migration_cleanup import CleanupOptions, retained_import_notes
-from bilt._migration_review import review_quantity_shapes
-from bilt._obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES, TENSOR, obsolete_constructor
+from bilt._tooling.migrate.cleanup import CleanupOptions, retained_import_notes
+from bilt._tooling.migrate.engine import migrate as _migrate
+from bilt._tooling.migrate.engine import migrate_source as _migrate_source
+from bilt._tooling.migrate.review import review_quantity_shapes
+from bilt._tooling.source.obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES, TENSOR, obsolete_constructor
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
-    from bilt._migration import Migration, MigrationContext, MigrationRule
-    from bilt._source_project import SourceSelection
+    from bilt._tooling.migrate.engine import Migration, MigrationContext, MigrationRule
+    from bilt._tooling.source.project import SourceSelection
 
 _PAIR = 2
 _DIMENSIONS = frozenset(

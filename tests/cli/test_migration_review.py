@@ -1,7 +1,7 @@
 """Review diagnostics are advisory and do not invent scalar semantics."""
 
-from bilt._migrate import migrate_source
-from bilt._migration_review import review_quantity_shapes
+from bilt._tooling.migrate.review import review_quantity_shapes
+from bilt._tooling.migrate.rules import migrate_source
 
 
 def test_quantity_runtime_checks_alone_do_not_require_review() -> None:
