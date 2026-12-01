@@ -6,9 +6,9 @@ context and optionally proposing a replacement or a manual-review diagnostic.
 
 Rules are callables accepting `(node, context)`, described by `MigrationRule` in `bilt._migration`.
 The context supplies import and alias resolution and owns a `SourceEditor` (`context.editor`).
-The editor supplies source spans, nested edit composition,
-collision-free imports, dry runs, file discovery and write mode. It does not import
-or execute the source being migrated. Rewrites are validated with the Python parser.
+The editor supplies source spans and nested edit composition. The context reserves
+collision-free import aliases; the engine handles dry runs, file discovery and write mode.
+It does not import or execute the source being migrated. Rewrites are validated with the Python parser.
 
 The framework is internal; the user-facing command and concrete migration rules are
 introduced with the API change that needs them. Tests exercise the engine using

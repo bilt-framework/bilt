@@ -1,10 +1,13 @@
 """Shared project source selection for Bilt command-line tools."""
 
 import os
+import tomllib
 import typing
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
+
+from bilt._errors import BiltCheckConfigurationError
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -35,6 +38,75 @@ _IGNORED_DIRS = frozenset(
 class SourceSelection:
     root: Path
     excludes: tuple[str, ...] = ()
+
+
+def _check_table(data: dict[str, object]) -> dict[str, object]:
+    settings: object = data
+    for section in ("tool", "bilt", "check"):
+        if not isinstance(settings, dict):
+            msg = "[tool.bilt.check] must be a table"
+            raise BiltCheckConfigurationError(msg)
+        settings = settings.get(section, {})
+    if not isinstance(settings, dict):
+        msg = "[tool.bilt.check] must be a table"
+        raise BiltCheckConfigurationError(msg)
+
+    return settings
+
+
+def _read_config(path: Path, *, required: bool) -> dict[str, object]:
+    """Read optional project settings, reporting configuration failures consistently."""
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        if required:
+            msg = "pyproject.toml not found"
+            raise BiltCheckConfigurationError(msg) from None
+        return {}
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise BiltCheckConfigurationError(str(error)) from error
+
+
+@dataclass(frozen=True, slots=True)
+class SourceProject:
+    """Configuration shared by source-oriented CLI commands."""
+
+    root: Path
+    config_path: Path
+    settings: dict[str, object]
+
+    @classmethod
+    def load(cls, target: Path, config: Path | None) -> SourceProject:
+        root = project_root(target.absolute(), config)
+        path = config.resolve() if config is not None else root / "pyproject.toml"
+        try:
+            settings = _check_table(_read_config(path, required=config is not None))
+        except BiltCheckConfigurationError as error:
+            msg = f"{path}: error: {error}"
+            raise BiltCheckConfigurationError(msg) from error
+        return cls(root, path, settings)
+
+    def selection(self) -> SourceSelection:
+        excludes = self.settings.get("exclude", [])
+        if not isinstance(excludes, list) or not all(isinstance(item, str) and item.strip() for item in excludes):
+            msg = f"{self.config_path}: error: 'exclude' must be an array of nonempty glob patterns"
+            raise BiltCheckConfigurationError(msg)
+        return SourceSelection(self.root, tuple(excludes))
+
+
+def validate_target(target: Path, root: Path | None = None) -> Path:
+    """Reject invalid or symlinked explicit targets before selecting files."""
+    if target.is_symlink():
+        msg = f"{target} must not be a symlink"
+        raise BiltCheckConfigurationError(msg)
+    target = target.resolve()
+    if not target.is_dir() and not (target.is_file() and target.suffix == ".py"):
+        msg = f"{target} must be an existing Python file or directory"
+        raise BiltCheckConfigurationError(msg)
+    if root is not None and not target.is_relative_to(root.resolve()):
+        msg = f"{target} must be inside {root}"
+        raise BiltCheckConfigurationError(msg)
+    return target
 
 
 def project_root(target: Path, config: Path | None) -> Path:

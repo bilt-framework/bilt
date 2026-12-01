@@ -2,12 +2,14 @@
 
 import ast
 import typing
+from contextlib import suppress
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 
 from bilt._check_api import ApiChecker, scan_api
-from bilt._errors import BiltCheckConfigurationError
+from bilt._lexical import import_entries
 from bilt._source_models import DECORATORS, IMPLEMENTATIONS, bilt_imports, recognised
-from bilt._source_project import source_files
+from bilt._source_project import source_files, validate_target
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -23,6 +25,19 @@ class Discovery:
     modules: tuple[str, ...]
     import_paths: tuple[Path, ...]
     errors: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFile:
+    path: str
+    source: str
+    tree: ast.Module
+    module: str = ""
+    import_root: Path | None = None
+
+    @property
+    def package(self) -> str:
+        return self.module if self.path.endswith("/__init__.py") else self.module.rpartition(".")[0]
 
 
 def _candidate(tree: ast.Module) -> bool:
@@ -58,32 +73,69 @@ def _module(file: Path, root: Path) -> tuple[str, Path] | None:
     return ".".join(module_parts), import_root
 
 
-def _api_errors(sources: list[tuple[str, str, ast.Module, tuple[str, Path] | None]]) -> list[str]:
-    errors: list[str] = []
+def _dependencies(source: SourceFile, modules: set[str]) -> set[str]:
+    dependencies: set[str] = set()
+    for node in ast.walk(source.tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for _, _, imported_path in import_entries(node, source.package):
+                path = imported_path
+                while path:
+                    if path in modules:
+                        dependencies.add(path)
+                    path = path.rpartition(".")[0]
+    return dependencies - {source.module}
+
+
+def _module_exports(source: SourceFile, exports: dict[str, Binding]) -> dict[str, Binding]:
+    try:
+        checker = ApiChecker(source.source, source.tree, source.path, source.package, exports)
+    except SyntaxError:
+        return {}  # Report invalid lexical scopes in the diagnostic pass.
+    checker.visit(source.tree)
+    return {f"{source.module}.{name}": kind for name, kind in checker.scope.bindings.items()}
+
+
+def _exports(sources: list[SourceFile]) -> dict[str, Binding]:
+    """Inspect dependencies before consumers; bound work on circular imports."""
+    by_module = {source.module: source for source in sources if source.module}
+    modules = set(by_module)
+    order = TopologicalSorter({name: sorted(_dependencies(source, modules)) for name, source in by_module.items()})
+    # get_ready still exposes the acyclic portion if a cycle is present.
+    with suppress(CycleError):
+        order.prepare()
     exports: dict[str, Binding] = {}
-    # Resolve direct model imports from neighbouring source files, including re-exports.
-    for _ in range(2):
-        for relative, source, tree, located in sources:
-            if located is None:
-                continue
-            module = located[0]
-            package = module if relative.endswith("/__init__.py") else module.rpartition(".")[0]
-            try:
-                checker = ApiChecker(source, tree, relative, package, exports)
-            except SyntaxError:
-                continue  # Report invalid lexical scopes in the diagnostic pass.
-            checker.visit(tree)
-            exports.update(
-                {f"{module}.{name}": kind for name, kind in checker.scope.bindings.items() if kind is not None}
-            )
-    for relative, source, tree, located in sources:
-        module = located[0] if located is not None else ""
-        package = module if relative.endswith("/__init__.py") else module.rpartition(".")[0]
+    remaining = modules.copy()
+    while order.is_active():
+        ready = sorted(order.get_ready())
+        for name in ready:
+            exports.update(_module_exports(by_module[name], exports))
+            remaining.remove(name)
+        order.done(*ready)
+    if not remaining:
+        return exports
+    # Circular components (and their consumers) get bounded synchronous passes.
+    # Resolve aliases with cycle detection, and do not retain stale evidence.
+    fixed = exports.copy()
+    for _ in range(len(remaining) + 1):
+        updated = fixed.copy()
+        for name in sorted(remaining):
+            updated.update(_module_exports(by_module[name], exports))
+        if updated == exports:
+            return exports
+        exports = updated
+    # Do not use unstable evidence from a component that failed to converge.
+    return fixed
+
+
+def _api_errors(sources: list[SourceFile]) -> list[str]:
+    errors: list[str] = []
+    exports = _exports(sources)
+    for source in sources:
         try:
-            checker = scan_api(source, tree, relative, package, exports)
+            checker = scan_api(source.source, source.tree, source.path, source.package, exports)
         except SyntaxError as error:
             line = f":{error.lineno}" if error.lineno else ""
-            errors.append(f"{relative}{line}: error: SyntaxError: {error.msg}")
+            errors.append(f"{source.path}{line}: error: SyntaxError: {error.msg}")
             continue
         errors.extend(f"{item.location}: error: {item.code} {item.message}" for item in checker.diagnostics)
     return errors
@@ -91,19 +143,13 @@ def _api_errors(sources: list[tuple[str, str, ast.Module, tuple[str, Path] | Non
 
 def discover(target: Path, root: Path, excludes: collections.abc.Sequence[str]) -> Discovery:
     """Scan source safely; only candidate modules will later be imported by the checker."""
-    if target.is_symlink():
-        msg = f"{target} must not be a symlink"
-        raise BiltCheckConfigurationError(msg)
-    target = target.resolve()
     root = root.resolve()
-    if not target.exists() or (target.is_file() and target.suffix != ".py") or not target.is_relative_to(root):
-        msg = f"{target} must be an existing Python file or directory inside {root}"
-        raise BiltCheckConfigurationError(msg)
+    target = validate_target(target, root)
 
     modules: set[str] = set()
     import_paths: set[Path] = {root, root / "src"}
     errors: list[str] = []
-    sources: list[tuple[str, str, ast.Module, tuple[str, Path] | None]] = []
+    sources: list[SourceFile] = []
     for file in source_files(target, root, excludes):
         relative = file.relative_to(root).as_posix()
         try:
@@ -114,14 +160,15 @@ def discover(target: Path, root: Path, excludes: collections.abc.Sequence[str]) 
             errors.append(f"{relative}{line}: error: {type(error).__name__}: {error}")
             continue
         located = _module(file, root)
-        sources.append((relative, source, tree, located))
+        module, import_root = located if located is not None else ("", None)
+        item = SourceFile(relative, source, tree, module, import_root)
+        sources.append(item)
         if not _candidate(tree):
             continue
-        if located is None:
+        if item.import_root is None:
             errors.append(f"{relative}: error: cannot import this Bilt module; use an importable Python module name")
             continue
-        module, import_root = located
-        modules.add(module)
-        import_paths.add(import_root)
+        modules.add(item.module)
+        import_paths.add(item.import_root)
     errors.extend(_api_errors(sources))
     return Discovery(tuple(sorted(modules)), tuple(sorted(import_paths)), tuple(errors))

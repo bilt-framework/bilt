@@ -2,14 +2,13 @@
 
 import argparse
 import sys
-import tomllib
 from pathlib import Path
 
 from bilt._check import check_modules
 from bilt._check_discovery import discover
 from bilt._errors import BiltCheckConfigurationError
 from bilt._migrate import migrate
-from bilt._source_project import SourceSelection, project_root
+from bilt._source_project import SourceProject
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,66 +33,40 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
-def _settings(data: dict[str, object], modules_override: list[str] | None) -> tuple[list[str], bool, list[str]]:
-    settings: object = data
-    for section in ("tool", "bilt", "check"):
-        if not isinstance(settings, dict):
-            msg = "[tool.bilt.check] must be a table"
-            raise BiltCheckConfigurationError(msg)
-        settings = settings.get(section, {})
-    if not isinstance(settings, dict):
-        msg = "[tool.bilt.check] must be a table"
-        raise BiltCheckConfigurationError(msg)
-
+def _settings(settings: dict[str, object], modules_override: list[str] | None) -> tuple[list[str], bool]:
     modules = modules_override if modules_override is not None else settings.get("modules", [])
     recursive = settings.get("recursive", True)
-    excludes = settings.get("exclude", [])
     if not isinstance(modules, list) or not all(isinstance(name, str) and name.strip() for name in modules):
         msg = "'modules' must be an array of nonempty module names"
         raise BiltCheckConfigurationError(msg)
     if not isinstance(recursive, bool):
         msg = "'recursive' must be true or false"
         raise BiltCheckConfigurationError(msg)
-    if not isinstance(excludes, list) or not all(isinstance(item, str) and item.strip() for item in excludes):
-        msg = "'exclude' must be an array of nonempty glob patterns"
-        raise BiltCheckConfigurationError(msg)
-    return modules, recursive, excludes
-
-
-def _read_config(path: Path, *, required: bool) -> dict[str, object]:
-    """Read optional project settings, reporting configuration failures consistently."""
-    try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        if required:
-            msg = "pyproject.toml not found"
-            raise BiltCheckConfigurationError(msg) from None
-        return {}
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        raise BiltCheckConfigurationError(str(error)) from error
+    return modules, recursive
 
 
 def _migrate_project(target: Path, config: Path | None, *, write: bool, format_source: bool) -> int:
-    root = project_root(target.absolute(), config)
-    config_path = config.resolve() if config is not None else root / "pyproject.toml"
     try:
-        _, _, excludes = _settings(_read_config(config_path, required=config is not None), None)
+        project = SourceProject.load(target, config)
+        selection = project.selection()
     except BiltCheckConfigurationError as error:
-        sys.stderr.write(f"{config_path}: error: {error}\n")
+        sys.stderr.write(f"{error}\n")
         return 2
-    return migrate(target, write=write, format_source=format_source, selection=SourceSelection(root, tuple(excludes)))
+    return migrate(target, write=write, format_source=format_source, selection=selection)
 
 
 def _check(target: Path, config: Path | None, modules_override: list[str] | None) -> int:
-    target = target.absolute()
-    root = project_root(target, config)
-    config_path = config.resolve() if config is not None else root / "pyproject.toml"
     try:
-        data = _read_config(config_path, required=config is not None)
-        modules, recursive, excludes = _settings(data, modules_override)
-        found = discover(target, root, excludes)
+        project = SourceProject.load(target, config)
+        selection = project.selection()
     except BiltCheckConfigurationError as error:
-        sys.stderr.write(f"{config_path}: error: {error}\n")
+        sys.stderr.write(f"{error}\n")
+        return 2
+    try:
+        modules, recursive = _settings(project.settings, modules_override)
+        found = discover(target, selection.root, selection.excludes)
+    except BiltCheckConfigurationError as error:
+        sys.stderr.write(f"{project.config_path}: error: {error}\n")
         return 2
 
     all_modules = list(dict.fromkeys((*found.modules, *modules)))
@@ -101,7 +74,7 @@ def _check(target: Path, config: Path | None, modules_override: list[str] | None
         all_modules,
         recursive=recursive,
         recursive_roots=modules,
-        project_root=root,
+        project_root=selection.root,
         import_paths=found.import_paths,
     )
     for problem in found.errors:

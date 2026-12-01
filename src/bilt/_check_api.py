@@ -64,6 +64,20 @@ def _stable_module_values(tree: ast.Module) -> set[str]:
     return {name for name in candidates if writes[name] == 1}
 
 
+def resolve_export(reference: str, exports: dict[str, Binding]) -> Binding:
+    """Follow explicit project aliases without treating cycles as evidence."""
+    seen: set[str] = set()
+    while reference in exports:
+        if reference in seen:
+            return None
+        seen.add(reference)
+        binding = exports[reference]
+        if not isinstance(binding, str) or binding == reference:
+            return binding
+        reference = binding
+    return reference
+
+
 class ApiChecker(LexicalVisitor):
     """Track explicit imports, straightforward assignments and annotations within scopes."""
 
@@ -83,7 +97,7 @@ class ApiChecker(LexicalVisitor):
         """Keep inferred kinds distinct from actual references."""
         reference = super().binding(node)
         if isinstance(reference, str):
-            return self.exports.get(reference, reference)
+            return resolve_export(reference, self.exports)
         if reference is not None:
             return reference
         if isinstance(node, ast.Name) and node.id not in self.scope.bindings:
@@ -138,7 +152,7 @@ class ApiChecker(LexicalVisitor):
         if _private_path(path):
             self._report(node, "BILT101", f"Private Bilt import {path!r}; use a documented public import instead.")
         if name != "*":
-            self.scope.bindings[name] = self.exports.get(reference, reference)
+            self.scope.bindings[name] = resolve_export(reference, self.exports)
 
     def _member(self, node: ast.expr, parent: str | None, name: str) -> None:
         if name.startswith("__bilt_"):

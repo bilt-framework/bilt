@@ -7,6 +7,7 @@ import pytest
 
 from bilt._check_api import scan_api
 from bilt._check_discovery import discover
+from bilt._cli import main
 from bilt._migrate import migrate_source
 
 if TYPE_CHECKING:
@@ -70,11 +71,7 @@ def test_nested_constructor_check_and_migration_agree() -> None:
     "depth",
     (
         pytest.param(1, id="single-reexport"),
-        pytest.param(
-            12,
-            marks=pytest.mark.xfail(reason="Cross-module export resolution is limited to two passes"),
-            id="long-reexport-chain",
-        ),
+        pytest.param(12, id="long-reexport-chain"),
     ),
 )
 def test_api_check_follows_reexport_chain(tmp_path: Path, depth: int) -> None:
@@ -136,3 +133,45 @@ def test_reexported_instance_is_not_constructor_reference(tmp_path: Path) -> Non
 
     assert len(found.errors) == 1
     assert found.errors[0].startswith("a_consumer.py:3:1: error: BILT102 ")
+
+
+def test_factory_inference_follows_relative_reexports(tmp_path: Path) -> None:
+    package = tmp_path / "models"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "a_consumer.py").write_text("from .b_model import model\nmodel.evaluate()\n", encoding="utf-8")
+    (package / "b_model.py").write_text("from .c_factory import factory\nmodel = factory(None, [])\n", encoding="utf-8")
+    (package / "c_factory.py").write_text("from .z_api import Implementation as factory\n", encoding="utf-8")
+    (package / "z_api.py").write_text("from bilt import Implementation\n", encoding="utf-8")
+    found = discover(tmp_path, tmp_path, ())
+    assert len(found.errors) == 1
+    assert found.errors[0].startswith("models/a_consumer.py:2:1: error: BILT104 ")
+
+
+def test_migrate_ignores_checker_only_configuration(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.bilt.check]\nmodules = 3\nrecursive = "invalid"\nexclude = ["skip.py"]\n', encoding="utf-8"
+    )
+    source = "from bilt import Quantity\nx = Quantity(2, meter)\n"
+    selected = tmp_path / "model.py"
+    skipped = tmp_path / "skip.py"
+    selected.write_text(source, encoding="utf-8")
+    skipped.write_text(source, encoding="utf-8")
+    assert main(["migrate", str(tmp_path), "--write"]) == 0
+    assert selected.read_text(encoding="utf-8") == "x = 2 * meter\n"
+    assert skipped.read_text(encoding="utf-8") == source
+    invalid_configuration = 2
+    assert main(["check", str(tmp_path)]) == invalid_configuration
+
+
+def test_package_module_alias_remains_resolvable(tmp_path: Path) -> None:
+    package = tmp_path / "models"
+    package.mkdir()
+    (package / "__init__.py").write_text("from . import model\n", encoding="utf-8")
+    (package / "model.py").write_text(
+        "from bilt import Implementation\nvalue = Implementation(None, [])\n", encoding="utf-8"
+    )
+    (tmp_path / "consumer.py").write_text("from models import model\nmodel.value.evaluate()\n", encoding="utf-8")
+    found = discover(tmp_path, tmp_path, ())
+    assert len(found.errors) == 1
+    assert found.errors[0].startswith("consumer.py:2:1: error: BILT104 ")

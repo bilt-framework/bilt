@@ -11,7 +11,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Generator
 
 
-def _import_entries(statement: ast.Import | ast.ImportFrom, package: str = "") -> Generator[tuple[str, str, str]]:
+def import_entries(statement: ast.Import | ast.ImportFrom, package: str = "") -> Generator[tuple[str, str, str]]:
     """Yield the local name, bound reference and full imported path."""
     if isinstance(statement, ast.Import):
         for alias in statement.names:
@@ -30,7 +30,7 @@ def _import_entries(statement: ast.Import | ast.ImportFrom, package: str = "") -
 
 
 def _import_names(statement: ast.Import | ast.ImportFrom, package: str = "") -> dict[str, str]:
-    return {name: reference for name, reference, _ in _import_entries(statement, package) if name != "*"}
+    return {name: reference for name, reference, _ in import_entries(statement, package) if name != "*"}
 
 
 def _stable_imports(
@@ -185,7 +185,7 @@ class LexicalVisitor(ast.NodeVisitor):
             self.scope.bindings[name] = reference
 
     def _visit_import(self, node: ast.Import | ast.ImportFrom) -> None:
-        for name, reference, path in _import_entries(node, self.package):
+        for name, reference, path in import_entries(node, self.package):
             self.bind_import(node, name, reference, path)
 
     @typing.override
