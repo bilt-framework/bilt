@@ -1,6 +1,7 @@
 """UTF-8 source editing and composition, independent of lexical analysis."""
 
 import ast
+import re
 from dataclasses import dataclass
 
 from bilt._tooling.source.expressions import binary_expression, contextual_expression
@@ -81,6 +82,19 @@ class SourceEditor:
             self.notes.append(f"{node.lineno}: review spelling of {old!r} manually")
             return False
         self.edits.append(Edit(start, end, replacement.encode()))
+        return True
+
+    def positionalize(self, keywords: tuple[ast.keyword, ...]) -> bool:
+        """Remove ordered keyword labels atomically, preserving values and trivia."""
+        edits: list[Edit] = []
+        for keyword in keywords:
+            start, end = self._span(keyword)
+            prefix = re.match(rb"[a-z]+[ \t]*=[ \t]*", self.source[start:end])
+            if prefix is None:
+                self.notes.append(f"{keyword.lineno}: review positional tensor arguments manually")
+                return False
+            edits.append(Edit(start, start + prefix.end(), b""))
+        self.edits.extend(edits)
         return True
 
     def replace_expression(self, node: ast.expr, replacement: bytes) -> bool:

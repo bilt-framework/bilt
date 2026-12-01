@@ -355,3 +355,21 @@ def test_api_checks_application_source_without_importing_it(tmp_path: Path) -> N
     assert result.returncode == 1
     assert "app.py:3:1: error: BILT104" in result.stderr
     assert "application imported" not in result.stderr
+
+
+def test_axis_check_in_consumer_source(tmp_path: Path) -> None:
+    (tmp_path / "model.py").write_text(
+        "from bilt import Interface, field, system\n"
+        "@system\n"
+        "class Model(metaclass=Interface):\n"
+        "    output: float = field()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "app.py").write_text(
+        "from bilt import dim, Domain\ntime = dim('time')\nd = Domain(dims=(time,))\na = d.dims\n",
+        encoding="utf-8",
+    )
+    result = _invoke(tmp_path)
+    assert result.returncode == 1
+    assert "BILT107 Obsolete API name 'dim'; use 'axis' instead." in result.stderr
+    assert "BILT107 Obsolete API name 'dims'; use 'axes' instead." in result.stderr

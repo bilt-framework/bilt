@@ -283,6 +283,8 @@ def test_mixed_tensor_parameter_runtime_check() -> None:
     result = migrate_source(source)
     assert "isinstance(date, (Tensor, QuantityTensor))" in result.source
     assert "isinstance(origin, (Tensor, QuantityTensor))" in result.source
+    assert "date.domain.axes" in result.source
+    assert "origin.domain.axes" in result.source
     assert not result.notes
     assert migrate_source(result.source) == result
 
@@ -402,3 +404,39 @@ def test_migration_respects_project_source_selection(tmp_path: Path) -> None:
     assert example.read_text(encoding="utf-8") == original
     assert main(["migrate", str(example), "--write"]) == 0
     assert example.read_text(encoding="utf-8") == "x = 2 * meter\n"
+
+
+def test_combined_axis_and_quantity_migration() -> None:
+    source = (
+        "import bilt as b\n"
+        "from bilt.units import meter\n"
+        "time = b.dim('time')\n"
+        "d = b.Domain(dims=(time,))\n"
+        "q = b.QuantityTensor([1.0], b.Domain(dims=(time,)), meter)\n"
+        "a = d.dims\n"
+    )
+    expected = (
+        "import bilt as b\n"
+        "from bilt.units import meter\n"
+        "time = b.axis('time')\n"
+        "d = b.Domain(axes=(time,))\n"
+        "q = b.tensor(values=[1.0], domain=b.Domain(axes=(time,)), unit=meter)\n"
+        "a = d.axes\n"
+    )
+    result = migrate_source(source)
+    assert result.source == expected
+    assert not result.notes
+    assert migrate_source(result.source) == result
+
+
+def test_cli_axis_preview_and_write(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "model.py"
+    original = "from bilt import dim\ntime = dim('time')\n"
+    path.write_text(original, encoding="utf-8")
+    assert main(["migrate", str(path)]) == 0
+    assert path.read_text(encoding="utf-8") == original
+    assert "Would update 1 file(s)" in capsys.readouterr().out
+    assert main(["migrate", str(path), "--write"]) == 0
+    assert path.read_text(encoding="utf-8") == original.replace("dim", "axis")
+    assert main(["migrate", str(path), "--write"]) == 0
+    assert "Updated 0 file(s)" in capsys.readouterr().out

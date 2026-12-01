@@ -293,13 +293,26 @@ class LexicalVisitor(ast.NodeVisitor):
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         self._visit_import(node)
 
+    @contextmanager
+    def positive_guard(self, test: ast.expr) -> Generator[None]:  # noqa: ARG002 - subclass hook
+        """Optional type evidence limited to the true branch of a condition."""
+        yield
+
+    @typing.override
+    def visit_IfExp(self, node: ast.IfExp) -> None:
+        self.visit(node.test)
+        with self.positive_guard(node.test):
+            self.visit(node.body)
+        self.visit(node.orelse)
+
     @typing.override
     def visit_If(self, node: ast.If) -> None:
         self.visit(node.test)
         bindings = self.scope.bindings
         before = bindings.copy()
-        for statement in node.body:
-            self.visit(statement)
+        with self.positive_guard(node.test):
+            for statement in node.body:
+                self.visit(statement)
         body = bindings.copy()
         bindings.clear()
         bindings.update(before)

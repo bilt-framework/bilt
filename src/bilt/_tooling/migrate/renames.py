@@ -46,6 +46,9 @@ class RenameApiRule:
             if match.reason is not None:
                 context.note(match.node, match.reason)
                 continue
+            if match.positional is not None:
+                context.editor.positionalize(match.positional)
+                continue
             replacement = match.new
             if isinstance(node, ast.ImportFrom) and isinstance(match.node, ast.alias) and match.node.asname is None:
                 references = _local_references(node, match.old, match.new, context)

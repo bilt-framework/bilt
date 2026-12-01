@@ -5,7 +5,7 @@ import typing
 
 from bilt._tooling.source.lexical import InferredKind
 from bilt._tooling.source.objects import OBJECTS, ObjectVisitor
-from bilt._tooling.source.obsolete_api import constructor_message, obsolete_constructor
+from bilt._tooling.source.obsolete_api import AXIS_RENAMES, constructor_message, obsolete_constructor
 from bilt.core._validation import Diagnostic
 
 if typing.TYPE_CHECKING:
@@ -47,7 +47,7 @@ class ApiChecker(ObjectVisitor):
         super().__init__(source, tree, package=package)
         self.path = path
         self.exports = exports
-        self.renames: ApiRenames | None = None
+        self.renames: ApiRenames | None = AXIS_RENAMES
         self.diagnostics: list[Diagnostic] = []
 
     def _report(self, node: ast.expr | ast.stmt | ast.alias | ast.keyword, code: str, message: str) -> None:
@@ -62,7 +62,12 @@ class ApiChecker(ObjectVisitor):
         super().visit(node)
         if self.renames is not None and isinstance(node, (ast.expr, ast.ImportFrom)):
             for match in self.renames.matches(node, self):
-                self._report(match.node, "BILT107", f"Obsolete API name {match.old!r}; use {match.new!r} instead.")
+                replacement = (
+                    "pass the tensor arguments positionally"
+                    if match.positional is not None
+                    else f"use {match.new!r} instead"
+                )
+                self._report(match.node, "BILT107", f"Obsolete API name {match.old!r}; {replacement}.")
 
     @typing.override
     def bind_import(self, node: ast.Import | ast.ImportFrom, name: str, reference: str, path: str) -> None:

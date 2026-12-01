@@ -1,4 +1,4 @@
-"""Test shared rename recognition and migration without changing the public API."""
+"""Test shared recognition and migration of obsolete tensor axis names."""
 
 import ast
 import typing
@@ -8,22 +8,16 @@ import pytest
 from bilt._tooling.check.api import ApiChecker
 from bilt._tooling.migrate.engine import migrate_source
 from bilt._tooling.migrate.renames import RenameApiRule
-from bilt._tooling.source.obsolete_api import ApiRenames
+from bilt._tooling.source.obsolete_api import AXIS_RENAMES
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
 
-_RENAMES = ApiRenames(
-    symbols={"bilt.Dim": "Axis", "bilt.dim": "axis"},
-    members={("bilt.Domain", "dims"): "axes"},
-    keywords={("bilt.Domain", "dims"): "axes", ("bilt.Tensor.sum", "dim"): "axis"},
-)
-_RULES = (RenameApiRule(_RENAMES),)
+_RULES = (RenameApiRule(AXIS_RENAMES),)
 
 
 def _diagnostics(source: str) -> list[str]:
     checker = ApiChecker(source, ast.parse(source), "model.py", "", {})
-    checker.renames = _RENAMES
     checker.visit(checker.tree)
     return [item.message for item in checker.diagnostics if item.code == "BILT107"]
 
@@ -79,7 +73,7 @@ def test_constructor_assignments_properties_and_methods() -> None:
         "    d = Domain(dims=(time,))\n"
         "    return d.dims\n"
     )
-    expected = source.replace("dims", "axes").replace("dim=time", "axis=time")
+    expected = source.replace("dims", "axes").replace("dim=time", "time")
     result = migrate_source(source, _RULES)
     assert result.source == expected
     assert not result.notes
@@ -87,9 +81,9 @@ def test_constructor_assignments_properties_and_methods() -> None:
         "Obsolete API name 'dims'; use 'axes' instead.",
         "Obsolete API name 'dims'; use 'axes' instead.",
         "Obsolete API name 'dims'; use 'axes' instead.",
-        "Obsolete API name 'dim'; use 'axis' instead.",
+        "Obsolete API name 'dim'; pass the tensor arguments positionally.",
         "Obsolete API name 'dims'; use 'axes' instead.",
-        "Obsolete API name 'dim'; use 'axis' instead.",
+        "Obsolete API name 'dim'; pass the tensor arguments positionally.",
         "Obsolete API name 'dims'; use 'axes' instead.",
         "Obsolete API name 'dims'; use 'axes' instead.",
     ]
@@ -157,3 +151,121 @@ def test_identifier_edits_preserve_utf8_comments_and_newlines() -> None:
     result = migrate_source(source, _RULES)
     assert result.source == "import bilt as bt\r\nlabel = 'é'; value = bt.Domain(axes = ()).axes  # keep\r\n"
     assert not result.notes
+
+
+@pytest.mark.parametrize("method", ("sum", "mean", "min", "max", "prod", "isel", "sel"))
+@pytest.mark.parametrize("carrier", ("Tensor", "QuantityTensor"))
+def test_axis_method_keywords(method: str, carrier: str) -> None:
+    extra = ", index=0" if method == "isel" else ", coordinate=0" if method == "sel" else ""
+    source = f"from bilt import {carrier}\ndef f(t: {carrier}):\n    return t.{method}(dim=time{extra})\n"
+    assert _diagnostics(source) == ["Obsolete API name 'dim'; pass the tensor arguments positionally."]
+    result = migrate_source(source, _RULES)
+    assert result.source == source.replace("dim=time", "time").replace("index=", "").replace("coordinate=", "")
+    assert not result.notes
+    assert not _diagnostics(result.source)
+
+
+def test_coordinate_axis_renames() -> None:
+    source = (
+        "from bilt import CoordinateAxis, coordinate_axis\n"
+        "c = CoordinateAxis(dimension=time, coordinates=(1, 2))\n"
+        "d = coordinate_axis(dimension=time, coordinates=(1, 2))\n"
+        "a = c.dimension, d.dimension\n"
+    )
+    expected = source.replace("dimension=", "axis=").replace(".dimension", ".axis")
+    result = migrate_source(source, _RULES)
+    assert result.source == expected
+    assert not result.notes
+    assert _diagnostics(source)
+    assert not _diagnostics(expected)
+
+
+def test_symbolic_exports() -> None:
+    source = (
+        "from bilt.symbolic import dim, coordinate_axis, domain\n"
+        "time = dim('time')\n"
+        "d = domain(time)\n"
+        "c = coordinate_axis(dimension=time, coordinates=(1,))\n"
+        "a = d.dims, c.dimension\n"
+    )
+    result = migrate_source(source, _RULES)
+    assert result.source == source.replace("dim,", "axis,").replace("dim(", "axis(").replace(
+        "dimension=", "axis="
+    ).replace(".dims", ".axes").replace(".dimension", ".axis")
+    assert not result.notes
+    assert not _diagnostics(result.source)
+
+
+def test_physical_dimensions_and_external_apis_unchanged() -> None:
+    source = (
+        "from bilt.units import Dimension\n"
+        "from bilt.units.dimensions import LENGTH\n"
+        "from bilt import Quantity\n"
+        "import numpy as np\n"
+        "def f(x: Quantity, external):\n"
+        "    return x.unit.dimension, LENGTH, external.dims, external.sum(dim=0), np.sum(external, axis=0)\n"
+    )
+    assert not _diagnostics(source)
+    assert migrate_source(source, _RULES).source == source
+
+
+@pytest.mark.parametrize(
+    "call",
+    ("t.isel(index=next_index(), dim=next_axis())", "t.sum(dim=time, **kwargs)", "t.sum(time, dim=time)"),
+)
+def test_positional_argument_ambiguity_requires_review(call: str) -> None:
+    source = f"from bilt import Tensor\ndef f(t: Tensor):\n    return {call}\n"
+    result = migrate_source(source, _RULES)
+    assert result.source == source
+    assert result.notes == ("3: review positional tensor arguments manually",)
+    assert _diagnostics(source) == ["Obsolete API name 'dim'; pass the tensor arguments positionally."]
+
+
+def test_positional_arguments_preserve_parentheses_comments_and_order() -> None:
+    source = (
+        "from bilt import Tensor\n"
+        "def f(t: Tensor):\n"
+        "    return t.isel(dim = (next_axis()),  # keep\n"
+        "                  index = next_index())\n"
+    )
+    result = migrate_source(source, _RULES)
+    assert result.source == source.replace("dim = ", "").replace("index = ", "")
+    assert not result.notes
+    assert not _diagnostics(result.source)
+    assert migrate_source(result.source, _RULES) == result
+
+
+@pytest.mark.parametrize("guard", ("Tensor", "QuantityTensor", "(Tensor, QuantityTensor)"))
+def test_guarded_tensor_domain_access(guard: str) -> None:
+    source = (
+        "from bilt import Tensor, QuantityTensor\n"
+        "def f(t: float | Tensor | QuantityTensor):\n"
+        f"    a = t.domain.dims if isinstance(t, {guard}) else t.domain.dims\n"
+        f"    if isinstance(t, {guard}):\n"
+        "        b = t.domain.dims\n"
+        "    return t.domain.dims\n"
+    )
+    expected = source.replace("a = t.domain.dims", "a = t.domain.axes").replace(
+        "b = t.domain.dims", "b = t.domain.axes"
+    )
+    result = migrate_source(source, _RULES)
+    assert result.source == expected
+    assert not result.notes
+    assert _diagnostics(source) == [
+        "Obsolete API name 'dims'; use 'axes' instead.",
+        "Obsolete API name 'dims'; use 'axes' instead.",
+    ]
+    assert not _diagnostics(expected)
+
+
+@pytest.mark.parametrize(
+    "source",
+    (
+        "from bilt import Tensor\ndef f(t, isinstance):\n    return t.domain.dims if isinstance(t, Tensor) else ()\n",
+        "from bilt import Tensor\ndef f(t):\n    if isinstance(t, Tensor):\n        t = other\n        return t.domain.dims\n",
+        "from bilt import Tensor\ndef f(t):\n    return t.domain.dims if isinstance(t, (Tensor, Other)) else ()\n",
+    ),
+)
+def test_ambiguous_guards_are_not_used_for_axis_migration(source: str) -> None:
+    assert not _diagnostics(source)
+    assert migrate_source(source, _RULES).source == source

@@ -46,6 +46,7 @@ class Rename:
     old: str
     new: str
     reason: str | None = None
+    positional: tuple[ast.keyword, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +56,7 @@ class ApiRenames:
     symbols: Mapping[str, str] = field(default_factory=dict)
     members: Mapping[tuple[str, str], str] = field(default_factory=dict)
     keywords: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    positional_keywords: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def matches(self, node: MigrationNode, context: ObjectVisitor) -> Iterator[Rename]:
         if isinstance(node, ast.ImportFrom) and not node.level:
@@ -62,9 +64,9 @@ class ApiRenames:
                 if (new := self.symbols.get(f"{node.module}.{alias.name}")) is not None:
                     yield Rename(alias, alias.name, new)
         elif isinstance(node, ast.Attribute):
-            reference = context.resolve(node)
-            new = self.symbols.get(reference) if reference is not None else None
-            if new is None and (owner := context.object_kind(node.value)) is not None:
+            owner = context.object_kind(node.value)
+            new = self.symbols.get(f"{owner}.{node.attr}")
+            if new is None and owner is not None:
                 new = self.members.get((owner, node.attr))
             if new is not None:
                 yield Rename(node, node.attr, new)
@@ -72,12 +74,32 @@ class ApiRenames:
             yield from self._keyword_matches(node, reference)
 
     def _keyword_matches(self, node: ast.Call, reference: str) -> Iterator[Rename]:
+        if (parameters := self.positional_keywords.get(reference)) is not None:
+            yield from _positional_matches(node, parameters)
+            return
         names = {keyword.arg for keyword in node.keywords}
         for keyword in node.keywords:
             if keyword.arg is None or (new := self.keywords.get((reference, keyword.arg))) is None:
                 continue
             reason = "review conflicting or unpacked keywords manually" if new in names or None in names else None
             yield Rename(keyword, keyword.arg, new, reason)
+
+
+def _positional_matches(node: ast.Call, parameters: tuple[str, ...]) -> Iterator[Rename]:
+    """Only remove keyword labels when argument evaluation order is preserved."""
+    for keyword in node.keywords:
+        if keyword.arg != parameters[0]:
+            continue
+        if node.args or tuple(item.arg for item in node.keywords) != parameters:
+            yield Rename(
+                keyword,
+                parameters[0],
+                "axis",
+                reason="review positional tensor arguments manually",
+                positional=(),
+            )
+        else:
+            yield Rename(keyword, parameters[0], "axis", positional=tuple(node.keywords))
 
 
 def _call_reference(node: ast.Call, context: ObjectVisitor) -> str | None:
@@ -88,3 +110,38 @@ def _call_reference(node: ast.Call, context: ObjectVisitor) -> str | None:
         if owner is not None:
             return f"{owner}.{node.func.attr}"
     return reference
+
+
+# Public tensor-axis terminology. Physical unit dimensions are not obsolete.
+AXIS_RENAMES = ApiRenames(
+    symbols={
+        "bilt.Dim": "Axis",
+        "bilt.dim": "axis",
+        "bilt.symbolic.Dim": "Axis",
+        "bilt.symbolic.dim": "axis",
+    },
+    members={
+        ("bilt.Domain", "dims"): "axes",
+        ("bilt.CoordinateAxis", "dimension"): "axis",
+    },
+    keywords={
+        ("bilt.Domain", "dims"): "axes",
+        ("bilt.CoordinateAxis", "dimension"): "axis",
+        ("bilt.coordinate_axis", "dimension"): "axis",
+        ("bilt.symbolic.CoordinateAxis", "dimension"): "axis",
+        ("bilt.symbolic.coordinate_axis", "dimension"): "axis",
+    },
+    positional_keywords={
+        f"{owner}.{method}": parameters
+        for owner in (TENSOR, QUANTITY_TENSOR)
+        for method, parameters in {
+            "sum": ("dim",),
+            "mean": ("dim",),
+            "min": ("dim",),
+            "max": ("dim",),
+            "prod": ("dim",),
+            "isel": ("dim", "index"),
+            "sel": ("dim", "coordinate"),
+        }.items()
+    },
+)

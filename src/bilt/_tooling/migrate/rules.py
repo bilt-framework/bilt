@@ -1,4 +1,4 @@
-"""Migration rules for the transition to the quantity protocol API."""
+"""Migration rules for the Bilt 0.5 quantity and tensor axis API."""
 
 import ast
 import shutil
@@ -9,8 +9,15 @@ import typing
 from bilt._tooling.migrate.cleanup import CleanupOptions, retained_import_notes
 from bilt._tooling.migrate.engine import migrate as _migrate
 from bilt._tooling.migrate.engine import migrate_source as _migrate_source
+from bilt._tooling.migrate.renames import RenameApiRule
 from bilt._tooling.migrate.review import review_quantity_shapes
-from bilt._tooling.source.obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES, TENSOR, obsolete_constructor
+from bilt._tooling.source.obsolete_api import (
+    AXIS_RENAMES,
+    QUANTITY_TENSOR,
+    QUANTITY_TYPES,
+    TENSOR,
+    obsolete_constructor,
+)
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -154,6 +161,9 @@ QUANTITY_RULES: tuple[MigrationRule, ...] = (
 )
 
 
+MIGRATION_RULES: tuple[MigrationRule, ...] = (*QUANTITY_RULES, RenameApiRule(AXIS_RENAMES))
+
+
 _REMOVABLE_IMPORTS = QUANTITY_TYPES | {TENSOR, QUANTITY_TENSOR}
 _CLEANUP = CleanupOptions(removable_imports=_REMOVABLE_IMPORTS)
 
@@ -163,8 +173,8 @@ def _review(original: str, migrated: str) -> tuple[str, ...]:
 
 
 def migrate_source(source: str) -> Migration:
-    """Apply the quantity protocol migration to a Python source string."""
-    return _migrate_source(source, QUANTITY_RULES, cleanup=_CLEANUP, review=_review)
+    """Apply the Bilt 0.5 API migration to a Python source string."""
+    return _migrate_source(source, MIGRATION_RULES, cleanup=_CLEANUP, review=_review)
 
 
 def _format_with_ruff(source: str) -> str:
@@ -192,7 +202,7 @@ def migrate(
     format_source: bool = False,
     selection: SourceSelection | None = None,
 ) -> int:
-    """Preview or apply the quantity protocol migration."""
+    """Preview or apply the Bilt 0.5 API migration."""
     if format_source and shutil.which("ruff") is None:
         sys.stderr.write("Ruff is required for --format; install it in the project environment\n")
         return 2
@@ -200,4 +210,4 @@ def migrate(
         removable_imports=_REMOVABLE_IMPORTS,
         formatter=_format_with_ruff if format_source else None,
     )
-    return _migrate(target, QUANTITY_RULES, write=write, selection=selection, cleanup=cleanup, review=_review)
+    return _migrate(target, MIGRATION_RULES, write=write, selection=selection, cleanup=cleanup, review=_review)
