@@ -87,7 +87,7 @@ class SourceEditor:
     def split_import_aliases(self, node: ast.ImportFrom) -> None:
         """Separate retained aliases in a simple public import after identifier edits."""
         original = self.text(node)
-        if node.col_offset or any(marker in original for marker in (b"#", b"\n", b"\r", b"(")):
+        if node.col_offset or b"#" in original:
             return
         statement = ast.parse(self.render(node).decode()).body[0]
         if not isinstance(statement, ast.ImportFrom):
@@ -97,9 +97,16 @@ class SourceEditor:
         aliases = [f"{alias.name} as {alias.asname}" for alias in statement.names if alias.asname is not None]
         if not direct or not aliases:
             return
-        imports = [prefix + ", ".join(direct), *(prefix + alias for alias in aliases)]
         newline = b"\r\n" if b"\r\n" in self.source else b"\n"
-        self.replace(node, newline.join(item.encode() for item in imports))
+        if b"\n" in original:
+            separator = newline.decode()
+            imports = [
+                prefix + "(" + separator + "".join(f"    {name},{separator}" for name in direct) + ")",
+                *(prefix + "(" + separator + f"    {alias},{separator})" for alias in aliases),
+            ]
+        else:
+            imports = [prefix + ", ".join(direct), *(prefix + alias for alias in aliases)]
+        self.replace(node, newline.join(item.encode() for item in imports), multiline=True)
 
     def positionalize(self, keywords: tuple[ast.keyword, ...]) -> bool:
         """Remove ordered keyword labels atomically, preserving values and trivia."""

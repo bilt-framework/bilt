@@ -5,7 +5,7 @@ import typing
 from collections import Counter
 from contextlib import contextmanager
 
-from bilt._tooling.source.lexical import InferredKind, LexicalVisitor
+from bilt._tooling.source.lexical import FunctionReturn, InferredKind, LexicalVisitor
 from bilt._tooling.source.obsolete_api import QUANTITY_KINDS, QUANTITY_TENSOR, TENSOR
 
 if typing.TYPE_CHECKING:
@@ -100,13 +100,19 @@ class ObjectVisitor(LexicalVisitor):
         if isinstance(node, ast.Name) and node.id not in self.scope.bindings:
             return self._parameter_binding(node.id)
         if isinstance(node, ast.Call):
-            kind = self.resolve(node.func)
-            if kind is not None and (result := _FACTORIES.get(kind)) is not None:
-                return InferredKind(result)
+            return self._call_binding(node)
         if isinstance(node, ast.Attribute):
             owner = self.binding(node.value)
             if isinstance(owner, InferredKind) and (result := _PROPERTIES.get((owner.name, node.attr))) is not None:
                 return InferredKind(result)
+        return None
+
+    def _call_binding(self, node: ast.Call) -> InferredKind | None:
+        callee = self.binding(node.func)
+        if isinstance(callee, FunctionReturn):
+            return callee.kind
+        if isinstance(callee, str) and (result := _FACTORIES.get(callee)) is not None:
+            return InferredKind(result)
         return None
 
     def _parameter_binding(self, name: str) -> InferredKind | None:
@@ -195,19 +201,52 @@ class ObjectVisitor(LexicalVisitor):
                     scope.bindings.pop(name, None)
             scope.allowed = allowed
 
-    @typing.override
-    def visit_Assert(self, node: ast.Assert) -> None:
-        self.generic_visit(node)
-        guard = self._tensor_guard(node.test)
+    def _narrow_tensor(self, test: ast.expr) -> None:
+        guard = self._tensor_guard(test)
         if guard is not None:
             name, kind = guard
             self.scope.bindings[name] = kind
             if self.scope.allowed is not None:
                 self.scope.allowed = self.scope.allowed | {name}
 
+    @typing.override
+    def visit_Assert(self, node: ast.Assert) -> None:
+        self.generic_visit(node)
+        self._narrow_tensor(node.test)
+
+    @typing.override
+    def visit_If(self, node: ast.If) -> None:
+        super().visit_If(node)
+        # Only the positive path reaches the following statement.
+        if (
+            not node.orelse
+            and len(node.body) == 1
+            and isinstance(node.body[0], (ast.Return, ast.Raise))
+            and isinstance(node.test, ast.UnaryOp)
+            and isinstance(node.test.op, ast.Not)
+        ):
+            self._narrow_tensor(node.test.operand)
+
+    @typing.override
+    def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> Binding:
+        # Limit evidence to direct, stable module helpers, not methods, generators,
+        # async functions, or functions whose decorators may change their result.
+        if (
+            not isinstance(node, ast.FunctionDef)
+            or node not in self.tree.body
+            or node.name not in self.stable_values
+            or node.decorator_list
+            or any(isinstance(item, (ast.Yield, ast.YieldFrom)) for item in ast.walk(node))
+        ):
+            return None
+        kind = self.annotation_binding(node.returns)
+        return FunctionReturn(kind) if kind is not None else None
+
     def object_kind(self, node: ast.expr) -> str | None:
         binding = self.binding(node)
-        return binding.name if isinstance(binding, InferredKind) else binding
+        if isinstance(binding, InferredKind):
+            return binding.name
+        return binding if isinstance(binding, str) else None
 
     @typing.override
     def function_bindings(
