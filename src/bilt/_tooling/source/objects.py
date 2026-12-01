@@ -5,14 +5,21 @@ import typing
 from collections import Counter
 from contextlib import contextmanager
 
-from bilt._tooling.source.lexical import FunctionReturn, InferredKind, LexicalVisitor
+from bilt._tooling.source.lexical import (
+    FunctionReturn,
+    InferredKind,
+    LexicalVisitor,
+    SystemClass,
+    SystemValue,
+    TypeAliasEvidence,
+)
 from bilt._tooling.source.obsolete_api import QUANTITY_KINDS, QUANTITY_TENSOR, TENSOR
 
 if typing.TYPE_CHECKING:
     import symtable
     from collections.abc import Generator
 
-    from bilt._tooling.source.lexical import Binding
+    from bilt._tooling.source.lexical import Binding, ValueKind
 
 OBJECTS = frozenset(
     {
@@ -57,15 +64,22 @@ _TENSOR_KINDS = frozenset({TENSOR, QUANTITY_TENSOR})
 _ISINSTANCE_ARGS = 2
 
 
-def _stable_module_values(tree: ast.Module) -> set[str]:
+def _module_value_candidates(tree: ast.Module) -> set[str]:
     candidates: set[str] = set()
     for statement in tree.body:
         if isinstance(statement, ast.Assign):
             candidates.update(target.id for target in statement.targets if isinstance(target, ast.Name))
         elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
             candidates.add(statement.target.id)
-        elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        elif isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             candidates.add(statement.name)
+        elif isinstance(statement, ast.TypeAlias) and isinstance(statement.name, ast.Name):
+            candidates.add(statement.name.id)
+    return candidates
+
+
+def _stable_module_values(tree: ast.Module) -> set[str]:
+    candidates = _module_value_candidates(tree)
     writes: Counter[str] = Counter()
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
@@ -102,15 +116,23 @@ class ObjectVisitor(LexicalVisitor):
         if isinstance(node, ast.Call):
             return self._call_binding(node)
         if isinstance(node, ast.Attribute):
-            owner = self.binding(node.value)
-            if isinstance(owner, InferredKind) and (result := _PROPERTIES.get((owner.name, node.attr))) is not None:
-                return InferredKind(result)
+            return self._attribute_binding(node)
         return None
 
-    def _call_binding(self, node: ast.Call) -> InferredKind | None:
+    def _attribute_binding(self, node: ast.Attribute) -> InferredKind | None:
+        owner = self.binding(node.value)
+        if isinstance(owner, SystemValue):
+            return dict(owner.system.fields).get(node.attr)
+        if isinstance(owner, InferredKind) and (result := _PROPERTIES.get((owner.name, node.attr))) is not None:
+            return InferredKind(result)
+        return None
+
+    def _call_binding(self, node: ast.Call) -> ValueKind | None:
         callee = self.binding(node.func)
         if isinstance(callee, FunctionReturn):
             return callee.kind
+        if isinstance(callee, SystemClass):
+            return SystemValue(callee)
         if isinstance(callee, str) and (result := _FACTORIES.get(callee)) is not None:
             return InferredKind(result)
         return None
@@ -122,7 +144,7 @@ class ObjectVisitor(LexicalVisitor):
         return InferredKind("bilt.Quantity") if members and members <= QUANTITY_KINDS else None
 
     @typing.override
-    def annotation_binding(self, node: ast.expr | None) -> InferredKind | None:
+    def annotation_binding(self, node: ast.expr | None) -> ValueKind | None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             try:
                 return self.annotation_binding(ast.parse(node.value, mode="eval").body)
@@ -131,7 +153,11 @@ class ObjectVisitor(LexicalVisitor):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left = self.annotation_binding(node.left)
             right = self.annotation_binding(node.right)
-            if left is not None and right is not None and {left.name, right.name} <= QUANTITY_KINDS:
+            if (
+                isinstance(left, InferredKind)
+                and isinstance(right, InferredKind)
+                and {left.name, right.name} <= QUANTITY_KINDS
+            ):
                 return InferredKind("bilt.Quantity")
         if (
             isinstance(node, ast.Subscript)
@@ -140,13 +166,20 @@ class ObjectVisitor(LexicalVisitor):
             and node.slice.elts
         ):
             return self.annotation_binding(node.slice.elts[0])
-        kind = self.resolve(node)
-        return InferredKind(kind) if kind is not None and kind in OBJECTS else None
+        return self._named_annotation(node)
+
+    def _named_annotation(self, node: ast.expr | None) -> ValueKind | None:
+        binding = self.binding(node)
+        if isinstance(binding, TypeAliasEvidence):
+            return binding.kind
+        if isinstance(binding, SystemClass):
+            return SystemValue(binding)
+        return InferredKind(binding) if isinstance(binding, str) and binding in OBJECTS else None
 
     @typing.override
     def union_members(self, node: ast.expr | None) -> set[str]:
         members = super().union_members(node)
-        if not members and (kind := self.annotation_binding(node)) is not None:
+        if not members and isinstance(kind := self.annotation_binding(node), InferredKind):
             return {kind.name}
         return members
 
@@ -242,6 +275,58 @@ class ObjectVisitor(LexicalVisitor):
         kind = self.annotation_binding(node.returns)
         return FunctionReturn(kind) if kind is not None else None
 
+    def _system_class(self, node: ast.ClassDef) -> SystemClass | None:
+        """Collect explicit fields from a simple, stable Bilt system declaration."""
+        if (
+            node not in self.tree.body
+            or node.name not in self.stable_values
+            or node.bases
+            or node.type_params
+            or len(node.decorator_list) != 1
+            or self.resolve(node.decorator_list[0]) != "bilt.system"
+            or any(
+                keyword.arg != "metaclass" or self.resolve(keyword.value) != "bilt.Interface"
+                for keyword in node.keywords
+            )
+        ):
+            return None
+        fields: dict[str, InferredKind] = {}
+        seen: set[str] = set()
+        for statement in node.body:
+            if isinstance(statement, ast.Pass) or (
+                isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
+            ):
+                continue
+            if not isinstance(statement, ast.AnnAssign) or not isinstance(statement.target, ast.Name):
+                return None
+            name = statement.target.id
+            if name in seen:
+                return None
+            seen.add(name)
+            kind = self.annotation_binding(statement.annotation)
+            if isinstance(kind, InferredKind):
+                fields[name] = kind
+        return SystemClass(tuple(fields.items()))
+
+    @typing.override
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        kind = self._system_class(node)
+        super().visit_ClassDef(node)
+        if kind is not None:
+            self.scope.bindings[node.name] = kind
+
+    @typing.override
+    def visit_TypeAlias(self, node: ast.TypeAlias) -> None:
+        self.generic_visit(node)
+        if (
+            isinstance(node.name, ast.Name)
+            and node in self.tree.body
+            and node.name.id in self.stable_values
+            and not node.type_params
+            and (kind := self.annotation_binding(node.value)) is not None
+        ):
+            self.scope.bindings[node.name.id] = TypeAliasEvidence(kind)
+
     def object_kind(self, node: ast.expr) -> str | None:
         binding = self.binding(node)
         if isinstance(binding, InferredKind):
@@ -260,7 +345,17 @@ class ObjectVisitor(LexicalVisitor):
                 if name not in table.get_identifiers() or table.lookup(name).is_global()
             }
         )
+        if not isinstance(node, ast.Lambda):
+            self._bind_system_parameters(node, table, bindings)
         return bindings
+
+    def _bind_system_parameters(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef, table: symtable.SymbolTable, bindings: dict[str, Binding]
+    ) -> None:
+        stable = self._parameter_members(node, table)
+        for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+            if argument.arg in stable and isinstance(kind := self.annotation_binding(argument.annotation), SystemValue):
+                bindings[argument.arg] = kind
 
     @typing.override
     def local_names(self, node: ast.FunctionDef | ast.AsyncFunctionDef, table: symtable.SymbolTable) -> set[str]:

@@ -88,3 +88,5 @@ and package initialiser exports are preserved. Implicit cross-module
 re-exports outside package initialisers are not analysed.
 
 Project migration uses a source-only index of the original project files to resolve local imports and explicit return annotations. A selected file or directory limits edits, not the dependency analysis; excluded files and ignored directories remain outside the index unless explicitly selected. Source files are never imported or executed by migration.
+
+The shared object analysis recognises direct, stable Bilt system declarations and explicit non-generic `type` aliases. It distinguishes system constructors from instances and annotation-only aliases from runtime callables. Only declared fields with identifiable kinds supply evidence; scalar-or-tensor unions do not establish tensor shape. Inheritance, unknown decorators and dynamic class bodies remain outside this analysis.

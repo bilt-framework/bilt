@@ -448,3 +448,48 @@ def test_helper_binding_does_not_infer_shadowed_calls_or_function_attributes() -
     )
     assert migrate_source(source, _RULES).source == source
     assert not _diagnostics(source)
+
+
+def test_system_field_evidence_from_constructor_return_and_parameter() -> None:
+    source = (
+        "from bilt import Interface, Quantity, QuantityTensor, field, system\n"
+        "type Mass = QuantityTensor\n"
+        "@system\n"
+        "class Model(metaclass=Interface):\n"
+        "    mass: Mass = field()\n"
+        "    ambiguous: Quantity | QuantityTensor = field()\n"
+        "def load() -> Model:\n"
+        "    return Model()\n"
+        "def read(model: Model):\n"
+        "    return model.mass.domain.dims, model.ambiguous.domain.dims\n"
+        "result = Model().mass.domain.dims, load().mass.domain.dims\n"
+    )
+    expected = source.replace("mass.domain.dims", "mass.domain.axes")
+    assert migrate_source(source, _RULES).source == expected
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."] * 3
+    assert not _diagnostics(expected)
+
+
+def test_explicit_type_alias_is_not_a_constructor() -> None:
+    source = (
+        "from bilt import QuantityTensor\n"
+        "type Mass = QuantityTensor\n"
+        "def read(mass: Mass):\n"
+        "    return mass.domain.dims\n"
+        "result = Mass().domain.dims\n"
+    )
+    expected = source.replace("mass.domain.dims", "mass.domain.axes")
+    assert migrate_source(source, _RULES).source == expected
+    assert len(_diagnostics(source)) == 1
+
+
+@pytest.mark.parametrize("decorator", ("@other", "@system\\n@other", ""))
+def test_unknown_system_declarations_do_not_supply_field_evidence(decorator: str) -> None:
+    source = (
+        "from bilt import QuantityTensor, system\n"
+        + decorator.replace("\\n", "\n")
+        + "\nclass Model:\n    mass: QuantityTensor\n"
+        "result = Model().mass.domain.dims\n"
+    )
+    assert migrate_source(source, _RULES).source == source
+    assert not _diagnostics(source)

@@ -32,3 +32,16 @@ def test_circular_export_aliases_are_not_evidence() -> None:
     exports = build_exports([first, second])
     assert resolve_export("first.value", exports) is None or "first.value" not in exports
     assert resolve_export("second.value", exports) is None or "second.value" not in exports
+
+
+def test_project_exports_preserve_system_field_evidence() -> None:
+    producer = _source(
+        "pkg.producer",
+        "from bilt import QuantityTensor, system\n"
+        "type Mass = QuantityTensor\n"
+        "@system\nclass Model:\n    mass: Mass\n"
+        "def load() -> Model:\n    return Model()\n",
+    )
+    consumer = _source("pkg.consumer", "from .producer import load\nresult = load().mass\n")
+    exports = build_exports([consumer, producer])
+    assert resolve_export("pkg.consumer.result", exports) == InferredKind("bilt.QuantityTensor")
