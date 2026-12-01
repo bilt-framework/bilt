@@ -17,7 +17,7 @@ from bilt.core._structural_analysis._compact_incidence import (
     build_compact_incidence,
 )
 from bilt.symbolic._atoms import ADD, MUL
-from bilt.symbolic._dimensions import coordinate_axis, dim
+from bilt.symbolic._axes import axis, coordinate_axis
 from bilt.symbolic._domains import domain
 from bilt.symbolic._tree import (
     Tree,
@@ -28,8 +28,8 @@ from bilt.symbolic._tree import (
     symbol_tree,
 )
 
-SOURCE = dim("source")
-TARGET = dim("target")
+SOURCE = axis("source")
+TARGET = axis("target")
 
 
 def _registry(*, source: int = 3, target: int = 2) -> DomainRegistry:

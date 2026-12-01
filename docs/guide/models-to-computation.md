@@ -590,8 +590,8 @@ Separating the **model** from the **computation plan** lets the same model suppo
 
 So far, all of our values have been simple scalars.
 
-Real engineering models quickly need values that vary over time, location, operating point, or other dimensions.
+Real engineering models quickly need values that vary over time, location, operating point, or other axes.
 
-The next chapter introduces **dimensions, domains and tensors**, which let Bilt carry these same modelling ideas beyond scalar values.
+The next chapter introduces **axes, domains and tensors**, which let Bilt carry these same modelling ideas beyond scalar values.
 
-[← Transforms and implementations](transforms-and-implementations.md) · [Index](../index.md) · [Dimensions, domains and tensors →](dimensions-domains-and-tensors.md)
+[← Transforms and implementations](transforms-and-implementations.md) · [Index](../index.md) · [Axes, domains and tensors →](dimensions-domains-and-tensors.md)

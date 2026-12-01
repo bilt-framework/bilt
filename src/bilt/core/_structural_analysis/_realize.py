@@ -156,12 +156,12 @@ def _check_equation_domains(
         if required is None or name not in known:
             continue
         actual = known[name]
-        missing = tuple(dim for dim in required.dims if dim not in actual.dims)
+        missing = tuple(named_axis for named_axis in required.axes if named_axis not in actual.axes)
         if missing:
             message = (
                 f"Equation {step.operation.__bilt_name__!r} requires port {name!r} "
                 f"to include {required}, but inferred {actual}; "
-                f"missing dimensions: {', '.join(map(str, missing))}."
+                f"missing axes: {', '.join(map(str, missing))}."
             )
             raise BiltEquationDomainRequirementError(message)
 

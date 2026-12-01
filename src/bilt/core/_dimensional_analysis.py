@@ -7,7 +7,7 @@ import typing
 
 from bilt.core._errors import BiltEquationDimensionalityError
 from bilt.symbolic import _atoms as ops
-from bilt.symbolic._atoms import CoordinateType, DimensionType, FloatType, IntType, QuantityType, SymbolType
+from bilt.symbolic._atoms import CoordinateType, FloatType, IntType, NamedAxisType, QuantityType, SymbolType
 from bilt.units._errors import BiltDimensionalityError
 from bilt.units.dimensions import DIMENSIONLESS
 
@@ -52,7 +52,7 @@ def _leaf(tree: Tree, dimensionalities: collections.abc.Mapping[str, Dimension])
         return DIMENSIONLESS if tree.head.value != 0 else None
     if tree.head.atom_type is QuantityType:
         return typing.cast("tuple[float, Dimension, bool]", tree.head.value)[1]
-    if tree.head.atom_type in (DimensionType, CoordinateType):
+    if tree.head.atom_type in (NamedAxisType, CoordinateType):
         return None
     msg = f"Cannot work out the dimensionality of symbolic leaf {tree.head!r}."
     raise NotImplementedError(msg)

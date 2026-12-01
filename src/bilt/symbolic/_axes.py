@@ -1,9 +1,9 @@
 __all__ = [
+    "Axis",
     "Coordinate",
     "CoordinateAxis",
-    "Dim",
+    "axis",
     "coordinate_axis",
-    "dim",
 ]
 
 import dataclasses
@@ -17,8 +17,8 @@ type Coordinate = str | int | float | dt.date | dt.datetime
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Dim:
-    """A named symbolic tensor dimension."""
+class Axis:
+    """A named symbolic tensor axis."""
 
     name: str
 
@@ -28,26 +28,26 @@ class Dim:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class CoordinateAxis:
-    """Ordered coordinates associated with a symbolic dimension."""
+    """Ordered coordinates associated with a symbolic axis."""
 
-    dimension: Dim
+    axis: Axis
     coordinates: tuple[Coordinate, ...]
 
     def __len__(self) -> int:
         return len(self.coordinates)
 
 
-def dim(name: str) -> Dim:
-    """Create a named symbolic dimension."""
-    return Dim(name)
+def axis(name: str) -> Axis:
+    """Create a named symbolic axis."""
+    return Axis(name)
 
 
 def coordinate_axis(
-    dimension: Dim,
+    axis: Axis,
     coordinates: collections.abc.Iterable[Coordinate],
 ) -> CoordinateAxis:
-    """Associate ordered coordinate values with a dimension."""
+    """Associate ordered coordinate values with an axis."""
     return CoordinateAxis(
-        dimension=dimension,
+        axis=axis,
         coordinates=tuple(coordinates),
     )

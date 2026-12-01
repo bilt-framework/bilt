@@ -29,7 +29,7 @@ nav = [
         { "Equations and acausal modelling" = "guide/equations-and-acausal-modelling.md" },
         { "Transforms and implementations" = "guide/transforms-and-implementations.md" },
         { "Models to computation" = "guide/models-to-computation.md" },
-        { "Dimensions, domains and tensors" = "guide/dimensions-domains-and-tensors.md" },
+        { "Axes, domains and tensors" = "guide/dimensions-domains-and-tensors.md" },
         { "Systems of systems" = "guide/systems-of-systems.md" },
         { "Coupled systems" = "guide/coupled-systems.md" },
         { "Backends" = "guide/backends.md" },
@@ -57,7 +57,7 @@ nav = [
             {"Two-shaft gas turbine" = "worked_examples/two-shaft-gas-turbine.md"},
         ] },
 
-        { "Dimensions, domains and tensors" = [
+        { "Axes, domains and tensors" = [
             {"Battery-electric mission uncertainty analysis" = "worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md"},
         ] },
 

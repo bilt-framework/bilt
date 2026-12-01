@@ -10,7 +10,7 @@ from bilt import (
     Number,
     Quantity,
     Tensor,
-    dim,
+    axis,
     equation,
     field,
     system,
@@ -212,10 +212,10 @@ def test_unexpected_compiler_errors_are_not_treated_as_alternative_routes(monkey
 
 
 def test_tensor_cross_boundary_blocks_broadcast_scalar_inputs(backend: Backend) -> None:
-    time = dim("time")
+    time = axis("time")
     result = _crossing().evaluate({"inner.p": tensor([10.0, 12.0], over=time), "q": 2.0}, "inner.x", backend)
     assert isinstance(result, Tensor)
-    assert result.domain.dims == (time,)
+    assert result.domain.axes == (time,)
     np.testing.assert_allclose(result.values, [6.0, 7.0], rtol=1e-5)
 
 
@@ -335,7 +335,7 @@ def test_programming_error_in_an_ordered_transform_is_not_retried(monkeypatch: p
 
 def test_unrelated_tensor_input_does_not_add_axes_to_a_scalar_block(backend: Backend) -> None:
     result = _crossing().evaluate(
-        {"inner.p": 10.0, "q": 2.0, "raw": tensor([1.0, 2.0], over=dim("unrelated"))}, "inner.x", backend
+        {"inner.p": 10.0, "q": 2.0, "raw": tensor([1.0, 2.0], over=axis("unrelated"))}, "inner.x", backend
     )
     assert np.asarray(result).shape == ()
     assert result == pytest.approx(6.0)

@@ -1,4 +1,4 @@
-# Dimensions, domains and tensors
+# Axes, domains and tensors
 
 For constructors, reductions, indexing and their current limitations, see the [Tensor API reference](../api/tensors.md). For quantity-related type annotations, see [Quantity annotations and typing](../api/quantity-annotations.md).
 
@@ -14,35 +14,35 @@ temperature[time]
 demand[location, time]
 ```
 
-Bilt represents these values using **tensors** over named **dimensions**. We will use a simple aircraft energy model to see how a scalar equation can be used across a range of routes and technologies.
+Bilt represents these values using **tensors** over named **axes**. We will use a simple aircraft energy model to see how a scalar equation can be used across a range of routes and technologies.
 
-## Dimensions give axes names
+## Give array axes names
 
 In NumPy, an array has a shape, such as `(3, 2)`. That tells us how many elements lie along each axis, but not what those axes mean.
 
 Perhaps the shape describes three routes and two technologies. Or it could describe three engines and two operating points. Those are very different things.
 
-In Bilt, we can give dimensions explicit names:
+In Bilt, we can give axes explicit names:
 
 ```python exec="on" source="above" session="domains-tensors"
-from bilt import dim, domain, tensor
+from bilt import axis, domain, tensor
 
-route = dim("route")
-technology = dim("technology")
+route = axis("route")
+technology = axis("technology")
 ```
 
-A dimension identifies one direction in which a value may vary. A domain is an ordered collection of dimensions:
+An axis identifies one direction in which a value may vary. A domain is an ordered collection of axes:
 
 ```python exec="on" source="above" session="domains-tensors"
 route_technology = domain(route, technology)
-assert route_technology.dims == (route, technology)
+assert route_technology.axes == (route, technology)
 ```
 
-The distinction becomes important when different values vary over different sets of dimensions.
+The distinction becomes important when different values vary over different sets of axes.
 
 ## Tensors carry values over a domain
 
-A Bilt **tensor** combines concrete values with the dimensions they vary over. Suppose we want to consider three route distances and two aircraft technologies.
+A Bilt **tensor** combines concrete values with the axes they vary over. Suppose we want to consider three route distances and two aircraft technologies.
 
 ```python exec="on" source="above" session="domains-tensors"
 distances = tensor([500.0, 1000.0, 2000.0], over=route)
@@ -60,7 +60,7 @@ The numbers still live in ordinary arrays. The domain tells Bilt what each axis 
 
 ## Scalars have a domain too
 
-A scalar is simply a value that does not vary over any dimensions. Its domain is empty: `()`.
+A scalar is simply a value that does not vary over any axes. Its domain is empty: `()`.
 
 We can start with an ordinary relationship:
 
@@ -106,9 +106,9 @@ assert route_energy.domain == domain(route)
 assert route_energy.values.tolist() == [250.0, 500.0, 1000.0]
 ```
 
-The scalar intensity is applied to each route. The result varies over the route dimension.
+The scalar intensity is applied to each route. The result varies over the route axis.
 
-## Named dimensions make broadcasting explicit
+## Named axes make broadcasting explicit
 
 Now supply both tensors:
 
@@ -149,7 +149,7 @@ See [Quantity annotations and typing](../api/quantity-annotations.md#minimum-dom
 
 ## Broadcasting rules
 
-Bilt broadcasting follows dimension names rather than axis positions.
+Bilt broadcasting follows axis names rather than axis positions.
 
 A few simple rules cover most cases:
 
@@ -167,7 +167,7 @@ A scalar can be combined with any domain:
     → (time)
 ```
 
-If one value is missing a dimension, it is broadcast across that dimension:
+If one value is missing an axis, it is broadcast across that axis:
 
 ```text
 (time) + (location, time)
@@ -181,23 +181,23 @@ Partially overlapping domains are combined:
     → (location, time, scenario)
 ```
 
-Shared dimensions are aligned by name. Their original axis positions do not need to match.
+Shared axes are aligned by name. Their original axis positions do not need to match.
 
-There is one important restriction: if two values share a dimension, they must agree about that dimension during the evaluation. Bilt will not silently treat two incompatible definitions of `time`, for example, as though they were the same axis.
+There is one important restriction: if two values share an axis, they must agree about that axis during the evaluation. Bilt will not silently treat two incompatible definitions of `time`, for example, as though they were the same axis.
 
-For most model code, this means thinking about **which dimensions a value varies over**, rather than manually arranging array axes to make broadcasting work.
+For most model code, this means thinking about **which axes a value varies over**, rather than manually arranging array axes to make broadcasting work.
 
-The result axes follow the evaluation's dimension binding order. Inspect the result's `domain` rather than assuming an axis position. See the [Tensor API](../api/tensors.md#construction-and-inspection).
+The result axes follow the evaluation's axis binding order. Inspect the result's `domain` rather than assuming an axis position. See the [Tensor API](../api/tensors.md#construction-and-inspection).
 
 ## The relationship can stay simple
 
 The same energy equation has now answered three questions: one flight, three routes for one technology, and every combination of routes and technologies.
 
-The dimensions belong to the values. The equation describes how those values are related.
+The axes belong to the values. The equation describes how those values are related.
 
-This is useful when the same engineering model is used for a single design point, a parameter sweep or an uncertainty analysis. Additional named dimensions do not require changes to a pointwise equation.
+This is useful when the same engineering model is used for a single design point, a parameter sweep or an uncertainty analysis. Additional named axes do not require changes to a pointwise equation.
 
-## Reduce over a named dimension
+## Reduce over a named axis
 
 Sometimes we want a summary rather than every combination. For example, we can calculate the mean energy across the three routes, retaining one value for each technology.
 
@@ -225,7 +225,7 @@ assert average.domain == domain(technology)
 np.testing.assert_allclose(average.values, [1750.0 / 3.0, 2800.0 / 3.0])
 ```
 
-A reduction removes the named dimension. Here the input domain is `(route, technology)` and the result domain is `(technology,)`.
+A reduction removes the named axis. Here the input domain is `(route, technology)` and the result domain is `(technology,)`.
 
 This is an unweighted mean over the three example routes, not a fleet-weighted energy estimate. Use the appropriate aggregation for the engineering question.
 
@@ -248,15 +248,15 @@ assert selected.domain == domain(technology)
 assert selected.values.tolist() == [500.0, 800.0]
 ```
 
-The index is zero-based. Like a reduction, selection removes one dimension. We use `Tensor` parameters in these equations because they call named tensor methods, rather than just pointwise arithmetic.
+The index is zero-based. Like a reduction, selection removes one axis. We use `Tensor` parameters in these equations because they call named tensor methods, rather than just pointwise arithmetic.
 
 These methods are symbolic operations in Bilt equations. Outside a model, use the returned tensor's `values` array for ordinary numerical operations.
 
-## Dimensions also have extents
+## Axes also have extents
 
 Knowing that a tensor varies over `time` is not enough to store concrete data.
 
-Bilt also needs to know how large that dimension is.
+Bilt also needs to know how large that axis is.
 
 For example:
 
@@ -277,7 +277,7 @@ therefore has shape:
 (2, 3)
 ```
 
-During an evaluation, Bilt keeps track of the concrete dimensions being used and checks that values which share a dimension agree about its extent.
+During an evaluation, Bilt keeps track of the concrete axes being used and checks that values which share an axis agree about its extent.
 
 If one value says:
 
@@ -291,11 +291,11 @@ while another says:
 time → 5
 ```
 
-they cannot silently represent the same `time` dimension in that evaluation.
+they cannot silently represent the same `time` axis in that evaluation.
 
 Catching that mismatch early is preferable to letting incompatible arrays make their way further into the model.
 
-## Coordinates give dimensions concrete meaning
+## Coordinates give axes concrete meaning
 
 Sometimes an extent is all we need. Often we also care which coordinate each position represents.
 
@@ -308,7 +308,7 @@ route_axis = coordinate_axis(route, ("short", "medium", "long"))
 assert route_axis.coordinates == ("short", "medium", "long")
 ```
 
-The dimension still identifies the axis, while the coordinate axis tells us what the individual positions along it mean.
+The named axis identifies a direction, while the coordinate axis tells us what the individual positions along it mean.
 
 Creating a coordinate axis does not bind it to a model evaluation. Public coordinate binding is not yet available, so for now resolve a label to its integer position before using positional selection:
 
@@ -318,7 +318,7 @@ assert route_axis.coordinates.index("medium") == 1
 
 This is the position used in the `isel(route, 1)` equation above. Coordinate labels can also be numbers or dates. See [Coordinate axes](../api/tensors.md#coordinate-axes) for the supported types.
 
-## Shared dimensions need to agree
+## Shared axes need to agree
 
 Suppose two values both vary over `time`:
 
@@ -343,7 +343,7 @@ while the other represented:
 
 simply because both arrays happened to contain three elements.
 
-Bilt tracks the extents and any explicitly bound coordinate axes during evaluation. It cannot infer the labels of an unlabelled array: the caller must ensure that the values use the same coordinate order when sharing a dimension.
+Bilt tracks the extents and any explicitly bound coordinate axes during evaluation. It cannot infer the labels of an unlabelled array: the caller must ensure that the values use the same coordinate order when sharing an axis.
 
 This is one of the main reasons Bilt uses named domains rather than treating tensors as bare arrays.
 
@@ -368,7 +368,7 @@ pressure    : (location, time)
 
 but they remain different model values.
 
-Likewise, the same dimension may be shared by many values:
+Likewise, the same axis may be shared by many values:
 
 ```text
 temperature[time]
@@ -403,7 +403,7 @@ and produce something over:
 
 That may be perfectly valid.
 
-Another route might contain values that disagree about the concrete extent or coordinates of a shared dimension.
+Another route might contain values that disagree about the concrete extent or coordinates of a shared axis.
 
 That route is not valid for the current evaluation.
 
@@ -424,7 +424,7 @@ execution
 
 The important point for model authors is simpler:
 
-> Missing dimensions can broadcast. Shared dimensions align by name and must be compatible.
+> Missing axes can broadcast. Shared axes align by name and must be compatible.
 
 ## From tensors to larger systems
 

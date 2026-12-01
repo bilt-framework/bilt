@@ -7,13 +7,13 @@ from bilt.core._system._lowering_and_lifting import (
     generate_lifting_plan,
     lift_output,
 )
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import domain
 
 
 def test_lift_output_squeezes_reduced_dimension() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     with EvaluationContext() as evaluation:
         evaluation.domains.bind_all(
@@ -48,7 +48,7 @@ def test_lift_output_squeezes_reduced_dimension() -> None:
 
 
 def test_lift_output_squeezes_all_dimensions_for_scalar() -> None:
-    time = Dim("time")
+    time = Axis("time")
 
     with EvaluationContext() as evaluation:
         evaluation.domains.bind_all(

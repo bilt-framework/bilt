@@ -6,7 +6,7 @@ from bilt.core._tensors._expression_lowering import (
 )
 from bilt.errors import BiltSymbolicLoweringError, BiltTensorDomainError
 from bilt.symbolic._atoms import ISEL, MAX, MEAN, MIN, PROD, SUM, Atom
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import domain
 from bilt.symbolic._expressions import Expr, tensor_symbol_expr
 from bilt.symbolic._operator_semantics import describe_expression
@@ -27,8 +27,8 @@ def test_reduction_lowers_dimension_to_canonical_axis(
     method_name: str,
     operator: Atom,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     actual = lower_expression(
@@ -46,8 +46,8 @@ def test_reduction_lowers_dimension_to_canonical_axis(
 
 
 def test_mean_uses_canonical_axis_not_local_domain_position() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     actual = lower_expression(
@@ -63,7 +63,7 @@ def test_mean_uses_canonical_axis_not_local_domain_position() -> None:
 
 
 def test_mean_over_only_dimension_returns_scalar_domain() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     actual = lower_expression(
@@ -79,8 +79,8 @@ def test_mean_over_only_dimension_returns_scalar_domain() -> None:
 
 
 def test_mean_rejects_dimension_not_in_value_domain() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     with pytest.raises(BiltTensorDomainError):
@@ -94,8 +94,8 @@ def test_mean_rejects_dimension_not_in_value_domain() -> None:
 
 
 def test_mean_lowers_inside_arithmetic_expression() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
     offset = Expr.symbol("offset")
 
@@ -117,12 +117,12 @@ def test_mean_lowers_inside_arithmetic_expression() -> None:
 
 
 def test_lowered_expression_rejects_symbolic_dimension() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     with pytest.raises(
         BiltSymbolicLoweringError,
-        match="cannot contain symbolic dimensions",
+        match="cannot contain symbolic axes",
     ):
         LoweredExpression(
             tree=value.mean(time).rep,
@@ -131,8 +131,8 @@ def test_lowered_expression_rejects_symbolic_dimension() -> None:
 
 
 def test_isel_lowers_dimension_to_canonical_axis() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     actual = lower_expression(
@@ -151,8 +151,8 @@ def test_isel_lowers_dimension_to_canonical_axis() -> None:
 
 
 def test_isel_uses_canonical_axis() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     actual = lower_expression(
@@ -170,8 +170,8 @@ def test_isel_uses_canonical_axis() -> None:
 @pytest.mark.parametrize("method_name", ("mean", "sum", "min", "max", "prod"))
 def test_reduction_uses_same_domain_as_shared_semantics(method_name: str) -> None:
     """Nested operator descriptions and executable lowering agree."""
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
     expression = getattr(value + 1, method_name)(time)
     domains = {"value": domain(location, time)}
@@ -187,7 +187,7 @@ def test_reduction_uses_same_domain_as_shared_semantics(method_name: str) -> Non
 
 def test_dynamic_index_preserves_existing_lowering_behaviour() -> None:
     """A symbolic integer index is resolved at execution, not structural analysis."""
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
     expression = value.isel(time, Expr.symbol("index"))
     lowered = lower_expression(
@@ -201,8 +201,8 @@ def test_dynamic_index_preserves_existing_lowering_behaviour() -> None:
 
 
 def test_domain_semantics_for_nested_broadcast_and_reduction() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
     expression = (value * Expr.symbol("factor") + Expr.symbol("offset")).sum(time)
     symbol_domains = {

@@ -510,4 +510,4 @@ A subsystem boundary does not always define an independent calculation. A parent
 
 Bilt's structural analyser can retain those component equations in one supported linear block, preserving each child instance's identity. See [Coupled systems](coupled-systems.md) and the [recuperated gas turbine](../worked_examples/two-shaft-gas-turbine.md#14-close-the-loop-with-recuperation).
 
-[← Dimensions, domains and tensors](dimensions-domains-and-tensors.md) · [Index](../index.md) · [Coupled systems →](coupled-systems.md)
+[← Axes, domains and tensors](dimensions-domains-and-tensors.md) · [Index](../index.md) · [Coupled systems →](coupled-systems.md)

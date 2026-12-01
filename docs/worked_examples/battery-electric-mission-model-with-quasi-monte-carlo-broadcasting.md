@@ -68,7 +68,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.stats import beta, lognorm, norm, qmc
 
-from bilt import Dim, Quantity, tensor
+from bilt import Axis, Quantity, tensor
 from bilt.units import UNITLESS, kilogram, kilometer, kilowatthour, tonne
 
 
@@ -311,13 +311,13 @@ These plots are primarily a sanity check: the Sobol points are generated in the 
 
 This is the key Bilt step.
 
-We create four dimensions and attach them to the inputs. The engineering transforms do not change; only the values carry information about where they vary.
+We create four axes and attach them to the inputs. The engineering transforms do not change; only the values carry information about where they vary.
 
 ```python exec="on" source="above" session="qmc"
-scramble = Dim("scramble")
-sample = Dim("sample")
-route = Dim("route")
-payload_case = Dim("payload_case")
+scramble = Axis("scramble")
+sample = Axis("sample")
+route = Axis("route")
+payload_case = Axis("payload_case")
 
 distances_km = np.array([150.0, 250.0, 350.0, 450.0, 550.0, 650.0])
 payloads_t = np.array([2.0, 4.0, 6.0, 8.0])
@@ -649,4 +649,4 @@ None of those changes requires adding a model loop over the new cases.
 
 Bilt supports named reductions inside model relationships, for example `values.mean(sample)` in an equation. Here the feasibility mask and scramble-level uncertainty estimates are calculated outside the model using NumPy. The concrete tensors do not provide general eager named reductions. See the [Tensor API](../api/tensors.md#reductions) for supported operations.
 
-[Dimensions, domains and tensors](../guide/dimensions-domains-and-tensors.md) · [Worked examples](../index.md#worked-examples)
+[Axes, domains and tensors](../guide/dimensions-domains-and-tensors.md) · [Worked examples](../index.md#worked-examples)

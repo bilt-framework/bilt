@@ -51,7 +51,9 @@ def generate_lifting_plan(
     canonical_order = current_evaluation().canonical_order
     return LiftingPlan(
         output_domain=canonicalized(output_domain, canonical_order),
-        squeezed_axes=tuple(axis for axis, dim in enumerate(canonical_order.dims) if dim not in output_domain.dims),
+        squeezed_axes=tuple(
+            axis for axis, named_axis in enumerate(canonical_order.axes) if named_axis not in output_domain.axes
+        ),
         output_unit=None if output_declaration is None else output_declaration.coherent_unit,
         tensor_required=output_declaration is not None and output_declaration.over_a_domain,
     )
@@ -63,7 +65,7 @@ def lift_output(output_value: object, lifting_plan: LiftingPlan) -> _TensorBase 
     if lifting_plan.should_lift_into_tensor:
         output_value = tensor(
             output_value,
-            over=lifting_plan.output_domain.domain.dims,
+            over=lifting_plan.output_domain.domain.axes,
             unit=lifting_plan.output_unit,
         )
     elif lifting_plan.output_unit is not None:

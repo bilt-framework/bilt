@@ -12,7 +12,7 @@ from bilt.core._to_ast import (
     SUM_INTRINSIC_NAME,
     _tree_to_ast_expr,
 )
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import domain
 from bilt.symbolic._expressions import Expr, tensor_symbol_expr
 
@@ -31,8 +31,8 @@ def test_reduction_lowers_to_backend_intrinsic(
     method_name: str,
     intrinsic_name: str,
 ) -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     lowered = lower_expression(
@@ -65,8 +65,8 @@ def test_reduction_lowers_to_backend_intrinsic(
 
 
 def test_mean_lowers_inside_arithmetic_expression() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
     offset = Expr.symbol("offset")
 
@@ -93,7 +93,7 @@ def test_mean_lowers_inside_arithmetic_expression() -> None:
 
 
 def test_isel_lowers_to_backend_intrinsic() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     lowered = lower_expression(

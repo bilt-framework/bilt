@@ -26,18 +26,18 @@ from bilt import (
     Interface,
     Quantity,
     Tensor,
-    dim,
     domain,
     equation,
     field,
     system,
     tensor,
 )
+from bilt import axis as make_axis
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCallable, BackendCase
     from bilt.core._evaluation_request import EvaluationRequest
-    from bilt.symbolic._dimensions import Dim
+    from bilt.symbolic._axes import Axis
 
 # Tutorial publishes the exact rational result (-232, 129, 19)/25.
 DENSE_A = np.array([[1.0, 3.0, 5.0], [2.0, 5.0, 1.0], [2.0, 3.0, 8.0]])
@@ -78,8 +78,8 @@ INTEL_X = np.array(
         [0.57, 0.11, 4.04],
     ]
 )
-BATCH = dim("reference_case")
-RHS = dim("right_hand_side")
+BATCH = make_axis("reference_case")
+RHS = make_axis("right_hand_side")
 
 
 @pytest.fixture(params=(PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
@@ -155,7 +155,7 @@ def _evaluate(
     outputs: tuple[str, ...],
     backend: Backend,
     *,
-    axis: Dim | None = None,
+    axis: Axis | None = None,
 ) -> np.ndarray:
     values = []
     for output in outputs:

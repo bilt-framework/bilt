@@ -8,28 +8,28 @@ from bilt.core._structural_analysis._domain_inference import infer_linear_domain
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.errors import BiltTensorDomainError
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain, domain, union
 from bilt.symbolic._expressions import Expr, tensor_symbol_expr
 
 if typing.TYPE_CHECKING:
     from bilt.symbolic._tree import Tree
 
-A = Dim("a")
-B = Dim("b")
+A = Axis("a")
+B = Axis("b")
 
 
 def _reference_layouts(
     rows: tuple[tuple[Tree, Tree], ...], known: dict[str, Domain], hints: dict[str, Domain], canonical: Domain
 ) -> list[dict[str, Domain]]:
     domains = [
-        Domain(tuple(dim for dim, enabled in zip(canonical.dims, flags, strict=True) if enabled))
-        for flags in itertools.product((False, True), repeat=len(canonical.dims))
+        Domain(tuple(axis for axis, enabled in zip(canonical.axes, flags, strict=True) if enabled))
+        for flags in itertools.product((False, True), repeat=len(canonical.axes))
     ]
     valid = []
     for x, y in itertools.product(domains, repeat=2):
         candidate = {"x": x, "y": y}
-        if any(set(candidate[name].dims) != set(hint.dims) for name, hint in hints.items()):
+        if any(set(candidate[name].axes) != set(hint.axes) for name, hint in hints.items()):
             continue
         try:
             row_domains = [
@@ -41,13 +41,13 @@ def _reference_layouts(
                             ).domain
                             for tree in row
                         )
-                    ).dims
+                    ).axes
                 )
                 for row in rows
             ]
         except BiltTensorDomainError:
             continue
-        if collections.Counter(row_domains) == collections.Counter(frozenset(d.dims) for d in candidate.values()):
+        if collections.Counter(row_domains) == collections.Counter(frozenset(d.axes) for d in candidate.values()):
             valid.append(candidate)
     return valid
 
@@ -79,12 +79,12 @@ def test_inference_agrees_with_exhaustive_domain_lowering(canonical: Domain) -> 
         least = [
             layout
             for layout in valid
-            if all(set(layout[name].dims) <= set(other[name].dims) for other in valid for name in ("x", "y"))
+            if all(set(layout[name].axes) <= set(other[name].axes) for other in valid for name in ("x", "y"))
         ]
         if least:
             actual = infer_linear_domains(("x", "y"), rows, known, hints, canonical)
-            assert {name: set(value.dims) for name, value in actual.items()} == {
-                name: set(value.dims) for name, value in least[0].items()
+            assert {name: set(value.axes) for name, value in actual.items()} == {
+                name: set(value.axes) for name, value in least[0].items()
             }
         else:
             message = "Ambiguous" if valid else "No consistent"
@@ -139,7 +139,7 @@ def test_equal_named_dimension_instances_have_the_same_constraints() -> None:
     x = tensor_symbol_expr("x")
     y = tensor_symbol_expr("y")
     rows = (((x + y).tree, Expr.symbol("p").tree), ((x.sum(A) - y).tree, Expr.symbol("q").tree))
-    fresh_axis = Dim("a")
+    fresh_axis = Axis("a")
     assert fresh_axis == A
     assert fresh_axis is not A
     assert infer_linear_domains(

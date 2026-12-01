@@ -14,13 +14,13 @@ from bilt import (
     Quantity,
     QuantityTensor,
     Tensor,
-    dim,
     domain,
     equation,
     field,
     system,
     tensor,
 )
+from bilt import axis as make_axis
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
@@ -29,7 +29,7 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.errors import BiltLinearSolveError
-from bilt.symbolic._dimensions import coordinate_axis
+from bilt.symbolic._axes import coordinate_axis
 from bilt.units.dimensions import CURRENT, RESISTANCE, VOLTAGE
 from bilt.units.units import ampere, ohm, volt
 
@@ -38,9 +38,9 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend import Backend, BackendCallable
 
-TIME = dim("time")
-SITE = dim("site")
-BRANCH = dim("branch")
+TIME = make_axis("time")
+SITE = make_axis("site")
+BRANCH = make_axis("branch")
 OverTime = typing.Annotated[Tensor, domain(TIME)]
 Shared = typing.Annotated[Tensor, Domain.scalar()]
 Grid = typing.Annotated[Tensor, domain(SITE, TIME)]

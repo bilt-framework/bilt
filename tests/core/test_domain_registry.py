@@ -4,12 +4,13 @@ import pytest
 from bilt.core._domain_registry import DomainRegistry
 from bilt.core._tensors._tensors import tensor
 from bilt.errors import BiltDomainRegistryError
-from bilt.symbolic._dimensions import coordinate_axis, dim
+from bilt.symbolic._axes import axis as make_axis
+from bilt.symbolic._axes import coordinate_axis
 
 
 def test_registry_binds_domain_values() -> None:
-    location = dim("location")
-    time = dim("time")
+    location = make_axis("location")
+    time = make_axis("time")
 
     value = tensor(
         [
@@ -30,8 +31,8 @@ def test_registry_binds_domain_values() -> None:
 
 
 def test_registry_rejects_inconsistent_dimension_sizes() -> None:
-    first_time = dim("time")
-    second_time = dim("time")
+    first_time = make_axis("time")
+    second_time = make_axis("time")
 
     registry = DomainRegistry()
     registry.bind(tensor([1.0, 2.0], over=first_time))
@@ -46,7 +47,7 @@ def test_registry_rejects_inconsistent_dimension_sizes() -> None:
 
 
 def test_registry_binds_coordinate_axis() -> None:
-    location = dim("location")
+    location = make_axis("location")
     axis = coordinate_axis(
         location,
         ("London", "Manchester"),
@@ -64,7 +65,7 @@ def test_registry_binds_coordinate_axis() -> None:
 
 
 def test_registry_upgrades_size_binding_to_axis() -> None:
-    location = dim("location")
+    location = make_axis("location")
     axis = coordinate_axis(
         location,
         ("London", "Manchester"),
@@ -78,7 +79,7 @@ def test_registry_upgrades_size_binding_to_axis() -> None:
 
 
 def test_registry_accepts_equivalent_coordinate_axis() -> None:
-    location = dim("location")
+    location = make_axis("location")
 
     registry = DomainRegistry()
     registry.bind_axis(
@@ -98,7 +99,7 @@ def test_registry_accepts_equivalent_coordinate_axis() -> None:
 
 
 def test_registry_rejects_axis_with_inconsistent_size() -> None:
-    location = dim("location")
+    location = make_axis("location")
 
     registry = DomainRegistry()
     registry.bind_value(tensor([1.0, 2.0, 3.0], over=location))
@@ -116,7 +117,7 @@ def test_registry_rejects_axis_with_inconsistent_size() -> None:
 
 
 def test_registry_rejects_conflicting_coordinates() -> None:
-    location = dim("location")
+    location = make_axis("location")
 
     registry = DomainRegistry()
     registry.bind(
@@ -166,7 +167,7 @@ EXPECTED = [
 
 @pytest.mark.parametrize("index", range(len(COORDS)))  # pyright: ignore[reportDeprecated]
 def test_domain_registry_copes_with_float_coordinates(index: int) -> None:
-    time = dim("time")
+    time = make_axis("time")
 
     registry = DomainRegistry()
     registry.bind_axis(coordinate_axis(time, COORDS))

@@ -2,7 +2,7 @@ import typing
 
 import pytest
 
-from bilt import Interface, QuantityTensor, Tensor, dim, equation, field, system, transform
+from bilt import Interface, QuantityTensor, Tensor, axis, equation, field, system, transform
 from bilt.core._port_declaration import PortDeclaration
 from bilt.core._structural_analysis._linear_domains import equation_domain_hints
 from bilt.errors import BiltEquationDimensionalityError, BiltPortDeclarationError
@@ -518,7 +518,7 @@ def test_pointwise_equation_domain_hint_is_exact() -> None:
 
 
 def test_only_tensor_fields_can_require_a_minimum_domain() -> None:
-    time = dim("time")
+    time = axis("time")
 
     @system
     class TensorField(metaclass=Interface):
@@ -567,7 +567,7 @@ def test_a_dimensionality_bilt_cannot_read_raises_instead_of_being_dropped(
 
 
 def test_scalar_system_field_cannot_require_tensor_domain() -> None:
-    time = dim("time")
+    time = axis("time")
     annotation = typing.Annotated[Quantity, MASS, Domain((time,))]
     with pytest.raises(BiltPortDeclarationError, match="non-tensor quantity"):
         _system_field(annotation)

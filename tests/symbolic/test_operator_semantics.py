@@ -5,7 +5,8 @@ import pytest
 from bilt.core._domain_registry import DomainRegistry
 from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.symbolic._atoms import ADD, CONDITIONAL, MUL, NEG, POW, WHERE, axis
-from bilt.symbolic._dimensions import coordinate_axis, dim
+from bilt.symbolic._axes import axis as make_axis
+from bilt.symbolic._axes import coordinate_axis
 from bilt.symbolic._domains import domain
 from bilt.symbolic._expressions import Expr, conditional_expr
 from bilt.symbolic._operator_semantics import (
@@ -24,8 +25,8 @@ from bilt.symbolic._tree import (
     symbol_tree,
 )
 
-SOURCE = dim("source")
-TARGET = dim("target")
+SOURCE = make_axis("source")
+TARGET = make_axis("target")
 
 
 def _registry(*, source: int = 3, target: int = 2) -> DomainRegistry:
@@ -92,7 +93,7 @@ def test_label_selection_uses_bound_axis() -> None:
 
 
 def test_missing_or_out_of_range_selection_is_rejected() -> None:
-    with pytest.raises(BiltOperatorSemanticsError, match="absent dimension"):
+    with pytest.raises(BiltOperatorSemanticsError, match="absent axis"):
         describe_expression(
             isel_tree(symbol_tree("x"), SOURCE, int_tree(0)),
             {"x": domain(TARGET)},
@@ -101,7 +102,7 @@ def test_missing_or_out_of_range_selection_is_rejected() -> None:
         isel_tree(symbol_tree("x"), SOURCE, int_tree(3)),
         {"x": domain(SOURCE)},
     )
-    with pytest.raises(BiltOperatorSemanticsError, match="outside dimension"):
+    with pytest.raises(BiltOperatorSemanticsError, match="outside axis"):
         list(semantics.dependencies((), _registry()))
 
 

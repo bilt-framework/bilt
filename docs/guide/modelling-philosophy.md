@@ -80,9 +80,9 @@ Choosing an implementation selects the relationships and assumptions. Choosing a
 
 Physical units are part of the model. They let Bilt check dimensional consistency and convert compatible inputs, while making the meaning of quantities more explicit.
 
-Array dimensions matter too. A quantity may vary over time, location, technology or scenario. Bilt represents these axes through symbolic tensor dimensions and domains.
+Array axes matter too. A quantity may vary over time, location, technology or scenario. Bilt represents these axes through symbolic tensor axes and domains.
 
-For example, time-varying demand and a set of technology efficiencies can participate in the same calculation. Their named dimensions tell Bilt how to align and broadcast them, rather than leaving that relationship implicit in positional reshaping.
+For example, time-varying demand and a set of technology efficiencies can participate in the same calculation. Their named axes tell Bilt how to align and broadcast them, rather than leaving that relationship implicit in positional reshaping.
 
 The modeller supplies the meaning of each quantity and axis. Bilt handles the corresponding array mechanics.
 

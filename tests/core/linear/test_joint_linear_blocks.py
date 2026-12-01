@@ -12,7 +12,7 @@ from bilt import (
     Number,
     QuantityTensor,
     Tensor,
-    dim,
+    axis,
     equation,
     field,
     system,
@@ -38,9 +38,9 @@ if typing.TYPE_CHECKING:
     from bilt.core._model_constituent import BiltModelConstituent
 
 
-TIME = dim("time")
-SITE = dim("site")
-BRANCH = dim("branch")
+TIME = axis("time")
+SITE = axis("site")
+BRANCH = axis("branch")
 X = typing.Annotated[Tensor, domain(TIME)]
 Scalar = typing.Annotated[Tensor, Domain.scalar()]
 Grid = typing.Annotated[Tensor, domain(SITE, TIME)]
@@ -200,7 +200,7 @@ def test_conflicting_unknown_domain_hints_are_rejected(backend: Backend) -> None
 
 
 def test_unknown_dimensions_cannot_be_invented_from_unbound_axes(backend: Backend) -> None:
-    with pytest.raises(BiltExecutionPlanError, match="dimensions present in the block inputs"):
+    with pytest.raises(BiltExecutionPlanError, match="axes present in the block inputs"):
         _evaluate([balance, aggregate], {"p": tensor([2.0, 4.0], over=SITE), "q": 1.0}, "x", backend)
 
 

@@ -8,29 +8,29 @@ for an introduction, [Units API](units.md) for physical units, and
 
 | API | Meaning |
 | --- | --- |
-| `dim(name)` / `Dim(name)` | Named array dimension. Dimensions compare by name; use different names for independent axes. |
-| `domain(*dims)` / `Domain(dims=())` | Ordered domain with no repeated dimensions. |
+| `axis(name)` / `Axis(name)` | Named array axis. Axes compare by name; use different names for independent axes. |
+| `domain(*axes)` / `Domain(axes=())` | Ordered domain with no repeated axes. |
 | `domain()` / `Domain.scalar()` | Empty domain for scalar values. |
-| `as_domain(value)` | Convert a `Dim` or iterable of dimensions to a domain; return an existing domain unchanged. |
+| `as_domain(value)` | Convert an `Axis` or iterable of axes to a domain; return an existing domain unchanged. |
 | `tensor(values, *, over=None, domain=None, unit=None)` | Construct a tensor from array-like data. Supply either `over` or `domain` for non-scalar data. |
 | `tensor(value)` / `tensor(value, unit=unit)` | Rank-zero tensor. |
 | `t.values`, `t.shape`, `t.ndim` | NumPy array, shape and rank. |
-| `t.domain`, `t.domain.dims`, `t.domain.is_scalar` | Domain, ordered dimensions and scalar-domain flag. |
+| `t.domain`, `t.domain.axes`, `t.domain.is_scalar` | Domain, ordered axes and scalar-domain flag. |
 | `t.unit` | Physical unit of a `QuantityTensor`. |
-| `dimension.name` | Dimension name. |
+| `axis.name` | Axis name. |
 
 ```python exec="on" session="tensor-api" source="above"
-from bilt import dim, domain, tensor
+from bilt import axis, domain, tensor
 
-time = dim("time")
+time = axis("time")
 values = tensor([1.0, 3.0, 5.0], over=time)
 assert values.domain == domain(time)
 assert values.shape == (3,)
 ```
 
-Array rank must match the number of dimensions. During evaluation, shared
-dimensions must have equal lengths. Missing dimensions broadcast; shared ones
-align by name. Result axes follow the evaluation's dimension binding order.
+Array rank must match the number of axes. During evaluation, shared
+axes must have equal lengths. Missing axes broadcast; shared ones
+align by name. Result axes follow the evaluation's axis binding order.
 
 ## Units
 
@@ -48,25 +48,25 @@ quantities use coherent units; convert returned tensors for display.
 
 ## Reductions
 
-Use these methods in decorated relationships. Each takes one named dimension
+Use these methods in decorated relationships. Each takes one named axis
 present in the operand's domain and removes it from the result's domain.
 
 | Method | Result |
 | --- | --- |
-| `x.mean(dim)` | Arithmetic mean. |
-| `x.sum(dim)` | Sum. |
-| `x.min(dim)` | Minimum. |
-| `x.max(dim)` | Maximum. |
-| `x.prod(dim)` | Product. |
+| `x.mean(axis)` | Arithmetic mean. |
+| `x.sum(axis)` | Sum. |
+| `x.min(axis)` | Minimum. |
+| `x.max(axis)` | Maximum. |
+| `x.prod(axis)` | Product. |
 
 In unit-aware equations, mean/sum/min/max retain dimensionality and tags.
 `prod` requires a dimensionless operand; `sum` refuses absolute readings.
-Reducing the last dimension gives a scalar domain. Outputs declared
+Reducing the last axis gives a scalar domain. Outputs declared
 `QuantityTensor` remain rank-zero tensors; other scalar-domain outputs are numerical
 scalars or declared quantities.
 
 **Transforms:** use a single return statement, applying reductions directly to
-named parameters with a dimension captured by a global or closure name:
+named parameters with an axis captured by a global or closure name:
 
 ```python exec="off"
 from bilt import Tensor, transform
@@ -80,12 +80,12 @@ def averaged(values: Tensor) -> Tensor:
 ## Indexing
 
 Use selection in **equations**; `.isel()` and `.sel()` are not lowered in transforms.
-Both select one element along a dimension and remove that dimension from the result.
+Both select one element along an axis and remove that axis from the result.
 
 | Method | Selector |
 | --- | --- |
-| `x.isel(dim, index)` | Zero-based integer position or symbolic scalar integer expression. Valid negative positions count from the end. |
-| `x.sel(dim, coordinate)` | Literal coordinate, including a captured Python constant, on a bound coordinate axis. |
+| `x.isel(axis, index)` | Zero-based integer position or symbolic scalar integer expression. Valid negative positions count from the end. |
+| `x.sel(axis, coordinate)` | Literal coordinate, including a captured Python constant, on a bound coordinate axis. |
 
 `isel` delegates bounds handling to the backend; invalid-index behaviour may differ.
 `sel` requires a matching label. Coordinates may be strings, integers, floats,
@@ -95,9 +95,9 @@ Both select one element along a dimension and remove that dimension from the res
 
 | API | Meaning |
 | --- | --- |
-| `coordinate_axis(dimension, coordinates)` | Construct an axis from iterable labels. |
-| `CoordinateAxis(dimension, coordinates)` | Direct constructor with a coordinate tuple. |
-| `axis.dimension`, `axis.coordinates`, `len(axis)` | Dimension, labels and length. |
+| `coordinate_axis(axis, coordinates)` | Associate iterable coordinate labels with a named axis. |
+| `CoordinateAxis(axis, coordinates)` | Direct constructor with a coordinate tuple. |
+| `coordinates.axis`, `coordinates.coordinates`, `len(coordinates)` | Axis, labels and length. |
 
 Creating an axis does not bind it. Currently, bind coordinates through the
 internal evaluation context **before requesting calculated outputs**:
@@ -113,9 +113,9 @@ with EvaluationContext() as evaluation:
 
 ### Intermediate values
 
-Selection works on **named intermediate ports over known dimensions**.
-Dimensions, extents and coordinate axes must be established before calculation;
-Bilt cannot infer new dimensions or changed extents on the fly.
+Selection works on **named intermediate ports over known axes**.
+Axes, extents and coordinate axes must be established before calculation;
+Bilt cannot infer new axes or changed extents on the fly.
 
 Supported tensor arithmetic and reduction/selection expressions retain tensor
 methods in equations, so composed receivers such as `(weights*x+y).sum(time)`
@@ -150,8 +150,8 @@ Outside models, work with `t.values` for numerical operations.
 ## Conditional selection in equations
 
 Equations can use ordinary `if/elif/else` to select values using scalar or
-tensor comparisons. When the predicate varies over a named dimension, Bilt
-selects elementwise and broadcasts the predicate and branches by dimension name.
+tensor comparisons. When the predicate varies over a named axis, Bilt
+selects elementwise and broadcasts the predicate and branches by axis name.
 
 ```python exec="off"
 from bilt import equation
@@ -193,12 +193,12 @@ Import exceptions from `bilt.errors`.
 
 | Exception | Meaning / remedy |
 | --- | --- |
-| `BiltTensorDomainError` | Missing domain, rank mismatch, absent reduction/selection dimension or non-scalar selector. Check the tensor domain and arguments. |
-| `BiltInvalidDomainError` | Repeated dimension in a domain. |
-| `BiltDomainBindingError` | Conflicting dimension sizes/coordinates, unbound dimension, missing coordinate axis or missing label. |
-| `BiltDomainRegistryLockedError` | New dimension or coordinate binding attempted after dimension order was fixed. Establish bindings before calculation. |
+| `BiltTensorDomainError` | Missing domain, rank mismatch, absent reduction/selection axis or non-scalar selector. Check the tensor domain and arguments. |
+| `BiltInvalidDomainError` | Repeated axis in a domain. |
+| `BiltDomainBindingError` | Conflicting axis sizes/coordinates, unbound axis, missing coordinate axis or missing label. |
+| `BiltDomainRegistryLockedError` | New axis or coordinate binding attempted after axis order was fixed. Establish bindings before calculation. |
 | `BiltSymbolicLoweringError` | Invalid symbolic selection, such as a non-literal `sel` coordinate. |
-| `BiltEquationDimensionalityError` | Incompatible dimensions/tags or an invalid unit-aware reduction. |
+| `BiltEquationDimensionalityError` | Incompatible physical dimensions/tags or an invalid unit-aware reduction. |
 | `BiltUnitError` / `BiltDimensionalityError` | Missing unit or incompatible conversion. |
 | `TypeError` / `AttributeError` | Concrete model-only operation, or tensor method called on a plain symbolic expression. |
 | `NotImplementedError` | Concrete tensor arithmetic, or unsupported transform reduction form. Use direct parameter reductions in a single return expression. |

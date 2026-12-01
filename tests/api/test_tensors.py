@@ -7,7 +7,7 @@ import pytest
 from bilt import Quantity, QuantityTensor, Tensor, tensor
 from bilt.core._tensors._tensors import _QuantityTensor, _Tensor
 from bilt.errors import BiltDimensionalityError, BiltTensorDomainError, BiltUnitError
-from bilt.symbolic._dimensions import dim
+from bilt.symbolic._axes import axis
 from bilt.symbolic._domains import domain
 from bilt.units import (
     Unit,
@@ -33,7 +33,7 @@ def test_scalar_tensor() -> None:
 
 
 def test_tensor_over_dimension() -> None:
-    time = dim("time")
+    time = axis("time")
 
     result = tensor([1.0, 2.0], over=time)
 
@@ -50,7 +50,7 @@ def test_tensor_rejects_missing_domain() -> None:
 
 
 def test_tensor_rejects_incorrect_rank() -> None:
-    time = dim("time")
+    time = axis("time")
 
     with pytest.raises(
         BiltTensorDomainError,
@@ -63,7 +63,7 @@ def test_tensor_rejects_incorrect_rank() -> None:
 
 
 def test_tensor_rejects_over_and_domain() -> None:
-    time = dim("time")
+    time = axis("time")
 
     with pytest.raises(
         BiltTensorDomainError,
@@ -77,7 +77,7 @@ def test_tensor_rejects_over_and_domain() -> None:
 
 
 def test_tensor_arithmetic_is_not_implemented() -> None:
-    time = dim("time")
+    time = axis("time")
     left = tensor([1.0, 2.0], over=time)
     right = tensor([3.0, 4.0], over=time)
 
@@ -89,11 +89,11 @@ def test_tensor_arithmetic_is_not_implemented() -> None:
 
 
 def test_a_tensor_has_no_unit_by_default() -> None:
-    assert not isinstance(tensor([1.0, 2.0], over=dim("time")), Quantity)
+    assert not isinstance(tensor([1.0, 2.0], over=axis("time")), Quantity)
 
 
 def test_a_tensor_takes_a_unit_at_construction() -> None:
-    result = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    result = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     assert result.unit is gram
     np.testing.assert_array_equal(result.values, [1.0, 2.0])
@@ -107,7 +107,7 @@ def test_a_scalar_tensor_keeps_its_unit() -> None:
 
 
 def test_multiplying_an_unlabelled_tensor_by_a_unit_labels_it() -> None:
-    time = dim("time")
+    time = axis("time")
 
     result = tensor([1.0, 2.0], over=time) * gram
 
@@ -118,16 +118,16 @@ def test_multiplying_an_unlabelled_tensor_by_a_unit_labels_it() -> None:
 
 def test_a_unit_may_not_premultiply_an_unlabelled_tensor() -> None:
     with pytest.raises(TypeError):
-        gram * tensor([1.0, 2.0], over=dim("time"))
+        gram * tensor([1.0, 2.0], over=axis("time"))
 
 
 def test_an_unlabelled_tensor_may_not_be_divided_by_a_unit() -> None:
     with pytest.raises(TypeError):
-        tensor([1.0, 2.0], over=dim("time")) / gram
+        tensor([1.0, 2.0], over=axis("time")) / gram
 
 
 def test_multiplying_a_labelled_tensor_by_a_unit_composes_the_units() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     result = labelled * meter
 
@@ -136,7 +136,7 @@ def test_multiplying_a_labelled_tensor_by_a_unit_composes_the_units() -> None:
 
 
 def test_a_unit_premultiplying_a_labelled_tensor_composes_the_units() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     result = meter * labelled
 
@@ -145,7 +145,7 @@ def test_a_unit_premultiplying_a_labelled_tensor_composes_the_units() -> None:
 
 
 def test_dividing_a_labelled_tensor_by_a_unit_composes_the_units() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     result = labelled / second
 
@@ -154,14 +154,14 @@ def test_dividing_a_labelled_tensor_by_a_unit_composes_the_units() -> None:
 
 
 def test_a_unit_may_not_be_divided_by_a_tensor() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     with pytest.raises(NotImplementedError, match="Operations will be dispatched through an active backend"):
         gram / labelled
 
 
 def test_labelling_a_tensor_with_an_absolute_unit_composes_as_a_scalar_does() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     result = labelled * absolute_celsius
 
@@ -172,25 +172,25 @@ def test_labelling_a_tensor_with_an_absolute_unit_composes_as_a_scalar_does() ->
     "operand",
     (
         pytest.param(2.0, id="number"),
-        pytest.param(tensor([3.0, 4.0], over=dim("other")), id="tensor"),
+        pytest.param(tensor([3.0, 4.0], over=axis("other")), id="tensor"),
     ),
 )
 def test_tensor_multiplication_outside_the_unit_system_still_raises(operand: object) -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     with pytest.raises(NotImplementedError, match="Operations will be dispatched through an active backend"):
         labelled * typing.cast("float", operand)
 
 
 def test_negating_a_labelled_tensor_still_raises() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     with pytest.raises(NotImplementedError, match="Operations will be dispatched through an active backend"):
         _ = -labelled
 
 
 def test_converting_a_tensor_rescales_its_values() -> None:
-    time = dim("time")
+    time = axis("time")
     labelled = tensor([1000.0, 2000.0], over=time, unit=gram)
 
     result = labelled.convert_to(kilogram)
@@ -201,7 +201,7 @@ def test_converting_a_tensor_rescales_its_values() -> None:
 
 
 def test_converting_an_absolute_tensor_applies_the_offset() -> None:
-    labelled = tensor([0.0, 100.0], over=dim("time"), unit=absolute_celsius)
+    labelled = tensor([0.0, 100.0], over=axis("time"), unit=absolute_celsius)
 
     result = labelled.convert_to(absolute_kelvin)
 
@@ -210,7 +210,7 @@ def test_converting_an_absolute_tensor_applies_the_offset() -> None:
 
 
 def test_converting_a_tensor_to_its_own_absolute_unit_leaves_it_alone() -> None:
-    labelled = tensor([2020.0, 2021.0], over=dim("time"), unit=absolute_year)
+    labelled = tensor([2020.0, 2021.0], over=axis("time"), unit=absolute_year)
 
     result = labelled.convert_to(absolute_year)
 
@@ -219,28 +219,28 @@ def test_converting_a_tensor_to_its_own_absolute_unit_leaves_it_alone() -> None:
 
 
 def test_converting_a_tensor_to_a_wrong_dimensionality_raises() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=gram)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=gram)
 
     with pytest.raises(BiltDimensionalityError):
         labelled.convert_to(meter)
 
 
 def test_converting_a_tensor_between_absolute_and_relative_raises() -> None:
-    labelled = tensor([1.0, 2.0], over=dim("time"), unit=absolute_celsius)
+    labelled = tensor([1.0, 2.0], over=axis("time"), unit=absolute_celsius)
 
     with pytest.raises(BiltUnitError):
         labelled.convert_to(kelvin)
 
 
 def test_converting_an_unlabelled_tensor_raises_and_names_the_label() -> None:
-    unlabelled = tensor([1.0, 2.0], over=dim("time"))
+    unlabelled = tensor([1.0, 2.0], over=axis("time"))
 
     with pytest.raises(BiltUnitError, match=r"tensor\(\.\.\., unit=\.\.\.\)"):
         typing.cast("_Tensor", unlabelled).convert_to(kilogram)
 
 
 def test_typed_tensor_factory_and_magnitude_contract() -> None:
-    varied = tensor([1000.0, 2000.0], over=dim("time"), unit=gram)
+    varied = tensor([1000.0, 2000.0], over=axis("time"), unit=gram)
     typing.assert_type(varied, QuantityTensor)
     typing.assert_type(varied.unit, Unit)
     typing.assert_type(varied.value, Tensor)
@@ -249,14 +249,14 @@ def test_typed_tensor_factory_and_magnitude_contract() -> None:
     assert varied.value.domain == varied.domain
     np.testing.assert_array_equal(varied.value.values, varied.values)
 
-    plain = tensor([1.0, 2.0], over=dim("time"))
+    plain = tensor([1.0, 2.0], over=axis("time"))
     typing.assert_type(plain, Tensor)
     assert isinstance(plain, Tensor)
     assert not isinstance(plain, QuantityTensor)
 
 
 def _tensor_with_optional_unit(maybe_unit: Unit | None) -> Tensor | QuantityTensor:
-    result = tensor([1.0, 2.0], over=dim("time"), unit=maybe_unit)
+    result = tensor([1.0, 2.0], over=axis("time"), unit=maybe_unit)
     typing.assert_type(result, Tensor | QuantityTensor)
     return result
 
@@ -267,7 +267,7 @@ def test_optional_unit_factory_has_conservative_static_return() -> None:
 
 
 def test_quantity_tensor_preserves_concrete_type_and_rejects_missing_unit() -> None:
-    labelled = tensor([1000.0, 2000.0], over=dim("time"), unit=gram)
+    labelled = tensor([1000.0, 2000.0], over=axis("time"), unit=gram)
     converted = labelled.convert_to(kilogram)
     typing.assert_type(converted, QuantityTensor)
     assert type(converted) is _QuantityTensor

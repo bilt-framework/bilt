@@ -1,17 +1,17 @@
-from bilt.symbolic._atoms import DimensionType, dimension
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._atoms import NamedAxisType, named_axis
+from bilt.symbolic._axes import Axis
 
 
 def test_dimension_atom_preserves_dimension() -> None:
-    time = Dim("time")
+    time = Axis("time")
 
-    result = dimension(time)
+    result = named_axis(time)
 
-    assert result.atom_type is DimensionType
+    assert result.atom_type is NamedAxisType
     assert result.value == time
 
 
 def test_dimension_atom_is_hash_consed() -> None:
-    time = Dim("time")
+    time = Axis("time")
 
-    assert dimension(time) is dimension(time)
+    assert named_axis(time) is named_axis(time)

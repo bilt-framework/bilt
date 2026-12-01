@@ -336,12 +336,12 @@ be reassigned or used outside their branch. Each chain needs an `else`, with
 a single `return` afterwards.
 Multiple separate `if` statements are not supported yet.
 
-Conditions may also vary across a named tensor dimension. Bilt then selects
-elementwise and broadcasts the branches by dimension name. The equation itself
+Conditions may also vary across a named tensor axis. Bilt then selects
+elementwise and broadcasts the branches by axis name. The equation itself
 can still use ordinary scalar annotations:
 
 ```python exec="on" source="above" session="motion-equations"
-from bilt import Number, dim, tensor
+from bilt import Number, axis, tensor
 
 
 @system
@@ -360,7 +360,7 @@ def within_range(x: float, result: float) -> bool:
 
 
 with Implementation(MaskedRange, [within_range]):
-    selected = MaskedRange(x=tensor([-2.0, 3.0, 6.0], over=dim("location"))).result
+    selected = MaskedRange(x=tensor([-2.0, 3.0, 6.0], over=axis("location"))).result
 
 assert selected.values.tolist() == [0.0, 3.0, 0.0]
 ```

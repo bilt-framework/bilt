@@ -4,7 +4,8 @@ import typing
 import numpy as np
 import pytest
 
-from bilt import Tensor, dim, tensor
+from bilt import Tensor, tensor
+from bilt import axis as make_axis
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
@@ -13,7 +14,7 @@ from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.core._tensors._tensor_alignment import generate_alignment_plan
 from bilt.core._to_ast import tree_to_functiondef
 from bilt.errors import BiltTensorDomainError
-from bilt.symbolic._dimensions import coordinate_axis
+from bilt.symbolic._axes import coordinate_axis
 from bilt.symbolic._domains import Domain, domain
 from bilt.symbolic._expressions import Expr, TensorExpr, tensor_symbol_expr
 
@@ -22,8 +23,8 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend import Backend
 
-TIME = dim("time")
-BRANCH = dim("branch")
+TIME = make_axis("time")
+BRANCH = make_axis("branch")
 
 
 @pytest.fixture(params=(PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))

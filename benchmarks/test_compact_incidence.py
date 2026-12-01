@@ -6,12 +6,12 @@ from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime f
 from bilt.core._domain_registry import DomainRegistry
 from bilt.core._structural_analysis._compact_incidence import build_compact_incidence
 from bilt.symbolic._atoms import MUL
-from bilt.symbolic._dimensions import coordinate_axis, dim
+from bilt.symbolic._axes import axis, coordinate_axis
 from bilt.symbolic._domains import domain
 from bilt.symbolic._tree import Tree, equality_tree, sum_tree, symbol_tree
 
-SOURCE = dim("source")
-TARGET = dim("target")
+SOURCE = axis("source")
+TARGET = axis("target")
 
 EXPRESSION = equality_tree(
     sum_tree(Tree(MUL, (symbol_tree("A"), symbol_tree("x"))), SOURCE),

@@ -12,14 +12,14 @@ that `isinstance` agrees with the grid for the values users create.
 
 import typing
 
-from bilt import Number, Quantity, QuantityTensor, Tensor, dim, tensor
+from bilt import Number, Quantity, QuantityTensor, Tensor, axis, tensor
 from bilt.units import kilogram, meter, second, year
 from bilt.units._quantities import _Quantity
 
 if typing.TYPE_CHECKING:
     from bilt.core._tensors._tensors import _QuantityTensor, _Tensor
 
-time = dim("time")
+time = axis("time")
 
 
 def _concrete_values_satisfy_their_protocols(q: _Quantity, qt: _QuantityTensor, t: _Tensor) -> None:

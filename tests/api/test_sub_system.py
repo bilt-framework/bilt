@@ -9,7 +9,7 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import DOTTED_SEPARATOR, MANGLED_SEPARATOR, QualifiedPort
 from bilt.core._sub_system import SubSystemConstituent, validate_name
 from bilt.errors import BiltAnalysisError, BiltNameError
-from bilt.symbolic._dimensions import Dim
+from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain
 
 SCALAR_DOMAIN = Domain.scalar()
@@ -287,8 +287,8 @@ def test_a_qualified_name_is_unambiguous_once_no_segment_carries_the_separator()
 
 
 def test_reduced_child_domain_propagates_through_parent_equation() -> None:
-    location = Dim("location")
-    time = Dim("time")
+    location = Axis("location")
+    time = Axis("time")
 
     @system
     class Measurements(metaclass=Interface):

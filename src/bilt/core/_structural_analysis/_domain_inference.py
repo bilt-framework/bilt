@@ -5,13 +5,13 @@ import dataclasses
 import typing
 
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
-from bilt.symbolic._atoms import DimensionType, IndexOpType, ReductionOpType, SymbolType
+from bilt.symbolic._atoms import IndexOpType, NamedAxisType, ReductionOpType, SymbolType
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from bilt.symbolic._dimensions import Dim
+    from bilt.symbolic._axes import Axis
     from bilt.symbolic._tree import Tree
 
 
@@ -62,17 +62,23 @@ class _Axis:
 @dataclasses.dataclass
 class _Constraints:
     names: tuple[str, ...]
-    dims: tuple[Dim, ...]
+    named_axes: tuple[Axis, ...]
     axes: tuple[_Axis, ...]
 
     @property
     def all_bits(self) -> int:
-        return (1 << (len(self.names) * len(self.dims))) - 1
+        return (1 << (len(self.names) * len(self.named_axes))) - 1
 
     def domains(self, included: int) -> dict[str, Domain]:
         width = len(self.names)
         return {
-            name: Domain(tuple(dim for axis, dim in enumerate(self.dims) if included & (1 << (axis * width + index))))
+            name: Domain(
+                tuple(
+                    named_axis
+                    for axis, named_axis in enumerate(self.named_axes)
+                    if included & (1 << (axis * width + index))
+                )
+            )
             for index, name in enumerate(self.names)
         }
 
@@ -150,14 +156,14 @@ def infer_linear_domains(
     rule, independently of coordinate counts and matching row order.
     """
     constraints = _compile_constraints(names, rows, known, canonical)
-    dims = constraints.dims
+    named_axes = constraints.named_axes
     width = len(names)
     included = excluded = 0
-    for axis, dim in enumerate(dims):
+    for axis, named_axis in enumerate(named_axes):
         for index, name in enumerate(names):
             if name in hints:
                 bit = 1 << (axis * width + index)
-                if dim in hints[name].dims:
+                if named_axis in hints[name].axes:
                     included |= bit
                 else:
                     excluded |= bit
@@ -178,30 +184,30 @@ def infer_linear_domains(
 def _compile_constraints(
     names: tuple[str, ...], rows: tuple[tuple[Tree, Tree], ...], known: Mapping[str, Domain], canonical: Domain
 ) -> _Constraints:
-    available = {dim for domain in known.values() for dim in domain.dims}
-    dims = tuple(dim for dim in canonical.dims if dim in available)
+    available = {named_axis for domain in known.values() for named_axis in domain.axes}
+    named_axes = tuple(named_axis for named_axis in canonical.axes if named_axis in available)
     width = len(names)
     axes = []
-    for axis, dim in enumerate(dims):
+    for axis, named_axis in enumerate(named_axes):
         variables = {name: 1 << (axis * width + index) for index, name in enumerate(names)}
-        compiler = _AxisCompiler(dim, variables, known, available)
+        compiler = _AxisCompiler(named_axis, variables, known, available)
         presence = tuple(compiler.presence(left).combine(compiler.presence(right)) for left, right in rows)
         axes.append(_Axis(sum(variables.values()), presence, tuple(compiler.required)))
-    if not dims:
+    if not named_axes:
         # Still inspect operators: an unbound reduction cannot invent an extent.
         compiler = _AxisCompiler(None, {}, known, available)
         for left, right in rows:
             compiler.presence(left)
             compiler.presence(right)
-    return _Constraints(names, dims, tuple(axes))
+    return _Constraints(names, named_axes, tuple(axes))
 
 
 @dataclasses.dataclass
 class _AxisCompiler:
-    dim: Dim | None
+    named_axis: Axis | None
     variables: Mapping[str, int]
     known: Mapping[str, Domain]
-    available: set[Dim]
+    available: set[Axis]
     required: list[_Presence] = dataclasses.field(default_factory=list)
     cache: dict[Tree, _Presence] = dataclasses.field(default_factory=dict)
 
@@ -216,18 +222,18 @@ class _AxisCompiler:
                 name = typing.cast("str", tree.head.value)
                 if name in self.variables:
                     return _Presence(self.variables[name])
-                return _Presence(fixed=name in self.known and self.dim in self.known[name].dims)
+                return _Presence(fixed=name in self.known and self.named_axis in self.known[name].axes)
             return _Presence()
         if tree.head.atom_type in (ReductionOpType, IndexOpType):
             axis = tree.args[1]
-            if axis.head.atom_type is not DimensionType or axis.head.value not in self.available:
+            if axis.head.atom_type is not NamedAxisType or axis.head.value not in self.available:
                 message = (
-                    f"Cannot infer linear-block domains: {tree.head} requires a dimension "
+                    f"Cannot infer linear-block domains: {tree.head} requires an axis "
                     f"present in the block inputs (got {axis.head.value})."
                 )
                 raise BiltLinearBlockError(message)
             value = self.presence(tree.args[0])
-            if axis.head.value == self.dim:
+            if axis.head.value == self.named_axis:
                 self.required.append(value)
                 return _Presence()
             return value

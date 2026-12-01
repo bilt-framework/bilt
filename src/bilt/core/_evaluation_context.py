@@ -27,7 +27,7 @@ class EvaluationContext:
 
     @functools.cached_property
     def canonical_order(self) -> Domain:
-        self.domains.lock_against_new_dimensions()
+        self.domains.lock_against_new_axes()
         return _derive_canonical_order(self)
 
     def __enter__(self) -> typing.Self:

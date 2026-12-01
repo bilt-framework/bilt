@@ -11,12 +11,12 @@ import typing
 
 import numpy as np
 
-from bilt import Quantity, QuantityTensor, dim, tensor
+from bilt import Quantity, QuantityTensor, axis, tensor
 from bilt.core._tensors._tensors import _QuantityTensor, _Tensor
 from bilt.units import kilogram, meter
 from bilt.units._quantities import _Quantity
 
-time = dim("time")
+time = axis("time")
 
 
 def _quantity_tensor_arithmetic_keeps_its_unit(qt: _QuantityTensor, t: _Tensor) -> None:

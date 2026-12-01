@@ -235,7 +235,7 @@ supported arithmetic and JAX operations.
 
 Both backends support `if/elif/else`, nested conditionals and numeric-literal
 `match/case` inside an `@equation`. Conditions can select from scalar values or named tensors; a tensor
-predicate selects elementwise and broadcasts over named dimensions. The same
+predicate selects elementwise and broadcasts over named axes. The same
 equation syntax works on Python and JAX, but elementwise selection evaluates
 both branches, even where the mask excludes one. See
 [Using `if/else` in an equation](equations-and-acausal-modelling.md#using-ifelse-in-an-equation),

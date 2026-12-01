@@ -88,12 +88,12 @@ The restriction therefore applies to the coupled block, not to every relationshi
 
 ## Independent solves over a domain
 
-A tensor holds values over named dimensions. Suppose `p` varies over operating points while the known value `q` is shared:
+A tensor holds values over named axes. Suppose `p` varies over operating points while the known value `q` is shared:
 
 ```python exec="on" source="above" session="linear-systems"
-from bilt import dim, domain, tensor
+from bilt import axis, domain, tensor
 
-operating_point = dim("operating_point")
+operating_point = axis("operating_point")
 
 pointwise_system = Pair(
     p=tensor([10.0, 14.0, 18.0], over=operating_point),
@@ -124,7 +124,7 @@ Here, `x` varies over time, but there is one unknown `y` for the whole set. The 
 ```python exec="on" source="above" session="linear-systems"
 from bilt import Tensor
 
-time = dim("time")
+time = axis("time")
 
 
 @equation
@@ -154,7 +154,7 @@ assert np.isclose(shared, 2.0)
 
 There are four unknown values: three elements of `x` and one shared `y`. The three point balances and the aggregate equation form one four-by-four linear system.
 
-Bilt infers the unknowns’ domains from the known inputs and relationships. When inference is ambiguous, add domain hints to equation parameters: for example, `Annotated[Tensor, domain(time)]` or `Annotated[float, Domain.scalar()]`. A plain `float` annotation does not require a scalar domain. Dimension sizes must already be established by known inputs.
+Bilt infers the unknowns’ domains from the known inputs and relationships. When inference is ambiguous, add domain hints to equation parameters: for example, `Annotated[Tensor, domain(time)]` or `Annotated[float, Domain.scalar()]`. A plain `float` annotation does not require a scalar domain. Axis sizes must already be established by known inputs.
 
 See [Domains and tensors](dimensions-domains-and-tensors.md) for inference and hint details.
 

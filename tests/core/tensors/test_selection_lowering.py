@@ -4,14 +4,14 @@ from bilt.core._errors import BiltDomainBindingError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.symbolic._atoms import ISEL
-from bilt.symbolic._dimensions import Dim, coordinate_axis
+from bilt.symbolic._axes import Axis, coordinate_axis
 from bilt.symbolic._domains import domain
 from bilt.symbolic._expressions import tensor_symbol_expr
 from bilt.symbolic._tree import axis_tree, int_tree
 
 
 def test_sel_resolves_to_isel_when_coordinate_axis_is_bound() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     with EvaluationContext() as evaluation:
@@ -38,14 +38,14 @@ def test_sel_resolves_to_isel_when_coordinate_axis_is_bound() -> None:
 
 
 def test_sel_requires_bound_coordinate_axis() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     with (
         EvaluationContext(),
         pytest.raises(
             BiltDomainBindingError,
-            match="Dimension time is not bound",
+            match="Axis time is not bound",
         ),
     ):
         lower_expression(
@@ -58,7 +58,7 @@ def test_sel_requires_bound_coordinate_axis() -> None:
 
 
 def test_sel_rejects_coordinate_missing_from_bound_axis() -> None:
-    time = Dim("time")
+    time = Axis("time")
     value = tensor_symbol_expr("value")
 
     with EvaluationContext() as evaluation:
