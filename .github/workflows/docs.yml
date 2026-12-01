@@ -9,8 +9,13 @@ on:
       - ".github/workflows/docs.yml"
       - ".github/scripts/docs-versions*"
       - ".github/scripts/package-index*"
+      - ".github/scripts/release-assets*"
   workflow_dispatch:
-  workflow_call:
+    inputs:
+      release_tag:
+        description: Published release tag to verify after deployment (optional)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -48,7 +53,7 @@ jobs:
           cache-dependency-glob: "uv.lock"
 
       - name: Test documentation version selection and package index
-        run: node --test .github/scripts/docs-versions.test.mjs .github/scripts/package-index.test.mjs
+        run: node --test .github/scripts/docs-versions.test.mjs .github/scripts/package-index.test.mjs .github/scripts/release-assets.test.mjs
 
       - name: Build versioned documentation and package index
         env:
@@ -77,7 +82,7 @@ jobs:
           path: site
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     name: Deploy docs
     needs:
       - build
@@ -95,3 +100,65 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  verify:
+    name: Verify published package installation
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    needs: deploy
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      BILT_INDEX: https://bilt-framework.github.io/bilt/packages/
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: "3.15"
+          enable-cache: false
+
+      - name: Verify all published wheel links and hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release-assets.mjs verify "$RELEASE_TAG"
+
+      - name: Verify exact release and default stable resolution
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          project=$(mktemp -d)
+          trap 'rm -rf "$project"' EXIT
+          cd "$project"
+          for mode in exact stable; do
+            mkdir "$mode"
+            cd "$mode"
+            uv init --bare --python 3.15
+            requirement=bilt
+            if [[ "$mode" == exact ]]; then requirement="bilt==$version"; fi
+            uv add "$requirement" --index "bilt=$BILT_INDEX" --no-build-package bilt --refresh
+            uv run --no-sync python - "$mode" "$version" "$BILT_INDEX" <<'PY'
+          import importlib.metadata
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          import bilt
+          import bilt._native
+
+          mode, expected, index = sys.argv[1:]
+          actual = importlib.metadata.version("bilt")
+          packages = tomllib.loads(Path("uv.lock").read_text())["package"]
+          source = next(package["source"]["registry"] for package in packages if package["name"] == "bilt")
+          assert source.rstrip("/") == index.rstrip("/"), source
+          if mode == "exact":
+              assert actual == expected, actual
+          else:
+              assert re.fullmatch(r"\d+\.\d+\.\d+", actual), actual
+          print(mode, actual, source)
+          PY
+            cd ..
+          done

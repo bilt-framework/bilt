@@ -1,0 +1,106 @@
+// Publish immutable release wheels, or verify their presence in the public index.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const platforms = ["manylinux_2_28_x86_64", "macosx_10_12_x86_64", "macosx_11_0_arm64", "win_amd64"];
+const indexUrl = "https://bilt-framework.github.io/bilt/packages/bilt/";
+
+export function wheelNames(tag) {
+  if (!/^v?\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$/.test(tag)) throw new Error("Unsupported release tag: " + tag);
+  const version = tag.replace(/^v/, "");
+  return platforms.map(platform => "bilt-" + version + "-cp315-abi3-" + platform + ".whl");
+}
+
+export function planUploads(tag, local, remote) {
+  const expected = wheelNames(tag);
+  if (local.length !== expected.length || !expected.every(name => local.some(asset => asset.name === name))) {
+    throw new Error("Expected exactly the four release wheels for " + tag);
+  }
+  const uploads = [];
+  for (const asset of local) {
+    const existing = remote.find(item => item.name === asset.name);
+    if (!existing) {
+      uploads.push(asset.name);
+    } else if (existing.state !== "uploaded" || !/^sha256:[a-f0-9]{64}$/.test(existing.digest ?? "") ||
+      existing.digest !== asset.digest) {
+      throw new Error("Refusing to replace existing release asset: " + asset.name);
+    }
+  }
+  return uploads;
+}
+
+function gh(args) {
+  return execFileSync("gh", args, { encoding: "utf8" });
+}
+
+function releaseAssets(tag) {
+  const repo = process.env.GITHUB_REPOSITORY;
+  const release = JSON.parse(gh(["api", "repos/" + repo + "/releases/tags/" + encodeURIComponent(tag)]));
+  if (release.draft || release.tag_name !== tag) throw new Error("Expected a published release: " + tag);
+  return JSON.parse(gh(["api", "--paginate", "--slurp", "repos/" + repo + "/releases/" + release.id + "/assets?per_page=100"])).flat();
+}
+
+function publish(tag, directory) {
+  const local = readdirSync(directory).filter(name => name.endsWith(".whl")).map(name => ({
+    name, digest: "sha256:" + createHash("sha256").update(readFileSync(join(directory, name))).digest("hex"),
+  }));
+  // Validate every existing wheel before uploading anything.
+  const uploads = planUploads(tag, local, releaseAssets(tag));
+  if (uploads.length) {
+    // No --clobber: a concurrent upload must fail rather than overwrite.
+    execFileSync("gh", ["release", "upload", tag, ...uploads.map(name => join(directory, name))], { stdio: "inherit" });
+  } else {
+    console.log("All four release wheels already exist with identical digests.");
+  }
+  if (planUploads(tag, local, releaseAssets(tag)).length) throw new Error("Release is missing uploaded wheels");
+}
+
+export function expectedLinks(tag, assets, repository) {
+  return wheelNames(tag).map(name => {
+    const asset = assets.find(item => item.name === name);
+    if (!asset || asset.state !== "uploaded" || !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? "")) {
+      throw new Error("Missing uploaded release wheel or digest: " + name);
+    }
+    const url = new URL(asset.browser_download_url);
+    if (url.origin !== "https://github.com" ||
+      decodeURIComponent(url.pathname) !== "/" + repository + "/releases/download/" + tag + "/" + name ||
+      url.search || url.hash || url.username || url.password) throw new Error("Unexpected wheel URL: " + name);
+    return url.href + "#sha256=" + asset.digest.slice(7);
+  });
+}
+
+export function checkIndex(html, links) {
+  for (const link of links) {
+    if (!html.includes('href="' + link + '"')) throw new Error("Public package index missing " + link);
+  }
+}
+
+async function verify(tag) {
+  const links = expectedLinks(tag, releaseAssets(tag), process.env.GITHUB_REPOSITORY);
+  // Pages/CDN propagation can lag behind a successful deployment.
+  for (let attempt = 1; attempt <= 20; attempt++) {
+    try {
+      const response = await fetch(indexUrl + "?release=" + encodeURIComponent(tag) + "&attempt=" + attempt, {
+        cache: "no-store", signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      checkIndex(await response.text(), links);
+      console.log("All four release links and SHA256 digests verified.");
+      return;
+    } catch (error) {
+      if (attempt === 20) throw error;
+      console.log("Index not ready: " + error.message);
+      await new Promise(resolve => setTimeout(resolve, 30000));
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [, , command, tag, directory] = process.argv;
+  if (command === "publish") publish(tag, directory);
+  else if (command === "verify") await verify(tag);
+  else throw new Error("Expected publish or verify");
+}

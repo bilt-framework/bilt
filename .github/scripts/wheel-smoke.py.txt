@@ -1,0 +1,37 @@
+# Runs with the installed wheel's interpreter, outside the source checkout.
+import importlib.metadata
+import os
+import subprocess
+import sys
+import sysconfig
+from pathlib import Path
+
+import bilt
+import bilt._native
+
+expected, require_migrate = sys.argv[1:]
+assert importlib.metadata.version("bilt") == expected
+assert Path(bilt.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+assert Path(bilt._native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+
+cli = Path(sysconfig.get_path("scripts")) / ("bilt.exe" if os.name == "nt" else "bilt")
+
+
+def run(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True)
+
+
+run(sys.executable, "-I", "model.py")
+run(str(cli), "check", "model.py")
+if require_migrate == "true":
+    legacy = Path("legacy.py")
+    original = legacy.read_bytes()
+    run(str(cli), "migrate", "legacy.py")
+    assert legacy.read_bytes() == original
+    run(str(cli), "migrate", "legacy.py", "--write")
+    migrated = legacy.read_bytes()
+    assert migrated != original
+    run(sys.executable, "-I", "legacy.py")
+    run(str(cli), "migrate", "legacy.py", "--write")
+    assert legacy.read_bytes() == migrated
+print("Installed wheel passed model, quantity, tensor and CLI smoke tests:", expected)
