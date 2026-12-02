@@ -58,9 +58,7 @@ def test_incidence_conservation_and_rank() -> None:
     incidence = np.asarray(INCIDENCE_VALUES)
     assert all(set(column) <= set(NODE_ORDER) for column in TOPOLOGY.values())
     assert all(sorted(column.values()) == [-1, 1] for column in TOPOLOGY.values())
-    np.testing.assert_array_equal(
-        incidence, [[1, 0, 1, 0, 0], [-1, 1, 0, 0, 1], [0, -1, 0, -1, 0], [0, 0, -1, 1, -1]]
-    )
+    np.testing.assert_array_equal(incidence, [[1, 0, 1, 0, 0], [-1, 1, 0, 0, 1], [0, -1, 0, -1, 0], [0, 0, -1, 1, -1]])
     np.testing.assert_array_equal(incidence.sum(axis=0), np.zeros(5))
     assert np.linalg.matrix_rank(incidence) == len(NODE_ORDER) - 1
     assert np.linalg.matrix_rank(INCIDENCE.values) == len(FREE_NODE_ORDER)
