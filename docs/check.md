@@ -95,4 +95,6 @@ Files with Python syntax errors encountered during discovery are reported rather
 
 Exit status: `0` for success, `1` for model or source errors, `2` for invalid CLI usage or configuration.
 
-Direct calls to stable, undecorated synchronous module helpers with explicit Bilt return annotations also provide object evidence. Imported functions, generators and ambiguous return types are not inferred by the migration.
+Direct calls to stable, undecorated synchronous module helpers with explicit Bilt return annotations also provide object evidence. Imported helpers with explicit supported return annotations are also recognised through the project index. Generators and ambiguous return types are not inferred by the migration.
+
+`BILT108` is a non-fatal warning for suspicious unresolved `.domain.dims` access in a file that imports Bilt. The same finding requires manual review in `bilt migrate`; neither command assumes the receiver is a tensor. Both commands analyse project dependencies even when a single file is selected, but report findings only for selected sources.

@@ -34,6 +34,7 @@ class ApiChecker(ProjectVisitor):
         self.path = path
         self.renames: ApiRenames | None = AXIS_RENAMES
         self.diagnostics: list[Diagnostic] = []
+        self.warnings: list[Diagnostic] = []
 
     def _report(self, node: ast.expr | ast.stmt | ast.alias | ast.keyword, code: str, message: str) -> None:
         self.diagnostics.append(Diagnostic(f"{self.path}:{node.lineno}:{node.col_offset + 1}", message, code))
@@ -42,13 +43,12 @@ class ApiChecker(ProjectVisitor):
     def visit(self, node: ast.AST) -> None:
         super().visit(node)
         if self.renames is not None and isinstance(node, (ast.expr, ast.ImportFrom)):
-            for match in self.renames.matches(node, self):
-                replacement = (
-                    "pass the tensor arguments positionally"
-                    if match.positional is not None
-                    else f"use {match.new!r} instead"
-                )
-                self._report(match.node, "BILT107", f"Obsolete API name {match.old!r}; {replacement}.")
+            for match in self.renames.findings(node, self):
+                if match.suspected:
+                    location = f"{self.path}:{match.node.lineno}:{match.node.col_offset + 1}"
+                    self.warnings.append(Diagnostic(location, match.message, match.code))
+                else:
+                    self._report(match.node, match.code, match.message)
 
     @typing.override
     def bind_import(self, node: ast.Import | ast.ImportFrom, name: str, reference: str, path: str) -> None:

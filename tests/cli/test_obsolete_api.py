@@ -6,9 +6,12 @@ import typing
 import pytest
 
 from bilt._tooling.check.api import ApiChecker
+from bilt._tooling.check.discovery import discover
 from bilt._tooling.migrate.engine import migrate_source
 from bilt._tooling.migrate.renames import RenameApiRule
+from bilt._tooling.migrate.rules import migrate
 from bilt._tooling.source.obsolete_api import AXIS_RENAMES
+from bilt._tooling.source.project import SourceSelection
 
 if typing.TYPE_CHECKING:
     from pathlib import Path
@@ -250,7 +253,10 @@ def test_guarded_tensor_domain_access(guard: str) -> None:
     )
     result = migrate_source(source, _RULES)
     assert result.source == expected
-    assert not result.notes
+    assert result.notes == (
+        "3: review unresolved .domain.dims access; use .axes for a Bilt domain",
+        "6: review unresolved .domain.dims access; use .axes for a Bilt domain",
+    )
     assert _diagnostics(source) == [
         "Obsolete API name 'dims'; use 'axes' instead.",
         "Obsolete API name 'dims'; use 'axes' instead.",
@@ -493,3 +499,40 @@ def test_unknown_system_declarations_do_not_supply_field_evidence(decorator: str
     )
     assert migrate_source(source, _RULES).source == source
     assert not _diagnostics(source)
+
+
+def test_unresolved_axis_finding_is_shared_without_rewriting() -> None:
+    source = "from bilt import QuantityTensor\nresult = model.output\naxes = result.domain.dims\n"
+    checker = ApiChecker(source, ast.parse(source), "model.py", "", {})
+    checker.visit(checker.tree)
+    result = migrate_source(source, _RULES)
+    assert not checker.diagnostics
+    assert result.source == source
+    assert [warning.code for warning in checker.warnings] == ["BILT108"]
+    assert result.notes == tuple(f"3: {warning.message}" for warning in checker.warnings)
+
+
+def test_unrelated_domain_access_does_not_warn() -> None:
+    source = "from other import Model\naxes = Model().domain.dims\n"
+    checker = ApiChecker(source, ast.parse(source), "model.py", "", {})
+    checker.visit(checker.tree)
+    assert not checker.diagnostics
+    assert not checker.warnings
+    assert not migrate_source(source, _RULES).notes
+
+
+def test_project_checker_and_migration_share_imported_return_evidence(tmp_path: Path) -> None:
+    helper = tmp_path / "helper.py"
+    helper.write_text(
+        "from bilt import QuantityTensor\ndef load() -> QuantityTensor:\n    return other\n", encoding="utf-8"
+    )
+    consumer = tmp_path / "consumer.py"
+    source = "from helper import load\naxes = load().domain.dims\n"
+    consumer.write_text(source, encoding="utf-8")
+    found = discover(consumer, tmp_path, ())
+    assert len(found.errors) == 1
+    assert "BILT107" in found.errors[0]
+    assert not found.warnings
+    assert migrate(consumer, write=True, selection=SourceSelection(tmp_path)) == 0
+    assert consumer.read_text(encoding="utf-8") == source.replace(".dims", ".axes")
+    assert not discover(consumer, tmp_path, ()).errors

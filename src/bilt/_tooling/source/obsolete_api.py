@@ -47,6 +47,20 @@ class Rename:
     new: str
     reason: str | None = None
     positional: tuple[ast.keyword, ...] | None = None
+    suspected: bool = False
+
+    @property
+    def code(self) -> str:
+        return "BILT108" if self.suspected else "BILT107"
+
+    @property
+    def message(self) -> str:
+        if self.suspected and self.reason is not None:
+            return self.reason
+        replacement = (
+            "pass the tensor arguments positionally" if self.positional is not None else f"use {self.new!r} instead"
+        )
+        return f"Obsolete API name {self.old!r}; {replacement}."
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +86,26 @@ class ApiRenames:
                 yield Rename(node, node.attr, new)
         elif isinstance(node, ast.Call) and (reference := _call_reference(node, context)) is not None:
             yield from self._keyword_matches(node, reference)
+
+    def findings(self, node: MigrationNode, context: ObjectVisitor) -> Iterator[Rename]:
+        """Recognise confirmed obsolete names and suspicious unresolved access."""
+        yield from self.matches(node, context)
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "dims"
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "domain"
+            and ("bilt.Domain", "dims") in self.members
+            and context.has_bilt_import
+            and context.object_kind(node.value) is None
+        ):
+            yield Rename(
+                node,
+                "dims",
+                self.members["bilt.Domain", "dims"],
+                reason="review unresolved .domain.dims access; use .axes for a Bilt domain",
+                suspected=True,
+            )
 
     def _keyword_matches(self, node: ast.Call, reference: str) -> Iterator[Rename]:
         if (parameters := self.positional_keywords.get(reference)) is not None:

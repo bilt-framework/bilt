@@ -77,7 +77,7 @@ def _check(target: Path, config: Path | None, modules_override: list[str] | None
         project_root=selection.root,
         import_paths=found.import_paths,
     )
-    for problem in found.errors:
+    for problem in (*found.errors, *found.warnings):
         sys.stderr.write(f"{problem}\n")
     for diagnostic in result.diagnostics:
         sys.stderr.write(f"{diagnostic.location}: error: {diagnostic.code} {diagnostic.message}\n")
