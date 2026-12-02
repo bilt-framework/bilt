@@ -1,0 +1,42 @@
+name: Network representation benchmark
+
+on:
+  pull_request:
+    paths:
+      - benchmarks/network_representation.py
+      - .github/workflows/network-representation.yml
+  workflow_dispatch:
+
+env:
+  UV_LOCKED: 1
+  PYTHONHASHSEED: "0"
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: "3.15"
+          enable-cache: true
+      - run: rustup toolchain install
+      - run: uv sync --all-extras --all-groups
+      - name: Record runner and commit
+        run: |
+          git rev-parse HEAD
+          uname -a
+          lscpu
+      - name: Run paired cold and warm cases
+        run: uv run python benchmarks/network_representation.py --output network-representation.json
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-representation
+          path: network-representation.json
+          if-no-files-found: error
