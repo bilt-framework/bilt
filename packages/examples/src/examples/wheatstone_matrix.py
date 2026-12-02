@@ -24,22 +24,27 @@ Current = Annotated[Quantity, CURRENT, Domain.scalar()]
 Voltage = Annotated[Quantity, VOLTAGE, Domain.scalar()]
 Resistance = Annotated[Quantity, RESISTANCE, Domain.scalar()]
 
-# Positive incidence denotes current leaving a node. Branches follow the
-# existing connector example: A->B, B->C, A->D, D->C, B->D.
-NODE_ORDER = ("A", "B", "C", "D")
-BRANCH_ORDER = ("arm1", "arm2", "arm3", "arm4", "galvanometer")
-INCIDENCE_VALUES = (
-    (1, 0, 1, 0, 0),
-    (-1, 1, 0, 0, 1),
-    (0, -1, 0, -1, 0),
-    (0, 0, -1, 1, -1),
+# Positive incidence denotes current leaving a node. Declare topology by
+# branch and named node, then materialize the dense tensor in a fixed order.
+NODE_ORDER = ("supply", "left_midpoint", "ground", "right_midpoint")
+TOPOLOGY = {
+    "upper_left": {"supply": +1, "left_midpoint": -1},
+    "lower_left": {"left_midpoint": +1, "ground": -1},
+    "upper_right": {"supply": +1, "right_midpoint": -1},
+    "lower_right": {"right_midpoint": +1, "ground": -1},
+    "galvanometer": {"left_midpoint": +1, "right_midpoint": -1},
+}
+BRANCH_ORDER = tuple(TOPOLOGY)
+INCIDENCE_VALUES = tuple(tuple(column.get(name, 0) for column in TOPOLOGY.values()) for name in NODE_ORDER)
+
+# Supply and ground potentials are fixed. Only the midpoints are free.
+FREE_NODE_ORDER = ("left_midpoint", "right_midpoint")
+INCIDENCE = tensor(
+    [INCIDENCE_VALUES[NODE_ORDER.index(name)] for name in FREE_NODE_ORDER], over=(node, branch), unit=UNITLESS
 )
-# A is held at supply_voltage and C at zero. Only B and D are free.
-FREE_NODE_ORDER = ("B", "D")
-INCIDENCE = tensor([INCIDENCE_VALUES[1], INCIDENCE_VALUES[3]], over=(node, branch), unit=UNITLESS)
-SUPPLY_WEIGHTS = tensor(INCIDENCE_VALUES[0], over=branch, unit=UNITLESS)
-ARM4_MASK = tensor([0.0, 0.0, 0.0, 1.0, 0.0], over=branch, unit=UNITLESS)
-GALVANOMETER_MASK = tensor([0.0, 0.0, 0.0, 0.0, 1.0], over=branch, unit=UNITLESS)
+SUPPLY_WEIGHTS = tensor(INCIDENCE_VALUES[NODE_ORDER.index("supply")], over=branch, unit=UNITLESS)
+LOWER_RIGHT_MASK = tensor([float(name == "lower_right") for name in BRANCH_ORDER], over=branch, unit=UNITLESS)
+GALVANOMETER_MASK = tensor([float(name == "galvanometer") for name in BRANCH_ORDER], over=branch, unit=UNITLESS)
 
 
 @system
@@ -48,10 +53,10 @@ class WheatstoneMatrix(metaclass=Interface):
 
     incidence: Incidence = field()
     supply_weights: BranchWeights = field()
-    arm4_mask: BranchWeights = field()
+    lower_right_mask: BranchWeights = field()
     galvanometer_mask: BranchWeights = field()
     fixed_resistance: BranchResistance = field()
-    arm4_resistance: Resistance = field()
+    lower_right_resistance: Resistance = field()
     resistance: BranchResistance = field()
     potential: NodeVoltage = field()
     injection: NodeCurrent = field()
@@ -84,11 +89,11 @@ def voltage_difference(
 def resistance_values(
     resistance: BranchResistance,
     fixed_resistance: BranchResistance,
-    arm4_mask: BranchWeights,
-    arm4_resistance: Resistance,
+    lower_right_mask: BranchWeights,
+    lower_right_resistance: Resistance,
 ) -> bool:
-    """Expose the adjustable fourth arm without partially specified tensor inputs."""
-    return resistance == fixed_resistance + arm4_mask * arm4_resistance
+    """Expose the adjustable lower-right arm without partially specified tensor inputs."""
+    return resistance == fixed_resistance + lower_right_mask * lower_right_resistance
 
 
 @equation

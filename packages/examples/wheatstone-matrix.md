@@ -17,21 +17,29 @@ currents to net outward node currents: injection = B i. A positive entry
 marks the start of a branch and a negative entry marks its end. Each column
 sums to zero, just as chemical elemental invariants annihilate S.
 
-For the existing bridge (A is the source positive terminal, C is ground):
+The topology is declared by meaningful branch and node names:
 
-    node / branch    arm1 arm2 arm3 arm4 G
-    A                  1    0    1    0  0
-    B                 -1    1    0    0  1
-    C                  0   -1    0   -1  0
-    D                  0    0   -1    1 -1
+```python
+TOPOLOGY = {
+    "upper_left": {"supply": +1, "left_midpoint": -1},
+    "lower_left": {"left_midpoint": +1, "ground": -1},
+    "upper_right": {"supply": +1, "right_midpoint": -1},
+    "lower_right": {"right_midpoint": +1, "ground": -1},
+    "galvanometer": {"left_midpoint": +1, "right_midpoint": -1},
+}
+```
 
-The full incidence has rank 3. Prescribing potentials at A and C leaves
-the B/D rows as the independent free-node current balances. The full
+Unlisted coefficients are zero. The existing tensor constructor receives
+ordered dense values generated from this mapping; coordinate labels are
+not yet attached to the runtime tensor.
+
+The full incidence has rank 3. Prescribing supply and ground potentials leaves
+the two midpoint rows as the independent free-node current balances. The full
 matrix is kept for reference; its reduced form is supplied to Bilt.
 
 The same incidence matrix also maps node potentials to branch voltage
 differences by the transpose contraction. Fixed source voltage contributes
-an offset to the branches leaving A.
+an offset to the branches leaving supply.
 
     injection = B_free i = 0
     branch_voltage = B_free^T potential + source_weights * supply_voltage
@@ -62,9 +70,9 @@ case of signed balance matrices, not chemical reactions.
 ## Acceptance tests
 
 Both formulations use 10 V, arms 100/200/150/250 ohm and a 50 ohm
-galvanometer. Their analytical references are B = 660/101 V,
-D = 650/101 V, galvanometer current = 1/505 A and source current =
--59/1010 A (passive sign). The bridge balances at arm4 = 300 ohm.
+galvanometer. Their analytical references are left midpoint = 660/101 V,
+right midpoint = 650/101 V, galvanometer current = 1/505 A and source current =
+-59/1010 A (passive sign). The bridge balances at lower-right resistance = 300 ohm.
 
 The forward matrix tests are ordinary tests, not expected failures.
 The inverse request uses the proposed ContinuousUnknown because the

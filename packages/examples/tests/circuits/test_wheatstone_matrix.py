@@ -4,45 +4,70 @@ import numpy as np
 import pytest
 from bilt_proposals import ContinuousUnknown, ProposalNotImplementedError
 from examples.wheatstone_matrix import (
-    ARM4_MASK,
+    BRANCH_ORDER,
+    FREE_NODE_ORDER,
     GALVANOMETER_MASK,
     INCIDENCE,
     INCIDENCE_VALUES,
+    LOWER_RIGHT_MASK,
+    NODE_ORDER,
     SUPPLY_WEIGHTS,
+    TOPOLOGY,
     WheatstoneMatrix,
     branch,
     matrix_bridge,
     node,
 )
 
-from bilt import tensor
+from bilt import Quantity, tensor
 from bilt.units import ampere, ohm, volt
 
 REFERENCE_POTENTIAL = [660 / 101, 650 / 101]
 REFERENCE_CURRENT = [7 / 202, 33 / 1010, 12 / 505, 13 / 505, 1 / 505]
 
 
-def bridge_inputs() -> dict:
-    return {
-        "incidence": INCIDENCE,
-        "supply_weights": SUPPLY_WEIGHTS,
-        "arm4_mask": ARM4_MASK,
-        "galvanometer_mask": GALVANOMETER_MASK,
-        "fixed_resistance": tensor([100.0, 200.0, 150.0, 0.0, 50.0], over=branch, unit=ohm),
-        "injection": tensor([0.0, 0.0], over=node, unit=ampere),
-        "supply_voltage": 10.0 * volt,
-    }
+def make_bridge(resistance: Quantity, *, target: Quantity | None = None) -> WheatstoneMatrix:
+    resistances = {"upper_left": 100.0, "lower_left": 200.0, "upper_right": 150.0, "galvanometer": 50.0}
+    fixed = tensor([resistances.get(name, 0.0) for name in BRANCH_ORDER], over=branch, unit=ohm)
+    injection = tensor([0.0 for _ in FREE_NODE_ORDER], over=node, unit=ampere)
+    if target is None:
+        return WheatstoneMatrix(
+            incidence=INCIDENCE,
+            supply_weights=SUPPLY_WEIGHTS,
+            lower_right_mask=LOWER_RIGHT_MASK,
+            galvanometer_mask=GALVANOMETER_MASK,
+            fixed_resistance=fixed,
+            injection=injection,
+            supply_voltage=10.0 * volt,
+            lower_right_resistance=resistance,
+        )
+    return WheatstoneMatrix(
+        incidence=INCIDENCE,
+        supply_weights=SUPPLY_WEIGHTS,
+        lower_right_mask=LOWER_RIGHT_MASK,
+        galvanometer_mask=GALVANOMETER_MASK,
+        fixed_resistance=fixed,
+        injection=injection,
+        supply_voltage=10.0 * volt,
+        lower_right_resistance=resistance,
+        galvanometer_current=target,
+    )
 
 
 def test_incidence_conservation_and_rank() -> None:
     incidence = np.asarray(INCIDENCE_VALUES)
+    assert all(set(column) <= set(NODE_ORDER) for column in TOPOLOGY.values())
+    assert all(sorted(column.values()) == [-1, 1] for column in TOPOLOGY.values())
+    np.testing.assert_array_equal(
+        incidence, [[1, 0, 1, 0, 0], [-1, 1, 0, 0, 1], [0, -1, 0, -1, 0], [0, 0, -1, 1, -1]]
+    )
     np.testing.assert_array_equal(incidence.sum(axis=0), np.zeros(5))
-    assert np.linalg.matrix_rank(incidence) == 3
-    assert np.linalg.matrix_rank(INCIDENCE.values) == 2
+    assert np.linalg.matrix_rank(incidence) == len(NODE_ORDER) - 1
+    assert np.linalg.matrix_rank(INCIDENCE.values) == len(FREE_NODE_ORDER)
 
 
 def test_forward_matrix_bridge() -> None:
-    bridge = WheatstoneMatrix(**bridge_inputs(), arm4_resistance=250.0 * ohm)
+    bridge = make_bridge(250.0 * ohm)
     with matrix_bridge:
         potential = bridge.potential.convert_to(volt).values
         current = bridge.current.convert_to(ampere).values
@@ -60,7 +85,7 @@ def test_forward_matrix_bridge() -> None:
 
 
 def test_balanced_bridge_forward() -> None:
-    bridge = WheatstoneMatrix(**bridge_inputs(), arm4_resistance=300.0 * ohm)
+    bridge = make_bridge(300.0 * ohm)
     with matrix_bridge:
         assert float(bridge.galvanometer_current.convert_to(ampere).value) == pytest.approx(0.0, abs=1e-10)
 
@@ -69,10 +94,6 @@ def test_balanced_bridge_forward() -> None:
     raises=ProposalNotImplementedError, reason="ContinuousUnknown and nonlinear coupled inverse solving are proposed"
 )
 def test_balancing_is_an_inverse_matrix_solve() -> None:
-    bridge = WheatstoneMatrix(
-        **bridge_inputs(),
-        arm4_resistance=ContinuousUnknown(guess=250.0 * ohm),
-        galvanometer_current=0.0 * ampere,
-    )
+    bridge = make_bridge(ContinuousUnknown(guess=250.0 * ohm), target=0.0 * ampere)
     with matrix_bridge:
-        assert float(bridge.arm4_resistance.convert_to(ohm).value) == pytest.approx(300.0)
+        assert float(bridge.lower_right_resistance.convert_to(ohm).value) == pytest.approx(300.0)
