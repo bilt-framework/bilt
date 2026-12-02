@@ -217,7 +217,17 @@ class _LinearLowering:
             row_domains = [union(domain, rhs_domain) for (_, domain), (_, rhs_domain) in zip(lowered, rhs, strict=True)]
             constants = [_names(value, self.parameters) for value, _ in rhs]
             extra = []
-        if collections.Counter(domains.values()) != collections.Counter(self.ordered(domain) for domain in row_domains):
+        # A singleton contraction can map between different named axes.
+        # Its explicit output Domain fixes the columns; the assembler checks
+        # that the actual scalar equation and unknown counts are equal.
+        singleton_operator = (
+            isinstance(self.linear, LinearOperatorBlock)
+            and not isinstance(self.linear.block, QualifiedBlock)
+            and not self.linear.block.is_cyclic
+        )
+        if not singleton_operator and collections.Counter(domains.values()) != collections.Counter(
+            self.ordered(domain) for domain in row_domains
+        ):
             message = "Tensor block scalar equations must have the same domain layout as its unknowns."
             raise BiltLinearBlockError(message)
         layout = (

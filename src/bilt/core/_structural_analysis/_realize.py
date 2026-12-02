@@ -14,6 +14,8 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import mangle_name
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
+from bilt.core._structural_analysis._linear_domains import declared_linear_domains
+from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock, extract_supported_linear_block
 from bilt.core._structural_analysis._realize_linear import realize_linear_block
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
@@ -79,7 +81,24 @@ def realize_plan(
             symbol_domains=symbol_domains,
         )
         if isinstance(result, RealizationFailure):
-            return result
+            # A tensor contraction can couple coordinates of a single port,
+            # even when its structural dependency block is acyclic.
+            if not isinstance(result.cause, BiltIsolationError) or not _supports_singleton_linear(block):
+                return result
+            name = f"__bilt_linear_solution_{index}"
+            names = {mangle_name(item.output) for item in plan.steps} | set(map(mangle_name, plan.inputs))
+            while name in names:
+                name += "_"
+            realized = _realize_cyclic_with_domains(block, backend, symbol_domains, name, block_failures)
+            if isinstance(realized, BlockRealizationFailure):
+                return realized
+            callables, resolved = realized
+            intermediates.extend(callables)
+            symbol_domains.update(resolved)
+            outputs.append(
+                BackendOutput(backend_name=callables[1].name, port=step.output, domain=resolved[step.output])
+            )
+            continue
         intermediates.append(result)
 
         candidate_domain = _output_domain(result, step.output)
@@ -98,6 +117,18 @@ def realize_plan(
         return_name=output,
         outputs=tuple(outputs),
     )
+
+
+def _supports_singleton_linear(block: PlanBlock) -> bool:
+    """Prototype: require an exact output domain and a supported linear operator."""
+    try:
+        return (
+            isinstance(block.steps[0].operation, BasicEquation)
+            and block.outputs <= declared_linear_domains(block).keys()
+            and isinstance(extract_supported_linear_block(block), LinearOperatorBlock)
+        )
+    except BiltLinearBlockError:
+        return False
 
 
 def _realize_cyclic_with_domains(
