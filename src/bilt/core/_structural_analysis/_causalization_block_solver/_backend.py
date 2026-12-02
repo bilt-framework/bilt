@@ -20,8 +20,11 @@ from bilt.core._structural_analysis._causalization_block_solver._full_incidence_
 )
 from bilt.core._structural_analysis._causalization_block_solver._matching import (
     build_matching_graph,
-    prefer_structural_producers,
-    preferred_child_matching,
+    prefer_producers,
+)
+from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
+    infer_producers,
+    preferred_child_boundaries,
 )
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import (
     invalidate_route_cache,
@@ -189,10 +192,12 @@ class CausalizationStructuralAnalyzer:
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure | None:
         """Try one structurally preferred matching before speculative route discovery."""
-        preferred = preferred_child_matching(self.full_incidence_graph, available, structure, request.output)
-        if preferred is None:
+        producers = infer_producers(structure)
+        boundaries = preferred_child_boundaries(self.full_incidence_graph, producers, request.output)
+        if not boundaries:
             return None
-        graph, boundaries = preferred
+        graph = build_matching_graph(self.full_incidence_graph, available)
+        prefer_producers(graph, producers)
         assignments = next(search.candidate_assignments(graph, self._failures, output=request.output), None)
         if assignments is None:
             return None
@@ -418,4 +423,4 @@ class CausalizationStructuralAnalyzer:
                 # must leave their existing execution search available.
                 return
             structure = expansion.snapshot()
-        prefer_structural_producers(graph, structure)
+        prefer_producers(graph, infer_producers(structure))

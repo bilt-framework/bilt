@@ -18,6 +18,7 @@ from bilt.core._structural_analysis._causalization_block_solver._expand_structur
     StructuralExpansion,
 )
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+from bilt.core._structural_analysis._causalization_block_solver._producer_hints import infer_producers
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
@@ -29,7 +30,6 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend import Backend, BackendCallable
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpansionSnapshot
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
     from bilt.core._structural_analysis._realize import RealizationFailure
@@ -124,7 +124,7 @@ def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reve
     original = list(graph.edge_list())
     expansion = StructuralExpansion(incidence, available, "outlet")
     expansion.collect()
-    matching.prefer_structural_producers(graph, expansion.snapshot())
+    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
     assignments = matching.find_matching(graph)
     assert assignments["left.outlet"].__bilt_name__ == "left"
     assert assignments["right.inlet"] is connection
@@ -173,7 +173,7 @@ def test_unresolved_expansion_does_not_supply_hints() -> None:
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, {"inlet"}, "outlet")
     assert not expansion.snapshot().complete
-    matching.prefer_structural_producers(graph, expansion.snapshot())
+    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -212,7 +212,7 @@ def test_transform_inputs_are_not_propagated_backwards() -> None:
         snapshot,
         constraints=(ExpandedConstraint((), supplied, frozenset({"supplied", "unknown"})), *snapshot.constraints),
     )
-    matching.prefer_structural_producers(graph, snapshot)
+    matching.prefer_producers(graph, infer_producers(snapshot))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -245,7 +245,7 @@ def test_self_dependent_transform_is_not_a_forward_source() -> None:
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, set(), "result")
     expansion.collect()
-    matching.prefer_structural_producers(graph, expansion.snapshot())
+    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -275,7 +275,7 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
     graph = matching.build_matching_graph(incidence, available)
     expansion = StructuralExpansion(incidence, available, "outlet")
     expansion.collect()
-    matching.prefer_structural_producers(graph, expansion.snapshot())
+    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
     failures: dict[PlanStep, RealizationFailure] = {}
     candidates = search.candidate_assignments(graph, failures, output="outlet")
     assert next(candidates)["right.inlet"] is connection
@@ -332,7 +332,7 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
     expected_compilations: list[frozenset[str]],
 ) -> None:
     parent, child = _child_chain()
-    original_hint = solver.preferred_child_matching
+    original_hint = solver.preferred_child_boundaries
     original_plan = solver.planning.plan_blocks
     original_required = SubSystemConstituent.required_inputs_for
     original_evaluation = child.get_evaluation
@@ -352,14 +352,13 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
         return original_plan(assignments, available, output, backend=backend, preferred_boundaries=preferred_boundaries)
 
     def prefer(
-        incidence: FullIncidenceGraph, available: set[str], structure: ExpansionSnapshot, output: str
-    ) -> tuple[rx.PyGraph, dict[str, frozenset[str]]] | None:
-        preferred = original_hint(incidence, available, structure, output)
-        if preferred is not None and output == "answer":
-            _, boundaries = preferred
+        incidence: FullIncidenceGraph, producers: dict[str, ExpandedConstraint], output: str
+    ) -> dict[str, frozenset[str]]:
+        boundaries = original_hint(incidence, producers, output)
+        if boundaries and output == "answer":
             assert boundaries["child.c"] == frozenset({"child.b"})
             boundaries["child.c"] = preferred_inputs
-        return preferred
+        return boundaries
 
     def record_required(
         operation: SubSystemConstituent,
@@ -382,7 +381,7 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
         return original_evaluation(request, backend)
 
     monkeypatch.setattr(solver.planning, "plan_blocks", defer_answer)
-    monkeypatch.setattr(solver, "preferred_child_matching", prefer)
+    monkeypatch.setattr(solver, "preferred_child_boundaries", prefer)
     monkeypatch.setattr(SubSystemConstituent, "required_inputs_for", record_required)
     monkeypatch.setattr(child, "get_evaluation", compile_child)
     expected = 9.0
