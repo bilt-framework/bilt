@@ -153,7 +153,7 @@ def validate(value: object, direction: str, expected: float) -> None:
     unit = ampere if direction == "forward" else volt
     if not isinstance(value, Quantity) or isinstance(value, QuantityTensor):
         message = f"Expected scalar quantity; received {type(value)}"
-        raise AssertionError(message)
+        raise TypeError(message)
     if value.unit != unit:
         message = f"Expected {unit}; received {value.unit}"
         raise AssertionError(message)
