@@ -96,7 +96,8 @@ def _realize_direct(
 ) -> BackendCallable | RealizationFailure:
     """Compile a direct step and validate its selected port domains."""
     try:
-        _check_equation_domains(step, symbol_domains, step.consumed)
+        if isinstance(step.operation, BasicEquation):
+            _check_equation_domains(step, symbol_domains, step.consumed)
         result = _operation_to_callable(step, backend=backend, symbol_domains=symbol_domains)
         if isinstance(result, RealizationFailure):
             return result
