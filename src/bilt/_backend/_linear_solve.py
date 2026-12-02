@@ -43,9 +43,7 @@ def validate_linear_solution(matrix: object, rhs: object, solution: object) -> N
         raise BiltLinearSolveError(problem)
 
 
-def rectangular_solution(
-    matrix: object, rhs: object, *, xp: types.ModuleType
-) -> tuple[object, object, object]:
+def rectangular_solution(matrix: object, rhs: object, *, xp: types.ModuleType) -> tuple[object, object, object]:
     """Return a candidate solution and device-compatible rank/consistency flags.
 
     A reduced SVD reveals numerical rank using max(m, n) * eps * sigma_max.
