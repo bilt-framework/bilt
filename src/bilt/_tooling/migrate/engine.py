@@ -46,6 +46,7 @@ class MigrationContext(ProjectVisitor):
         exports = project.exports if project is not None else {}
         super().__init__(source, tree, package, exports)
         self.rules = rules
+        self.parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
         self.path = path
         self.notes: list[str] = []
         self.review_notes: list[str] = []

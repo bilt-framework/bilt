@@ -10,7 +10,7 @@ from bilt._tooling.migrate.cleanup import CleanupOptions, retained_import_notes
 from bilt._tooling.migrate.engine import migrate as _migrate
 from bilt._tooling.migrate.engine import migrate_source as _migrate_source
 from bilt._tooling.migrate.renames import RenameApiRule
-from bilt._tooling.migrate.review import review_quantity_shapes
+from bilt._tooling.migrate.review import migrate_scalar_boundary, review_quantity_shapes
 from bilt._tooling.source.obsolete_api import (
     AXIS_RENAMES,
     QUANTITY_TENSOR,
@@ -158,6 +158,7 @@ QUANTITY_RULES: tuple[MigrationRule, ...] = (
     _simplify_quantity_union,
     _migrate_dimensioned_tensor_annotation,
     _migrate_tensor_runtime_check,
+    migrate_scalar_boundary,
 )
 
 
