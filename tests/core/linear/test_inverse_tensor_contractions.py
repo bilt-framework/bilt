@@ -61,5 +61,4 @@ def test_rank_deficient_contraction_is_rejected(backend: Backend) -> None:
         Implementation(Balance, [balance]),
         pytest.raises((BiltLinearSolveError, RuntimeError), match="singular"),
     ):
-        result = Balance(coefficients=coefficients, changes=changes).extents
-        np.asarray(result.values)
+        np.asarray(Balance(coefficients=coefficients, changes=changes).extents.values)
