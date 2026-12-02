@@ -12,13 +12,10 @@ future connector behavior, not an alternative procedural solver.
 import numpy as np
 import pytest
 from bilt_proposals import ProposalNotImplementedError
-
-from bilt import QuantityTensor, dim, tensor
-from bilt.units import UNITLESS, gram, mole, second
 from examples.chemical._chemistry import (
     ATOM_COUNTS,
-    CO_MASK,
     CO2_MASK,
+    CO_MASK,
     COEFFICIENT_VALUES,
     COEFFICIENTS,
     H2_MASK,
@@ -30,6 +27,9 @@ from examples.chemical._chemistry import (
     species,
 )
 from examples.chemical._reaction_balance import ReactionBalance, reaction_balance
+
+from bilt import QuantityTensor, dim, tensor
+from bilt.units import UNITLESS, gram, mole, second
 
 FLOW_UNIT = mole / second
 FRESH = [0.0, 0.0, 20.0, 128 / 3, 0.0]
