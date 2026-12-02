@@ -581,3 +581,21 @@ The initial diagnostic in #584 recorded these counts before boundary propagation
 | `main` (`d2177f4c`) | Nested | Matching budget exhausted | 2,000 | 13,575 | 1,994 |
 | [#577](https://github.com/bilt-framework/bilt/pull/577) (`050e7929`) | Flat | Solved | 1 | 20 | 0 |
 | #577 (`050e7929`) | Nested | Matching budget exhausted | 2,000 | 8,634 | 1,992 |
+
+
+## Full RWGS integration
+
+`test_recycle_settlement.py` retains the tensor-valued RWGS outlet and product
+alongside the isolated carbon loop, embedded carbon, extent, and species
+changes. The model uses the same independent scalar and species-flow
+references as the original investigation. It exercises both recycle loops,
+the child reaction network, and the unused mass-flow branches.
+
+Each request must solve correctly within **100 matching attempts** and **2,000
+dependency resolution entries**, including work in child routes. The shared
+structural benchmark counters also record planning rejections. CI runs one
+correctness round. Use the JSON report to inspect work counts alongside timing.
+
+```sh
+PYTHONHASHSEED=0 uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_recycle_settlement.py --benchmark-only --timeout=30 --benchmark-json=rwgs.json
+```
