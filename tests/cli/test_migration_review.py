@@ -52,6 +52,7 @@ def test_retained_import_report_does_not_prevent_rewrite() -> None:
     result = migrate_source(source)
     assert result.source == source.replace("Mass = Quantity | QuantityTensor", "Mass = Quantity")
     assert result.notes == ("1: review retained import bilt.QuantityTensor; cleanup could not safely remove it",)
+    assert migrate_source(result.source) == result
 
 
 def test_scalar_return_after_quantity_check_is_reported() -> None:

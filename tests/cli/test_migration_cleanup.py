@@ -88,4 +88,6 @@ def test_removal_and_retained_notes_share_eligibility() -> None:
     assert remove_obsolete_imports(before, after, _APPROVED) == after
     assert retained_import_notes(before, after, _APPROVED) == (
         "1: review retained import example.old; cleanup could not safely remove it",
+        "1: review retained import example.other; cleanup could not safely remove it",
     )
+    assert retained_import_notes(after, after, _APPROVED) == retained_import_notes(before, after, _APPROVED)

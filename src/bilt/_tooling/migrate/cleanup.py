@@ -5,6 +5,8 @@ import re
 import typing
 from dataclasses import dataclass
 
+from bilt._tooling.source.lexical import LexicalScopes
+
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
@@ -43,13 +45,47 @@ def _newly_unused_imports(
     return {(path, name) for path, name in _imports(before) if path in removable_imports and name in lost}
 
 
-def has_dynamic_access(tree: ast.Module) -> bool:
+def has_dynamic_access(tree: ast.Module, *, ignore_getattr: bool = False) -> bool:
+    names = _DYNAMIC - {"getattr"} if ignore_getattr else _DYNAMIC
     return any(
-        (isinstance(node, ast.Name) and node.id in _DYNAMIC)
-        or (isinstance(node, ast.Attribute) and node.attr in _DYNAMIC)
+        (isinstance(node, ast.Name) and node.id in names)
+        or (isinstance(node, ast.Attribute) and node.attr in names)
         or (isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names))
         for node in ast.walk(tree)
     )
+
+
+def _type_only_imports(source: str, tree: ast.Module) -> set[tuple[str, str, int]]:
+    """Reuse lexical analysis of stable imports in TYPE_CHECKING suites."""
+    try:
+        scope = LexicalScopes(source, tree)
+    except SyntaxError:
+        return set()
+    return {(reference, name, line) for name, (reference, line) in scope.type_only.items()}
+
+
+@dataclass(frozen=True, slots=True)
+class _ImportSafety:
+    dynamic: bool
+    dynamic_except_getattr: bool
+    type_only: frozenset[tuple[str, str, int]]
+
+    @classmethod
+    def inspect(cls, source: str, tree: ast.Module) -> _ImportSafety:
+        dynamic = has_dynamic_access(tree)
+        return cls(
+            dynamic,
+            has_dynamic_access(tree, ignore_getattr=True),
+            frozenset(_type_only_imports(source, tree)) if dynamic else frozenset(),
+        )
+
+    def permits(self, node: ast.ImportFrom, qualified: str, name: str) -> bool:
+        # A stable TYPE_CHECKING import never becomes a runtime module binding.
+        # Runtime getattr cannot observe it. Other dynamic namespace access
+        # remains a blocker, as do quoted references and explicit exports.
+        return not self.dynamic or (
+            not self.dynamic_except_getattr and (qualified, name, node.lineno) in self.type_only
+        )
 
 
 def _sole_suite_statements(tree: ast.Module) -> set[ast.stmt]:
@@ -110,10 +146,16 @@ def remove_obsolete_imports(
         return migrated
     before = ast.parse(original)
     after = ast.parse(migrated)
-    if has_dynamic_access(before) or has_dynamic_access(after):
-        return migrated
     obsolete = _newly_unused_imports(before, after, removable_imports)
     if not obsolete:
+        return migrated
+    safety = _ImportSafety.inspect(migrated, after)
+    # Retain runtime imports if dynamic access was present before the edit.
+    original_dynamic = has_dynamic_access(before)
+    original_other_dynamic = has_dynamic_access(before, ignore_getattr=True)
+    if original_other_dynamic:
+        return migrated
+    if original_dynamic and not safety.dynamic:
         return migrated
     lines = migrated.encode().splitlines(keepends=True)
     sole = _sole_suite_statements(after)
@@ -124,7 +166,8 @@ def remove_obsolete_imports(
         reverse=True,
     )
     for node in imports:
-        replacement = _import_replacement(node, lines, obsolete, sole_statement=node in sole)
+        permitted = {(qualified, name) for qualified, name in obsolete if safety.permits(node, qualified, name)}
+        replacement = _import_replacement(node, lines, permitted, sole_statement=node in sole)
         if replacement is not None:
             lines[node.lineno - 1 : node.end_lineno] = [replacement]
     result = b"".join(lines).decode()
@@ -133,11 +176,23 @@ def remove_obsolete_imports(
 
 
 def retained_import_notes(original: str, migrated: str, removable_imports: frozenset[str]) -> tuple[str, ...]:
-    """Report newly unused approved imports retained by conservative cleanup."""
-    if original == migrated or not removable_imports:
+    """Report unused approved imports that remain blocked by conservative cleanup.
+
+    Also report newly unused imports on the first pass, for example when a
+    separate migration edit failed. Persist blockers identifiable in the
+    resulting source rather than relying only on a change in reference counts.
+    """
+    if not removable_imports:
         return ()
     before, after = ast.parse(original), ast.parse(migrated)
     obsolete = _newly_unused_imports(before, after, removable_imports)
+    references = _references(after)
+    unused = {(path, name) for path, name in _imports(after) if path in removable_imports and name not in references}
+    if not unused:
+        return ()
+    safety = _ImportSafety.inspect(migrated, after)
+    lines = migrated.encode().splitlines(keepends=True)
+    sole = _sole_suite_statements(after)
     notes: list[str] = []
     for node in ast.walk(after):
         if not isinstance(node, ast.ImportFrom) or node.level or node.module is None:
@@ -145,7 +200,14 @@ def retained_import_notes(original: str, migrated: str, removable_imports: froze
         for alias in node.names:
             name = alias.asname or alias.name
             qualified = f"{node.module}.{alias.name}"
-            if (qualified, name) in obsolete:
+            candidate = (qualified, name)
+            if candidate not in unused:
+                continue
+            if (
+                candidate in obsolete
+                or not safety.permits(node, qualified, name)
+                or _import_replacement(node, lines, {candidate}, sole_statement=node in sole) is None
+            ):
                 notes.append(f"{node.lineno}: review retained import {qualified}; cleanup could not safely remove it")
     return tuple(notes)
 

@@ -540,3 +540,40 @@ def test_project_migration_preserves_shadowed_and_unknown_helpers(tmp_path: Path
     consumer.write_text(source, encoding="utf-8")
     assert main(["migrate", str(consumer), "--write"]) == 0
     assert consumer.read_text(encoding="utf-8") == source
+
+
+def test_type_checking_cleanup_with_dynamic_runtime_getattr() -> None:
+    source = (
+        "from __future__ import annotations\n"
+        "from typing import TYPE_CHECKING\n"
+        "from bilt import Quantity\n"
+        "if TYPE_CHECKING:\n"
+        "    from bilt import QuantityTensor, Tensor\n"
+        "def load(value: Tensor) -> Quantity | QuantityTensor:\n"
+        "    return Quantity(2, meter)\n"
+        "def read(model, name):\n"
+        "    return getattr(model, name)\n"
+    )
+    expected = source.replace("QuantityTensor, Tensor", "Tensor")
+    expected = expected.replace("Quantity | QuantityTensor", "Quantity").replace("Quantity(2, meter)", "2 * meter")
+    result = migrate_source(source)
+    assert result.source == expected
+    assert not result.notes
+    assert migrate_source(result.source) == result
+
+
+def test_dynamic_namespace_access_still_blocks_type_only_removal() -> None:
+    source = (
+        "from __future__ import annotations\n"
+        "from typing import TYPE_CHECKING\n"
+        "from bilt import Quantity\n"
+        "if TYPE_CHECKING:\n"
+        "    from bilt import QuantityTensor\n"
+        "def load() -> Quantity | QuantityTensor:\n"
+        "    return Quantity(2, meter)\n"
+        "namespace = globals()\n"
+    )
+    result = migrate_source(source)
+    assert "from bilt import QuantityTensor" in result.source
+    assert result.notes == ("5: review retained import bilt.QuantityTensor; cleanup could not safely remove it",)
+    assert migrate_source(result.source) == result
