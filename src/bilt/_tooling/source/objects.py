@@ -152,6 +152,13 @@ class ObjectVisitor(LexicalVisitor):
         return None
 
     def _call_binding(self, node: ast.Call) -> ValueKind | None:
+        if (
+            isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"convert_to", "cast_to"}
+            and isinstance(owner := self.binding(node.func.value), InferredKind)
+            and owner.name in QUANTITY_KINDS
+        ):
+            return owner
         callee = self.binding(node.func)
         if isinstance(callee, FunctionReturn):
             return callee.kind

@@ -9,6 +9,8 @@ from bilt._tooling.source.obsolete_api import QUANTITY_TENSOR, QUANTITY_TYPES
 if typing.TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from bilt._tooling.migrate.engine import MigrationContext, MigrationNode
+
 _PAIR = 2
 _NUMPY_BOUNDARIES = frozenset({"numpy.broadcast_to", "numpy.testing.assert_allclose"})
 
@@ -116,6 +118,82 @@ class QuantityShapeReview(LexicalVisitor):
             self.notes.append(
                 f"{node.lineno}: review magnitude at scalar or NumPy boundary; explicitly narrow or extract the intended shape"
             )
+
+
+def _explicit_float_return(node: ast.Attribute, context: MigrationContext) -> bool:
+    """An immediate return with an explicit builtin scalar result contract."""
+    parent = context.parents.get(node)
+    if not isinstance(parent, ast.Return):
+        return False
+    while (parent := context.parents.get(parent)) is not None:
+        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            annotation = parent.returns
+            return (isinstance(annotation, ast.Name) and annotation.id == "float") or (
+                isinstance(annotation, ast.Constant) and annotation.value == "float"
+            )
+        if isinstance(parent, (ast.Lambda, ast.ClassDef)):
+            return False
+    return False
+
+
+def _guarded_scalar_broadcast(node: ast.Attribute, context: MigrationContext) -> bool:
+    """Only narrow the first positional argument of an already selected scalar branch."""
+    call = context.parents.get(node)
+    if not (
+        isinstance(call, ast.Call)
+        and call.args
+        and call.args[0] is node
+        and context.resolve(call.func) == "numpy.broadcast_to"
+    ):
+        return False
+    statement = context.parents.get(call)
+    if not isinstance(statement, ast.Return):
+        return False
+    branch = context.parents.get(statement)
+    receiver = _quantity_receiver(node)
+    return (
+        isinstance(receiver, ast.Name)
+        and isinstance(branch, ast.If)
+        and branch.body[0] is statement
+        and isinstance(branch.test, ast.UnaryOp)
+        and isinstance(branch.test.op, ast.Not)
+        and _checks_receiver(branch.test.operand, receiver, context, frozenset({QUANTITY_TENSOR}))
+        and context.object_kind(receiver) in QUANTITY_TYPES
+    )
+
+
+def _immediate_quantity_assertion(node: ast.Attribute, context: MigrationContext) -> bool:
+    """Recognise a direct name asserted immediately before a scalar return."""
+    receiver = _quantity_receiver(node)
+    statement = context.parents.get(node)
+    if not isinstance(receiver, ast.Name) or not isinstance(statement, ast.Return):
+        return False
+    parent = context.parents.get(statement)
+    if parent is None:
+        return False
+    for _, suite in ast.iter_fields(parent):
+        if not isinstance(suite, list) or statement not in suite:
+            continue
+        index = suite.index(statement)
+        if index and isinstance(previous := suite[index - 1], ast.Assert):
+            return _checks_receiver(previous.test, receiver, context, QUANTITY_TYPES)
+    return False
+
+
+def migrate_scalar_boundary(node: MigrationNode, context: MigrationContext) -> None:
+    """Use the existing scalar conversion contract, never reshape a tensor."""
+    if not isinstance(node, ast.Attribute) or node.attr != "value" or not context.builtin_visible("float"):
+        return
+    receiver = _quantity_receiver(node)
+    if not (
+        _guarded_scalar_broadcast(node, context)
+        or (
+            _explicit_float_return(node, context)
+            and (context.object_kind(receiver) in QUANTITY_TYPES or _immediate_quantity_assertion(node, context))
+        )
+    ):
+        return
+    context.editor.replace_expression(node, b"float(" + context.editor.render(node) + b")")
 
 
 def review_quantity_shapes(source: str) -> tuple[str, ...]:

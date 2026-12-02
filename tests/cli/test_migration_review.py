@@ -1,5 +1,7 @@
 """Review diagnostics are advisory and do not invent scalar semantics."""
 
+import pytest
+
 from bilt._tooling.migrate.review import review_quantity_shapes
 from bilt._tooling.migrate.rules import migrate_source
 
@@ -55,7 +57,7 @@ def test_retained_import_report_does_not_prevent_rewrite() -> None:
     assert migrate_source(result.source) == result
 
 
-def test_scalar_return_after_quantity_check_is_reported() -> None:
+def test_scalar_return_after_quantity_check_is_extracted() -> None:
     source = (
         "from bilt import Quantity\n"
         "def extract(value) -> float:\n"
@@ -63,10 +65,11 @@ def test_scalar_return_after_quantity_check_is_reported() -> None:
         "    return value.convert_to(percent).value\n"
     )
     result = migrate_source(source)
-    assert result.source == source
-    assert result.notes == (
-        "4: review magnitude at scalar or NumPy boundary; explicitly narrow or extract the intended shape",
+    assert result.source == source.replace(
+        "return value.convert_to(percent).value", "return float(value.convert_to(percent).value)"
     )
+    assert not result.notes
+    assert migrate_source(result.source) == result
     corrected = source.replace(
         "    return value.convert_to(percent).value",
         "    magnitude = value.convert_to(percent).value\n    assert isinstance(magnitude, float)\n    return magnitude",
@@ -130,8 +133,66 @@ def test_no_review_for_unrelated_magnitude_or_shape_independent_use() -> None:
 
 def test_read_only_review_matches_migration_notes() -> None:
     source = "from bilt import Quantity\ndef extract(value: Quantity) -> float:\n    return value.value\n"
-    assert (
-        review_quantity_shapes(source)
-        == migrate_source(source).notes
-        == ("3: review magnitude at scalar or NumPy boundary; explicitly narrow or extract the intended shape",)
+    assert review_quantity_shapes(source) == (
+        "3: review magnitude at scalar or NumPy boundary; explicitly narrow or extract the intended shape",
     )
+    result = migrate_source(source)
+    assert result.source == source.replace("return value.value", "return float(value.value)")
+    assert not result.notes
+    assert migrate_source(result.source) == result
+
+
+def test_known_quantity_broadcast_in_scalar_branch() -> None:
+    source = (
+        "import numpy as np\n"
+        "from bilt import Quantity, QuantityTensor\n"
+        "def align(value: Quantity, unit):\n"
+        "    converted = value.convert_to(unit)\n"
+        "    if not isinstance(converted, QuantityTensor):\n"
+        "        return np.broadcast_to(converted.value, shape)\n"
+        "    return converted.values\n"
+    )
+    expected = source.replace("broadcast_to(converted.value,", "broadcast_to(float(converted.value),")
+    result = migrate_source(source)
+    assert result.source == expected
+    assert not result.notes
+    assert migrate_source(result.source) == result
+
+
+def test_scalar_extraction_does_not_reuse_stale_assertion() -> None:
+    source = (
+        "from bilt import Quantity\n"
+        "def extract(value) -> float:\n"
+        "    assert isinstance(value, Quantity)\n"
+        "    value = other\n"
+        "    return value.value\n"
+    )
+    assert migrate_source(source).source == source
+
+
+def test_scalar_extraction_respects_shadowed_float() -> None:
+    source = "from bilt import Quantity\ndef extract(value: Quantity, float) -> float:\n    return value.value\n"
+    assert migrate_source(source).source == source
+
+
+def test_known_quantity_broadcast_without_scalar_guard_is_not_extracted() -> None:
+    source = (
+        "import numpy as np\n"
+        "from bilt import Quantity\n"
+        "def align(value: Quantity):\n"
+        "    return np.broadcast_to(value.value, shape)\n"
+    )
+    result = migrate_source(source)
+    assert result.source == source
+    assert result.notes
+
+
+def test_quantity_scalar_conversion_runtime_contract() -> None:
+    from bilt import axis, tensor  # noqa: PLC0415
+    from bilt.units import meter  # noqa: PLC0415
+
+    expected = 2.0
+    assert float((expected * meter).value) == expected
+    assert float(tensor(expected, unit=meter).value) == expected
+    with pytest.raises(TypeError):
+        float(tensor([2.0, 3.0], over=axis("sample"), unit=meter).value)
