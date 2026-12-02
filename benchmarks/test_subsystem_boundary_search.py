@@ -1,56 +1,34 @@
 """Bounded cold search for a scalar outlet across a subsystem boundary."""
 
 import math
-from collections import Counter
-from dataclasses import dataclass, field
 
 import pytest
 from benchmark_trials import benchmark_trials
+from bounded_search import BoundedSearchTrial
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 from structural_search import SearchWorkBudgetError, instrument
 from subsystem_boundary_models import EXPECTED_OUTLET, RAW_INPUTS, Process, build_subsystem_boundary_model
-
-from bilt import Implementation  # noqa: TC001 - runtime dataclass annotation
 
 MATCHING_BUDGET = 2_000
 RESOLUTION_BUDGET = 20_000
 
 
-@dataclass
-class SubsystemBoundaryTrial:
-    """Evaluate one fresh model with a deterministic search budget."""
-
-    nested: bool
-    implementation: Implementation
-    counts: Counter[str] = field(default_factory=Counter)
-    value: float | None = None
-    checked: bool = False
-
-    def analyse(self) -> None:
-        """Evaluate through the public outlet field and count structural work."""
-        resources, self.counts = instrument("scc", matching_budget=MATCHING_BUDGET, resolution_budget=RESOLUTION_BUDGET)
-        with resources, self.implementation:
-            self.value = Process(**RAW_INPUTS).outlet
-
-    def check(self) -> dict[str, object]:
-        """Require a numerically verified outlet for both formulations."""
-        assert self.value is not None
-        assert math.isclose(self.value, EXPECTED_OUTLET, rel_tol=1e-10), self.value
-        self.checked = True
+def _prepare_trial(*, nested: bool) -> BoundedSearchTrial[float]:
+    def verify(value: float) -> dict[str, object]:
+        assert math.isclose(value, EXPECTED_OUTLET, rel_tol=1e-10), value
         return {
-            "status": "solved",
-            "outlet": self.value,
-            "formulation": "nested" if self.nested else "flat",
-            "matching_budget": MATCHING_BUDGET,
-            "resolution_budget": RESOLUTION_BUDGET,
-            "matching_attempts": self.counts["execution_matching_calls"],
-            "resolution_entries": self.counts["dependency_resolution_entries"],
-            "planning_rejections": self.counts["planning_rejections"],
+            "outlet": value,
+            "formulation": "nested" if nested else "flat",
             "expected_outlet": EXPECTED_OUTLET,
         }
 
-    def close(self) -> None:
-        """The analysis context owns all trial resources."""
+    return BoundedSearchTrial(
+        implementation=build_subsystem_boundary_model(nested=nested),
+        evaluate=lambda: Process(**RAW_INPUTS).outlet,
+        verify=verify,
+        matching_budget=MATCHING_BUDGET,
+        resolution_budget=RESOLUTION_BUDGET,
+    )
 
 
 @pytest.mark.parametrize("nested", (False, True), ids=("flat", "nested"))
@@ -62,7 +40,7 @@ def test_subsystem_boundary_search(
     benchmark.extra_info["timing_scope"] = "cold outlet evaluation including structural work counters"
     benchmark_trials(
         benchmark,
-        lambda: SubsystemBoundaryTrial(nested, build_subsystem_boundary_model(nested=nested)),
+        lambda: _prepare_trial(nested=nested),
         rounds=request.config.getoption("search_rounds"),
     )
 
