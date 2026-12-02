@@ -19,12 +19,15 @@ _RESIDUAL_FACTOR = 8
 
 
 def validate_linear_shapes(matrix_shape: tuple[int, ...], rhs_shape: tuple[int, ...]) -> None:
-    """Require nonempty matrix axes and matching batched right-hand-side vectors."""
-    if len(matrix_shape) < _MATRIX_RANK or rhs_shape != matrix_shape[:-1] or min(matrix_shape[-2:]) == 0:
-        problem = "expected nonempty trailing matrix axes and matching right-hand-side vectors"
+    """Require matching matrix/vector axes, preserving empty square systems."""
+    if len(matrix_shape) < _MATRIX_RANK or rhs_shape != matrix_shape[:-1]:
+        problem = "expected trailing matrix axes and matching right-hand-side vectors"
         raise BiltLinearSolveError(problem)
     if matrix_shape[-2] < matrix_shape[-1]:
         problem = "underdetermined linear system: fewer scalar equations than unknowns"
+        raise BiltLinearSolveError(problem)
+    if matrix_shape[-1] == 0 and matrix_shape[-2] != 0:
+        problem = "rectangular linear systems with no unknowns are not supported"
         raise BiltLinearSolveError(problem)
 
 
