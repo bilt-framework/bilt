@@ -130,6 +130,8 @@ class _TargetSettlement:
         self.steps: dict[str, PlanStep] = {}
         self.requested: set[str] = set()
         self.active: set[str] = set()
+        self.stalled_at: dict[str, int] = {}
+        self.cycle_visits = 0
 
     def settle(self, output: str) -> tuple[tuple[PlanStep, ...], frozenset[str]]:
         """Revisit stalled dependencies whenever another value was established."""
@@ -151,13 +153,18 @@ class _TargetSettlement:
         )
 
     def _resolve(self, attribute: str) -> collections.abc.Iterator[str]:
-        if attribute in self.established or attribute in self.active:
+        if attribute in self.active:
+            self.cycle_visits += 1
+            return
+        revision = len(self.established)
+        if attribute in self.established or self.stalled_at.get(attribute) == revision:
             return
         self.requested.add(attribute)
         operation = self.assignments.get(attribute)
         if operation is None:
             return
         self.active.add(attribute)
+        cycle_visits = self.cycle_visits
         try:
             if isinstance(operation, SubSystemConstituent):
                 step = yield from self._child_step(operation, attribute)
@@ -165,13 +172,19 @@ class _TargetSettlement:
                 step = PlanStep(operation=operation, output=attribute)
             if step is None:
                 self.steps.pop(attribute, None)
-                return
-            self.steps[attribute] = step
-            yield from step.consumed
-            if set(step.consumed) <= self.established:
-                self.established.add(attribute)
+            else:
+                self.steps[attribute] = step
+                yield from step.consumed
+                if set(step.consumed) <= self.established:
+                    self.established.add(attribute)
         finally:
             self.active.remove(attribute)
+        # Assignments, supplied inputs and hints are fixed for this settlement.
+        # Child route queries here are structural. A realisation failure retries
+        # with a fresh settlement and invalidates the request's route cache.
+        # If an active ancestor blocked this walk, another stack may resolve it.
+        if revision == len(self.established) and cycle_visits == self.cycle_visits:
+            self.stalled_at[attribute] = revision
 
     def _child_step(
         self, operation: SubSystemConstituent, output: str
