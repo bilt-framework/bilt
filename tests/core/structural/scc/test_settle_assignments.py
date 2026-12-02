@@ -467,12 +467,12 @@ def test_preferred_boundary_blocked_by_active_ancestor_stays_eligible_for_revisi
         PYTHON_BACKEND,
         preferred_boundaries={"child.c": frozenset({"child.a"})},
     )
-    steps, rejected = trial.settle("answer")
+    steps, rejected = trial.settle(("answer",))
     assert not rejected
     assert {step.output for step in steps} == {"answer", "child.a", "child.c"}
     assert not trial.stalled_at
     cycle_visits = trial.cycle_visits
-    trial.settle("child.c")
+    trial.settle(("child.c",))
     assert trial.cycle_visits > cycle_visits
 
 
