@@ -14,6 +14,8 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import mangle_name
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
+from bilt.core._structural_analysis._linear_domains import declared_linear_domains
+from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock, extract_supported_linear_block
 from bilt.core._structural_analysis._realize_linear import realize_linear_block
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
@@ -50,45 +52,34 @@ def realize_plan(
     intermediates = []
     outputs: list[BackendOutput] = []
     for index, block in enumerate(plan.blocks):
-        if block.is_cyclic:
-            name = f"__bilt_linear_solution_{index}"
-            names = {mangle_name(step.output) for step in plan.steps} | set(map(mangle_name, plan.inputs))
-            while name in names:
-                name += "_"
-            realized = _realize_cyclic_with_domains(block, backend, symbol_domains, name, block_failures)
-            if isinstance(realized, BlockRealizationFailure):
-                return realized
-            callables, resolved = realized
-            intermediates.extend(callables)
-            symbol_domains.update(resolved)
-            outputs.extend(
-                BackendOutput(backend_name=callable_.name, port=name, domain=resolved[name])
-                for name, callable_ in zip(sorted(block.outputs), callables[1:], strict=True)
-            )
-            continue
+        if not block.is_cyclic:
+            step = block.steps[0]
+            result = _realize_direct(step, backend, symbol_domains)
+            if not isinstance(result, RealizationFailure):
+                candidate_domain = _output_domain(result, step.output)
+                intermediates.append(result)
+                symbol_domains[step.output] = candidate_domain
+                outputs.append(BackendOutput(backend_name=result.name, port=step.output, domain=candidate_domain))
+                continue
+            # A tensor contraction can couple coordinates of a single port,
+            # even when its structural dependency block is acyclic.
+            if not isinstance(result.cause, BiltIsolationError) or not _supports_singleton_linear(block):
+                return result
 
-        step = block.steps[0]
-        if isinstance(step.operation, BasicEquation):
-            try:
-                _check_equation_domains(step, symbol_domains, step.consumed)
-            except BiltEquationDomainRequirementError as error:
-                return RealizationFailure(failed_plan_step=step, cause=error)
-        result = _operation_to_callable(
-            step,
-            backend=backend,
-            symbol_domains=symbol_domains,
+        name = f"__bilt_linear_solution_{index}"
+        names = {mangle_name(step.output) for step in plan.steps} | set(map(mangle_name, plan.inputs))
+        while name in names:
+            name += "_"
+        realized = _realize_linear_with_domains(block, backend, symbol_domains, name, block_failures)
+        if isinstance(realized, BlockRealizationFailure):
+            return realized
+        callables, resolved = realized
+        intermediates.extend(callables)
+        symbol_domains.update(resolved)
+        outputs.extend(
+            BackendOutput(backend_name=callable_.name, port=name, domain=resolved[name])
+            for name, callable_ in zip(sorted(block.outputs), callables[1:], strict=True)
         )
-        if isinstance(result, RealizationFailure):
-            return result
-        intermediates.append(result)
-
-        candidate_domain = _output_domain(result, step.output)
-        try:
-            _check_equation_domains(step, {step.output: candidate_domain}, (step.output,))
-        except BiltEquationDomainRequirementError as error:
-            return RealizationFailure(failed_plan_step=step, cause=error)
-        symbol_domains[step.output] = candidate_domain
-        outputs.append(BackendOutput(backend_name=result.name, port=step.output, domain=candidate_domain))
 
     output = mangle_name(plan.output)
     return BackendCase(
@@ -100,7 +91,36 @@ def realize_plan(
     )
 
 
-def _realize_cyclic_with_domains(
+def _realize_direct(
+    step: PlanStep, backend: Backend, symbol_domains: dict[str, Domain]
+) -> BackendCallable | RealizationFailure:
+    """Compile a direct step and validate its selected port domains."""
+    try:
+        if isinstance(step.operation, BasicEquation):
+            _check_equation_domains(step, symbol_domains, step.consumed)
+        result = _operation_to_callable(step, backend=backend, symbol_domains=symbol_domains)
+        if isinstance(result, RealizationFailure):
+            return result
+        candidate_domain = _output_domain(result, step.output)
+        _check_equation_domains(step, {step.output: candidate_domain}, (step.output,))
+    except BiltEquationDomainRequirementError as error:
+        return RealizationFailure(failed_plan_step=step, cause=error)
+    return result
+
+
+def _supports_singleton_linear(block: PlanBlock) -> bool:
+    """Prototype: require an exact output domain and a supported linear operator."""
+    try:
+        return (
+            isinstance(block.steps[0].operation, BasicEquation)
+            and block.outputs <= declared_linear_domains(block).keys()
+            and isinstance(extract_supported_linear_block(block), LinearOperatorBlock)
+        )
+    except BiltLinearBlockError:
+        return False
+
+
+def _realize_linear_with_domains(
     block: PlanBlock,
     backend: Backend,
     known: dict[str, Domain],
