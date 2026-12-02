@@ -26,6 +26,7 @@ from bilt.core._structural_analysis._linear_operator import (
     extract_supported_linear_block,
     extract_supported_qualified_block,
     linear_operator_rows,
+    match_matrix_contraction,
 )
 from bilt.core._structural_analysis._linear_operator_lowering import OperatorLowering, expression_ast
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock
@@ -143,11 +144,7 @@ class _LinearLowering:
         if any(named_axis not in self.canonical.axes for named_axis in known.axes):
             message = "Linear-block input axes must be registered in the evaluation context."
             raise BiltLinearBlockError(message)
-        hints = (
-            dict(self.linear.block.domain_hints)
-            if isinstance(self.linear.block, QualifiedBlock)
-            else declared_linear_domains(self.linear.block)
-        )
+        hints = self.domain_hints()
         for name in hints.keys() & self.symbol_domains.keys():
             if set(hints[name].axes) != set(self.symbol_domains[name].axes):
                 message = f"Input {name!r} does not match its linear-block Domain hint."
@@ -174,6 +171,17 @@ class _LinearLowering:
             )
             pointwise = isinstance(self.linear, LinearBlock) and all(domain == common for domain in result.values())
         return result, pointwise
+
+    def domain_hints(self) -> dict[str, Domain]:
+        block = self.linear.block
+        if isinstance(block, QualifiedBlock):
+            return dict(block.domain_hints)
+        hints = declared_linear_domains(block)
+        if not block.is_cyclic and isinstance(self.linear, LinearOperatorBlock):
+            name = self.linear.unknowns[0]
+            if name not in hints and (contraction := match_matrix_contraction(self.linear)) is not None:
+                hints[name] = contraction.infer_domain(self.symbol_domains)
+        return hints
 
     def ordered(self, domain: Domain) -> Domain:
         return Domain(tuple(named_axis for named_axis in self.canonical.axes if named_axis in domain.axes))
@@ -218,8 +226,8 @@ class _LinearLowering:
             constants = [_names(value, self.parameters) for value, _ in rhs]
             extra = []
         # A singleton contraction can map between different named axes.
-        # Its explicit output Domain fixes the columns; the assembler checks
-        # that the actual scalar equation and unknown counts are equal.
+        # The explicit or inferred output Domain fixes the columns; the
+        # assembler and backend validate the actual scalar equation counts.
         singleton_operator = (
             isinstance(self.linear, LinearOperatorBlock)
             and not isinstance(self.linear.block, QualifiedBlock)

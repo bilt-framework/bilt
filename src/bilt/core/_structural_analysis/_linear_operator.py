@@ -12,12 +12,14 @@ from bilt.core._structural_analysis._linear_block import (
 )
 from bilt.symbolic._algebra._affine import AffineAnalysisError
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, add, multiply, zero
-from bilt.symbolic._atoms import ADD, ISEL, MEAN, MUL, NEG, SEL, SUM, CoordinateType, IntType, SymbolType
+from bilt.symbolic._atoms import ADD, ISEL, MEAN, MUL, NEG, SEL, SUM, CoordinateType, IntType, NamedAxisType, SymbolType
+from bilt.symbolic._domains import Domain
 from bilt.symbolic._tree import Tree, symbol_tree
 
 if typing.TYPE_CHECKING:
     from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.core._structural_analysis._qualified_block import QualifiedBlock
+    from bilt.symbolic._axes import Axis
 
 
 @dataclasses.dataclass(frozen=True)
@@ -34,6 +36,59 @@ class LinearOperatorBlock:
     @property
     def inputs(self) -> frozenset[str]:
         return self.block.inputs
+
+
+@dataclasses.dataclass(frozen=True)
+class MatrixContraction:
+    """A single named-axis matrix-vector contraction, before numerical lowering."""
+
+    coefficient: str
+    result: str
+    axis: Axis
+
+    def infer_domain(self, known: dict[str, Domain]) -> Domain:
+        """Use the contracted axis for a shared vector; do not guess batch axes."""
+        coefficients = known[self.coefficient]
+        result = known[self.result]
+        retained = set(coefficients.axes) - {self.axis}
+        if (
+            len(coefficients.axes) != BINARY_ARG_COUNT
+            or self.axis not in coefficients.axes
+            or retained != set(result.axes)
+        ):
+            message = "Cannot infer a matrix-vector contraction domain. Add a Domain hint for the unknown."
+            raise BiltLinearBlockError(message)
+        return Domain((self.axis,))
+
+
+def match_matrix_contraction(linear: LinearOperatorBlock) -> MatrixContraction | None:
+    """Recognize result == (coefficient * unknown).sum(axis), in either order.
+
+    This deliberately excludes offsets, composed factors, and other reductions.
+    Explicit hints still enable the general supported linear operator path.
+    """
+    if len(linear.unknowns) != 1 or len(linear.equations) != 1:
+        return None
+    left, right = linear.equations[0]
+    if left.head is SUM:
+        left, right = right, left
+    if left.head.atom_type is not SymbolType or not left.is_leaf or right.head is not SUM:
+        return None
+    receiver, axis = right.args
+    if receiver.head is not MUL or len(receiver.args) != BINARY_ARG_COUNT:
+        return None
+    unknown = symbol_tree(linear.unknowns[0])
+    if unknown not in receiver.args or left == unknown or axis.head.atom_type is not NamedAxisType:
+        return None
+    first, second = receiver.args
+    coefficient = second if first == unknown else first
+    if not coefficient.is_leaf or coefficient.head.atom_type is not SymbolType or coefficient == unknown:
+        return None
+    return MatrixContraction(
+        typing.cast("str", coefficient.head.value),
+        typing.cast("str", left.head.value),
+        typing.cast("Axis", axis.head.value),
+    )
 
 
 def extract_supported_linear_block(block: PlanBlock) -> LinearBlock | LinearOperatorBlock:

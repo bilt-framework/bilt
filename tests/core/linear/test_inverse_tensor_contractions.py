@@ -6,10 +6,11 @@ import numpy as np
 import pytest
 
 from bilt import Implementation, Interface, Tensor, axis, domain, equation, field, system, tensor
-from bilt.errors import BiltLinearSolveError
+from bilt.errors import BiltAnalysisError, BiltLinearSolveError
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
+    from bilt.core._equation import BasicEquation
 
 SPECIES = axis("species")
 REACTION = axis("reaction")
@@ -93,3 +94,59 @@ def test_invalid_overdetermined_contractions(
         pytest.raises((BiltLinearSolveError, RuntimeError), match=message),
     ):
         np.asarray(Balance(coefficients=coefficients, changes=changes).extents.values)
+
+
+BATCH = axis("batch")
+BatchedExtents = typing.Annotated[Tensor, domain(BATCH, REACTION)]
+
+
+@equation
+def inferred_balance(changes: Tensor, coefficients: Tensor, extents: Tensor) -> bool:
+    return changes == (coefficients * extents).sum(REACTION)
+
+
+@equation
+def reversed_balance(changes: Tensor, coefficients: Tensor, extents: Tensor) -> bool:
+    return (extents * coefficients).sum(REACTION) == changes
+
+
+@equation
+def batched_balance(changes: Tensor, coefficients: Tensor, extents: BatchedExtents) -> bool:
+    return changes == (coefficients * extents).sum(REACTION)
+
+
+@pytest.mark.parametrize("relation", (inferred_balance, reversed_balance))
+@pytest.mark.parametrize("rows", (2, 3))
+@pytest.mark.parametrize("transpose", (False, True))
+def test_matrix_contraction_infers_unknown_axis(
+    backend: Backend, relation: BasicEquation, rows: int, transpose: bool
+) -> None:
+    matrix = np.array([[2.0, 1.0], [1.0, 3.0], [-3.0, 2.0]])[:rows]
+    values = np.array([4.0, 5.0])
+    coefficients = tensor(
+        matrix.T if transpose else matrix, over=(REACTION, SPECIES) if transpose else (SPECIES, REACTION)
+    )
+    changes = tensor(matrix @ values, over=SPECIES)
+    with backend, Implementation(Balance, [relation]):
+        result = Balance(coefficients=coefficients, changes=changes).extents
+
+    assert result.domain == domain(REACTION)
+    np.testing.assert_allclose(result.values, values, rtol=1e-5)
+
+
+def test_inferred_contraction_does_not_choose_batch_axes(backend: Backend) -> None:
+    matrix = np.array([[[2.0, 1.0], [1.0, 3.0]], [[3.0, 1.0], [1.0, 2.0]]])
+    coefficients = tensor(matrix, over=(BATCH, SPECIES, REACTION))
+    changes = tensor([[13.0, 19.0], [23.0, 16.0]], over=(BATCH, SPECIES))
+    with (
+        backend,
+        Implementation(Balance, [inferred_balance]),
+        pytest.raises(BiltAnalysisError, match="Domain hint"),
+    ):
+        _ = Balance(coefficients=coefficients, changes=changes).extents
+
+    with backend, Implementation(Balance, [batched_balance]):
+        result = Balance(coefficients=coefficients, changes=changes).extents
+
+    assert set(result.domain.axes) == {BATCH, REACTION}
+    np.testing.assert_allclose(result.values, [[4.0, 5.0], [6.0, 5.0]], rtol=1e-5)

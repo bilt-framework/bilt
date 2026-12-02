@@ -15,7 +15,11 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import mangle_name
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._linear_domains import declared_linear_domains
-from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock, extract_supported_linear_block
+from bilt.core._structural_analysis._linear_operator import (
+    LinearOperatorBlock,
+    extract_supported_linear_block,
+    match_matrix_contraction,
+)
 from bilt.core._structural_analysis._realize_linear import realize_linear_block
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
@@ -109,12 +113,13 @@ def _realize_direct(
 
 
 def _supports_singleton_linear(block: PlanBlock) -> bool:
-    """Prototype: require an exact output domain and a supported linear operator."""
+    """Allow exact hints or the narrow matrix-vector inference convention."""
     try:
-        return (
-            isinstance(block.steps[0].operation, BasicEquation)
-            and block.outputs <= declared_linear_domains(block).keys()
-            and isinstance(extract_supported_linear_block(block), LinearOperatorBlock)
+        if not isinstance(block.steps[0].operation, BasicEquation):
+            return False
+        linear = extract_supported_linear_block(block)
+        return isinstance(linear, LinearOperatorBlock) and (
+            block.outputs <= declared_linear_domains(block).keys() or match_matrix_contraction(linear) is not None
         )
     except BiltLinearBlockError:
         return False
