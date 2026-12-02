@@ -3,7 +3,7 @@
 import pytest
 from benchmark_trials import benchmark_trials
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
-from recycle_settlement import RecycleSettlementTrial
+from recycle_settlement import prepare_recycle_trial
 
 
 @pytest.mark.parametrize(
@@ -26,6 +26,6 @@ def test_recycle_settlement(
     benchmark.extra_info["timing_scope"] = "cold field evaluation including structural work counters"
     benchmark_trials(
         benchmark,
-        lambda: RecycleSettlementTrial.prepare(embedded=embedded, output=output),
+        lambda: prepare_recycle_trial(embedded=embedded, output=output),
         rounds=request.config.getoption("search_rounds"),
     )

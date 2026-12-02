@@ -2,11 +2,10 @@
 
 # ruff: noqa: INP001 - standalone benchmark companion
 
-import dataclasses
 import typing
-from collections import Counter
 
 import numpy as np
+from bounded_search import BoundedSearchTrial
 from recycle_settlement_models import (
     FLOW,
     CarbonLoop,
@@ -16,14 +15,11 @@ from recycle_settlement_models import (
     carbon_inputs,
     process_inputs,
 )
-from structural_search import instrument
 
 from bilt import QuantityTensor
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from bilt import Implementation, Quantity
+    from bilt import Quantity
 
 MATCHING_BUDGET = 100
 RESOLUTION_BUDGET = 2_000
@@ -36,52 +32,35 @@ EXPECTED: dict[str, float | list[float]] = {
 }
 
 
-@dataclasses.dataclass
-class RecycleSettlementTrial:
-    """One fresh model and request, with a bounded dependency traversal."""
+def prepare_recycle_trial(*, embedded: bool, output: str) -> BoundedSearchTrial[Quantity]:
+    """Prepare a fresh model, inputs and independent numerical check outside timing."""
+    if embedded:
+        process_values = process_inputs()
+        implementation = build_process()
 
-    embedded: bool
-    output: str
-    implementation: Implementation
-    evaluate: Callable[[], Quantity]
-    result: Quantity | None = None
-    counts: Counter[str] = dataclasses.field(default_factory=Counter)
-    checked: bool = False
+        def evaluate_process() -> Quantity:
+            return getattr(RWGSProcess(**process_values), output)
 
-    @classmethod
-    def prepare(cls, *, embedded: bool, output: str) -> typing.Self:
-        """Prepare fresh implementations and input tensors outside timing."""
-        if embedded:
-            process_values = process_inputs()
-            return cls(embedded, output, build_process(), lambda: getattr(RWGSProcess(**process_values), output))
+        evaluate = evaluate_process
+    else:
         carbon_values = carbon_inputs()
-        return cls(embedded, output, build_carbon_loop(), lambda: getattr(CarbonLoop(**carbon_values), output))
+        implementation = build_carbon_loop()
 
-    def analyse(self) -> None:
-        """Evaluate the public field while bounding structural work."""
-        resources, self.counts = instrument("scc", matching_budget=MATCHING_BUDGET, resolution_budget=RESOLUTION_BUDGET)
-        with resources, self.implementation:
-            self.result = self.evaluate()
+        def evaluate_carbon() -> Quantity:
+            return getattr(CarbonLoop(**carbon_values), output)
 
-    def check(self) -> dict[str, object]:
-        """Require every request to match its independent analytical reference."""
-        if self.result is None:
-            message = f"Expected a calculated result for {self.output!r}."
-            raise AssertionError(message)
-        converted = self.result.convert_to(FLOW)
+        evaluate = evaluate_carbon
+
+    def verify(result: Quantity) -> dict[str, object]:
+        converted = result.convert_to(FLOW)
         value = converted.values if isinstance(converted, QuantityTensor) else float(converted.value)
-        np.testing.assert_allclose(value, EXPECTED[self.output], rtol=1e-9, atol=1e-9)
-        self.checked = True
-        return {
-            "status": "solved",
-            "embedded": self.embedded,
-            "output": self.output,
-            "matching_budget": MATCHING_BUDGET,
-            "resolution_budget": RESOLUTION_BUDGET,
-            "matching_attempts": self.counts["execution_matching_calls"],
-            "resolution_entries": self.counts["dependency_resolution_entries"],
-            "planning_rejections": self.counts["planning_rejections"],
-        }
+        np.testing.assert_allclose(value, EXPECTED[output], rtol=1e-9, atol=1e-9)
+        return {"embedded": embedded, "output": output}
 
-    def close(self) -> None:
-        """The analysis context owns all trial resources."""
+    return BoundedSearchTrial(
+        implementation=implementation,
+        evaluate=evaluate,
+        verify=verify,
+        matching_budget=MATCHING_BUDGET,
+        resolution_budget=RESOLUTION_BUDGET,
+    )
