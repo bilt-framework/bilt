@@ -536,3 +536,88 @@ def test_project_checker_and_migration_share_imported_return_evidence(tmp_path: 
     assert migrate(consumer, write=True, selection=SourceSelection(tmp_path)) == 0
     assert consumer.read_text(encoding="utf-8") == source.replace(".dims", ".axes")
     assert not discover(consumer, tmp_path, ()).errors
+
+
+_SYSTEM_GUARD_SOURCE = (
+    "from bilt import Quantity, QuantityTensor, field, system\n"
+    "@system\n"
+    "class Model:\n"
+    "    output: Quantity | QuantityTensor = field()\n"
+)
+
+
+def test_system_field_assertion_and_rebinding() -> None:
+    source = _SYSTEM_GUARD_SOURCE + (
+        "def read():\n"
+        "    model = Model()\n"
+        "    assert isinstance(model.output, QuantityTensor)\n"
+        "    a = model.output.domain.dims\n"
+        "    model = other\n"
+        "    b = model.output.domain.dims\n"
+    )
+    expected = source.replace("a = model.output.domain.dims", "a = model.output.domain.axes")
+    assert migrate_source(source, _RULES).source == expected
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."]
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ("mutate(model)", "alias.output = other", "with context:\n        pass", "for value in values:\n        pass"),
+)
+def test_system_field_guard_does_not_survive_possible_mutation(operation: str) -> None:
+    source = _SYSTEM_GUARD_SOURCE + (
+        "def read(model: Model):\n"
+        "    alias = model\n"
+        "    assert isinstance(model.output, QuantityTensor)\n"
+        "    a = model.output.domain.dims\n"
+        f"    {operation}\n"
+        "    b = model.output.domain.dims\n"
+    )
+    expected = source.replace("a = model.output.domain.dims", "a = model.output.domain.axes")
+    assert migrate_source(source, _RULES).source == expected
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."]
+
+
+@pytest.mark.parametrize(
+    ("condition", "true_branch", "false_branch"),
+    (
+        ("isinstance(t, Tensor) and flag", True, False),
+        ("isinstance(t, Tensor) or flag", False, False),
+        ("not isinstance(t, Tensor)", False, True),
+        ("not isinstance(t, Tensor) or not flag", False, True),
+        ("isinstance(t, Tensor) and mutate()", False, False),
+    ),
+)
+def test_compound_guard_branches(condition: str, true_branch: bool, false_branch: bool) -> None:
+    source = (
+        "from bilt import Tensor\n"
+        "def read(t, flag):\n"
+        f"    if {condition}:\n"
+        "        a = t.domain.dims\n"
+        "    else:\n"
+        "        b = t.domain.dims\n"
+        "    return t.domain.dims\n"
+    )
+    expected = source
+    if true_branch:
+        expected = expected.replace("a = t.domain.dims", "a = t.domain.axes")
+    if false_branch:
+        expected = expected.replace("b = t.domain.dims", "b = t.domain.axes")
+    assert migrate_source(source, _RULES).source == expected
+
+
+def test_literal_unpacking_propagates_type_evidence() -> None:
+    source = (
+        "from bilt import QuantityTensor, Domain\n"
+        "def read(t: QuantityTensor, d: Domain):\n"
+        "    value, domain = t, d\n"
+        "    a = value.domain.dims\n"
+        "    b = domain.dims\n"
+        "    value, domain = other, unknown\n"
+        "    return value.domain.dims, domain.dims\n"
+    )
+    expected = source.replace("a = value.domain.dims", "a = value.domain.axes").replace(
+        "b = domain.dims", "b = domain.axes"
+    )
+    assert migrate_source(source, _RULES).source == expected
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."] * 2

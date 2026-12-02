@@ -63,6 +63,19 @@ _PROPERTIES = {
 
 _TENSOR_KINDS = frozenset({TENSOR, QUANTITY_TENSOR})
 _ISINSTANCE_ARGS = 2
+_FIELD_GUARD_BOUNDARIES = (
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.Try,
+    ast.TryStar,
+    ast.With,
+    ast.AsyncWith,
+    ast.Match,
+    ast.Await,
+    ast.Yield,
+    ast.YieldFrom,
+)
 
 
 def _module_value_candidates(tree: ast.Module) -> set[str]:
@@ -92,6 +105,10 @@ def _stable_module_values(tree: ast.Module) -> set[str]:
         elif isinstance(node, ast.Global):
             writes.update(node.names)
     return {name for name in candidates if writes[name] == 1}
+
+
+def _without_field_guards(binding: Binding) -> Binding:
+    return SystemValue(binding.system) if isinstance(binding, SystemValue) else binding
 
 
 class ObjectVisitor(LexicalVisitor):
@@ -129,7 +146,7 @@ class ObjectVisitor(LexicalVisitor):
     def _attribute_binding(self, node: ast.Attribute) -> InferredKind | None:
         owner = self.binding(node.value)
         if isinstance(owner, SystemValue):
-            return dict(owner.system.fields).get(node.attr)
+            return owner.field_kind(node.attr)
         if isinstance(owner, InferredKind) and (result := _PROPERTIES.get((owner.name, node.attr))) is not None:
             return InferredKind(result)
         return None
@@ -190,82 +207,136 @@ class ObjectVisitor(LexicalVisitor):
             return {kind.name}
         return members
 
-    def _tensor_guard(self, test: ast.expr) -> tuple[str, InferredKind] | None:
-        """Recognise direct, unshadowed isinstance checks on visible names."""
+    def _guard_key(self, value: ast.expr) -> tuple[str, str | None] | None:
+        if isinstance(value, ast.Name):
+            scope = self.scope
+            if value.id in scope.parameter_members or (
+                value.id in scope.bindings and (scope.allowed is None or value.id in scope.allowed)
+            ):
+                return value.id, None
+        if isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name):
+            owner = self.binding(value.value)
+            if isinstance(owner, SystemValue) and owner.field_kind(value.attr) is not None:
+                return value.value.id, value.attr
+        return None
+
+    def _tensor_guard(self, test: ast.expr) -> dict[tuple[str, str | None], InferredKind]:
+        """Recognise unshadowed isinstance checks on visible values and system fields."""
         if (
             not isinstance(test, ast.Call)
             or not self.is_builtin_call(test, "isinstance")
             or len(test.args) != _ISINSTANCE_ARGS
             or test.keywords
         ):
-            return None
+            return {}
         value, target = test.args
-        if not isinstance(value, ast.Name):
-            return None
-        scope = self.scope
-        if value.id not in scope.parameter_members and (
-            value.id not in scope.bindings or (scope.allowed is not None and value.id not in scope.allowed)
-        ):
-            return None
+        key = self._guard_key(value)
         targets = target.elts if isinstance(target, ast.Tuple) else (target,)
         kinds = {self.resolve(item) for item in targets}
-        if not kinds or not kinds <= _TENSOR_KINDS:
-            return None
+        if key is None or not kinds or not kinds <= _TENSOR_KINDS:
+            return {}
         # Both tensor protocols share the domain and named-axis methods.
         kind = QUANTITY_TENSOR if kinds == {QUANTITY_TENSOR} else TENSOR
-        return value.id, InferredKind(kind)
+        return {key: InferredKind(kind)}
+
+    def _pure_condition(self, test: ast.expr) -> bool:
+        """Bound compound analysis to conditions without arbitrary executable calls."""
+        if isinstance(test, ast.BoolOp):
+            return all(self._pure_condition(value) for value in test.values)
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self._pure_condition(test.operand)
+        return isinstance(test, (ast.Name, ast.Constant)) or bool(self._tensor_guard(test))
+
+    def _condition_evidence(self, test: ast.expr, *, truth: bool) -> dict[tuple[str, str | None], InferredKind]:
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self._condition_evidence(test.operand, truth=not truth)
+        if not isinstance(test, ast.BoolOp):
+            return self._tensor_guard(test) if truth else {}
+        if not self._pure_condition(test):
+            return {}
+        first, *rest = test.values
+        evidence = self._condition_evidence(first, truth=truth)
+        require_all = isinstance(test.op, ast.And) == truth
+        for value in rest:
+            other = self._condition_evidence(value, truth=truth)
+            if require_all:
+                evidence.update(other)
+            else:
+                evidence = {key: kind for key, kind in evidence.items() if other.get(key) == kind}
+        return evidence
+
+    def _narrowed_bindings(self, test: ast.expr, *, truth: bool) -> dict[str, Binding]:
+        bindings: dict[str, Binding] = {}
+        for (name, field), kind in self._condition_evidence(test, truth=truth).items():
+            if field is None:
+                bindings[name] = kind
+                continue
+            owner = bindings.get(name, self.scope.bindings.get(name))
+            if isinstance(owner, SystemValue):
+                fields = dict(owner.narrowed)
+                fields[field] = kind
+                bindings[name] = SystemValue(owner.system, tuple(fields.items()))
+        return bindings
 
     @typing.override
     @contextmanager
-    def positive_guard(self, test: ast.expr) -> Generator[None]:
-        guard = self._tensor_guard(test)
-        if guard is None:
-            yield
-            return
-        name, kind = guard
+    def condition_guard(self, test: ast.expr, *, truth: bool) -> Generator[None]:
+        narrowed = self._narrowed_bindings(test, truth=truth)
         scope = self.scope
         allowed = scope.allowed
+        previous = {name: scope.bindings[name] for name in narrowed if name in scope.bindings}
+        scope.bindings.update(narrowed)
         if allowed is not None:
-            scope.allowed = allowed | {name}
-        had_binding = name in scope.bindings
-        previous = scope.bindings.get(name)
-        scope.bindings[name] = kind
+            scope.allowed = allowed | narrowed.keys()
         try:
             yield
         finally:
-            # Retain assignments in the branch for the lexical control-flow join.
-            if scope.bindings.get(name) is kind:
-                if had_binding:
-                    scope.bindings[name] = previous
-                else:
-                    scope.bindings.pop(name, None)
+            for name, kind in narrowed.items():
+                # Keep assignments for the lexical control-flow join.
+                if scope.bindings.get(name) is kind:
+                    if name in previous:
+                        scope.bindings[name] = previous[name]
+                    else:
+                        scope.bindings.pop(name, None)
             scope.allowed = allowed
 
-    def _narrow_tensor(self, test: ast.expr) -> None:
-        guard = self._tensor_guard(test)
-        if guard is not None:
-            name, kind = guard
-            self.scope.bindings[name] = kind
-            if self.scope.allowed is not None:
-                self.scope.allowed = self.scope.allowed | {name}
+    def _narrow_tensor(self, test: ast.expr, *, truth: bool) -> None:
+        narrowed = self._narrowed_bindings(test, truth=truth)
+        self.scope.bindings.update(narrowed)
+        if self.scope.allowed is not None:
+            self.scope.allowed = self.scope.allowed | narrowed.keys()
+
+    def _forget_field_guards(self) -> None:
+        """Discard temporary field evidence at operations that may change values."""
+        for name, binding in self.scope.bindings.items():
+            if isinstance(binding, SystemValue) and binding.narrowed:
+                self.scope.bindings[name] = SystemValue(binding.system)
+
+    @typing.override
+    def visit(self, node: ast.AST) -> None:
+        boundary = isinstance(node, _FIELD_GUARD_BOUNDARIES)
+        if boundary:
+            self._forget_field_guards()
+        super().visit(node)
+        if boundary or self._may_change_fields(node):
+            self._forget_field_guards()
+
+    def _may_change_fields(self, node: ast.AST) -> bool:
+        if isinstance(node, ast.Call):
+            return not self.is_builtin_call(node, "isinstance")
+        return isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del))
 
     @typing.override
     def visit_Assert(self, node: ast.Assert) -> None:
         self.generic_visit(node)
-        self._narrow_tensor(node.test)
+        self._narrow_tensor(node.test, truth=True)
 
     @typing.override
     def visit_If(self, node: ast.If) -> None:
         super().visit_If(node)
-        # Only the positive path reaches the following statement.
-        if (
-            not node.orelse
-            and len(node.body) == 1
-            and isinstance(node.body[0], (ast.Return, ast.Raise))
-            and isinstance(node.test, ast.UnaryOp)
-            and isinstance(node.test.op, ast.Not)
-        ):
-            self._narrow_tensor(node.test.operand)
+        # Only the false path reaches the following statement.
+        if not node.orelse and len(node.body) == 1 and isinstance(node.body[0], (ast.Return, ast.Raise)):
+            self._narrow_tensor(node.test, truth=False)
 
     @typing.override
     def function_binding(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> Binding:
@@ -347,7 +418,7 @@ class ObjectVisitor(LexicalVisitor):
         bindings = super().function_bindings(node, table)
         bindings.update(
             {
-                name: self.module_bindings[name]
+                name: _without_field_guards(self.module_bindings[name])
                 for name in self.stable_values.intersection(self.module_bindings)
                 if name not in table.get_identifiers() or table.lookup(name).is_global()
             }
