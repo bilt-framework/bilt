@@ -19,7 +19,7 @@ from bilt._backend._linear_assembly import (
     linear_zero,
     project_joint,
 )
-from bilt._backend._linear_solve import validate_linear_shapes
+from bilt._backend._linear_solve import rectangular_solution, validate_linear_shapes, validate_rectangular_status
 from bilt._backend._ndarray_alignment_mixin import NDArrayAlignmentMixin
 
 if typing.TYPE_CHECKING:
@@ -51,12 +51,32 @@ def _solve_linear(
     rhs_values = jnp.asarray(rhs)
     validate_linear_shapes(coefficients.shape, rhs_values.shape)
     dtype = jnp.result_type(coefficients, rhs_values, jnp.float32)
-    solution = jnp.linalg.solve(coefficients.astype(dtype), rhs_values.astype(dtype)[..., None])[..., 0]
+    coefficients = coefficients.astype(dtype)
+    rhs_values = rhs_values.astype(dtype)
+    if coefficients.shape[-2] == coefficients.shape[-1]:
+        solution = _square_solution(coefficients, rhs_values)
+    else:
+        solution = _rectangular_solution(coefficients, rhs_values)
+    return solution if layout is None else project_joint(solution, values, layout, xp=jnp)
+
+
+def _square_solution(matrix: jax.Array, rhs: jax.Array) -> jax.Array:
+    solution = jnp.linalg.solve(matrix, rhs[..., None])[..., 0]
     # Reduce on device; only two scalar flags cross the host callback boundary.
-    inputs_finite = jnp.all(jnp.isfinite(coefficients)) & jnp.all(jnp.isfinite(rhs_values))
+    inputs_finite = jnp.all(jnp.isfinite(matrix)) & jnp.all(jnp.isfinite(rhs))
     solution_finite = jnp.all(jnp.isfinite(solution))
     jax.debug.callback(_validate_linear_status, inputs_finite, solution_finite, ordered=True)
-    return solution if layout is None else project_joint(solution, values, layout, xp=jnp)
+    return solution
+
+
+def _rectangular_solution(matrix: jax.Array, rhs: jax.Array) -> jax.Array:
+    candidate, full_rank, consistent = rectangular_solution(matrix, rhs, xp=jnp)
+    solution = jnp.asarray(candidate)
+    inputs_finite = jnp.all(jnp.isfinite(matrix)) & jnp.all(jnp.isfinite(rhs))
+    solution_finite = jnp.all(jnp.isfinite(solution))
+    jax.debug.callback(_validate_linear_status, inputs_finite, solution_finite, ordered=True)
+    jax.debug.callback(validate_rectangular_status, full_rank, consistent, ordered=True)
+    return solution
 
 
 def _validate_linear_status(inputs_finite: object, solution_finite: object) -> None:

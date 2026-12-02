@@ -62,8 +62,8 @@ def assemble_joint(
     unknown_shapes, row_shapes = _shapes(values, layout, xp)
     width = sum(map(math.prod, unknown_shapes))
     height = sum(map(math.prod, row_shapes))
-    if width != height:
-        problem = f"tensor block has {height} scalar equations for {width} scalar unknowns"
+    if height < width:
+        problem = f"underdetermined tensor block has {height} scalar equations for {width} scalar unknowns"
         raise BiltLinearSolveError(problem)
     rows = typing.cast("collections.abc.Sequence[object]", matrix)
     constants = typing.cast("collections.abc.Sequence[object]", rhs)

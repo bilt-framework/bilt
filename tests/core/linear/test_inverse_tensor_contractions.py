@@ -41,14 +41,13 @@ def test_inverse_contraction(backend: Backend, analyser_factory: object) -> None
     np.testing.assert_allclose(result.values, [4.0, 5.0], rtol=1e-5)
 
 
-@pytest.mark.parametrize("rows", (1, 3))
-def test_rectangular_contraction_is_not_implicitly_approximated(backend: Backend, rows: int) -> None:
-    coefficients = tensor(np.ones((rows, 2)), over=(SPECIES, REACTION))
-    changes = tensor(np.ones(rows), over=SPECIES)
+def test_underdetermined_contraction_is_rejected(backend: Backend) -> None:
+    coefficients = tensor([[1.0, 1.0]], over=(SPECIES, REACTION))
+    changes = tensor([1.0], over=SPECIES)
     with (
         backend,
         Implementation(Balance, [balance]),
-        pytest.raises(BiltLinearSolveError, match="scalar equations"),
+        pytest.raises(BiltLinearSolveError, match="underdetermined"),
     ):
         _ = Balance(coefficients=coefficients, changes=changes).extents
 
@@ -60,5 +59,37 @@ def test_rank_deficient_contraction_is_rejected(backend: Backend) -> None:
         backend,
         Implementation(Balance, [balance]),
         pytest.raises((BiltLinearSolveError, RuntimeError), match="singular"),
+    ):
+        np.asarray(Balance(coefficients=coefficients, changes=changes).extents.values)
+
+
+def test_overdetermined_contraction_has_unique_exact_solution(backend: Backend) -> None:
+    coefficients = tensor([[2.0, 1.0], [1.0, 3.0], [-3.0, 2.0]], over=(SPECIES, REACTION))
+    with backend, Implementation(Balance, [balance]):
+        changes = Balance(coefficients=coefficients, extents=tensor([4.0, 5.0], over=REACTION)).changes
+        result = Balance(coefficients=coefficients, changes=changes).extents
+
+    assert result.domain == domain(REACTION)
+    np.testing.assert_allclose(changes.values, [13.0, 19.0, -2.0], rtol=1e-5)
+    np.testing.assert_allclose(result.values, [4.0, 5.0], rtol=1e-5)
+
+
+@pytest.mark.parametrize(
+    ("matrix", "rhs", "message"),
+    (
+        ([[2.0, 1.0], [1.0, 3.0], [-3.0, 2.0]], [13.0, 19.0, -1.0], "inconsistent"),
+        ([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]], [2.0, 4.0, 6.0], "rank-deficient"),
+        ([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]], [2.0, 4.0, 7.0], "rank-deficient"),
+    ),
+)
+def test_invalid_overdetermined_contractions(
+    backend: Backend, matrix: list[list[float]], rhs: list[float], message: str
+) -> None:
+    coefficients = tensor(matrix, over=(SPECIES, REACTION))
+    changes = tensor(rhs, over=SPECIES)
+    with (
+        backend,
+        Implementation(Balance, [balance]),
+        pytest.raises((BiltLinearSolveError, RuntimeError), match=message),
     ):
         np.asarray(Balance(coefficients=coefficients, changes=changes).extents.values)
