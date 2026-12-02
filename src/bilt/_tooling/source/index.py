@@ -7,7 +7,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 
-from bilt._tooling.source.lexical import InferredKind, import_entries
+from bilt._tooling.source.lexical import InferredKind, SystemValue, import_entries
 from bilt._tooling.source.objects import ObjectVisitor
 from bilt._tooling.source.project import source_files
 
@@ -107,7 +107,10 @@ def _module_exports(source: SourceFile, exports: dict[str, Binding]) -> dict[str
     except SyntaxError:
         return {}  # Report invalid lexical scopes in the diagnostic pass.
     visitor.visit(source.tree)
-    return {f"{source.module}.{name}": kind for name, kind in visitor.scope.bindings.items()}
+    return {
+        f"{source.module}.{name}": SystemValue(kind.system) if isinstance(kind, SystemValue) else kind
+        for name, kind in visitor.scope.bindings.items()
+    }
 
 
 def build_exports(sources: list[SourceFile]) -> dict[str, Binding]:

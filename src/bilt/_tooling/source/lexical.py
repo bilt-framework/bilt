@@ -213,6 +213,11 @@ class SystemValue:
     """An instance of a recognised Bilt system, not its constructor."""
 
     system: SystemClass
+    narrowed: tuple[tuple[str, InferredKind], ...] = ()
+
+    def field_kind(self, name: str) -> InferredKind | None:
+        """Prefer temporary guard evidence to the declared kind."""
+        return dict(self.narrowed).get(name) or dict(self.system.fields).get(name)
 
 
 type ValueKind = InferredKind | SystemValue
@@ -325,30 +330,32 @@ class LexicalVisitor(ast.NodeVisitor):
         self._visit_import(node)
 
     @contextmanager
-    def positive_guard(self, test: ast.expr) -> Generator[None]:  # noqa: ARG002 - subclass hook
-        """Optional type evidence limited to the true branch of a condition."""
+    def condition_guard(self, test: ast.expr, *, truth: bool) -> Generator[None]:  # noqa: ARG002 - subclass hook
+        """Optional type evidence limited to one branch of a condition."""
         yield
 
     @typing.override
     def visit_IfExp(self, node: ast.IfExp) -> None:
         self.visit(node.test)
-        with self.positive_guard(node.test):
+        with self.condition_guard(node.test, truth=True):
             self.visit(node.body)
-        self.visit(node.orelse)
+        with self.condition_guard(node.test, truth=False):
+            self.visit(node.orelse)
 
     @typing.override
     def visit_If(self, node: ast.If) -> None:
         self.visit(node.test)
         bindings = self.scope.bindings
         before = bindings.copy()
-        with self.positive_guard(node.test):
+        with self.condition_guard(node.test, truth=True):
             for statement in node.body:
                 self.visit(statement)
         body = bindings.copy()
         bindings.clear()
         bindings.update(before)
-        for statement in node.orelse:
-            self.visit(statement)
+        with self.condition_guard(node.test, truth=False):
+            for statement in node.orelse:
+                self.visit(statement)
         # A reference survives the join only when both branches agree.
         for name in body.keys() | bindings.keys():
             if body.get(name) != bindings.get(name):
@@ -433,10 +440,28 @@ class LexicalVisitor(ast.NodeVisitor):
     def visit_Assign(self, node: ast.Assign) -> None:
         self.visit(node.value)
         reference = self.binding(node.value)
+        elements = self._unpacking_bindings(node.value)
         for target in node.targets:
             self.visit(target)
             if isinstance(target, ast.Name):
                 self.scope.bindings[target.id] = reference
+            elif (
+                isinstance(target, (ast.Tuple, ast.List))
+                and elements is not None
+                and len(target.elts) == len(elements)
+                and all(isinstance(item, ast.Name) for item in target.elts)
+            ):
+                for item, binding in zip(target.elts, elements, strict=True):
+                    if isinstance(item, ast.Name):
+                        self.scope.bindings[item.id] = binding
+
+    def _unpacking_bindings(self, value: ast.expr) -> tuple[Binding, ...] | None:
+        """Only unpack explicit sequences without starred or assignment expressions."""
+        if not isinstance(value, (ast.Tuple, ast.List)) or any(
+            isinstance(item, (ast.Starred, ast.NamedExpr)) for item in ast.walk(value)
+        ):
+            return None
+        return tuple(self.binding(item) for item in value.elts)
 
     @typing.override
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
