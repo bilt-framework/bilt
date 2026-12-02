@@ -140,7 +140,6 @@ class CausalizationStructuralAnalyzer:
         initial_blocks: tuple[PlanBlock, ...] | None = None,
         last_error: Exception | None = None,
     ) -> BackendCase:
-        signature = frozenset(request.input_domains.items())
         available = set(request.input_domains)
         for assignments in candidates:
             attempted_routes: set[tuple[tuple[str, frozenset[str] | None], ...]] = set()
@@ -161,17 +160,9 @@ class CausalizationStructuralAnalyzer:
                     break
                 attempted_routes.add(route)
 
-                result = realize_plan(
-                    AnalysisPlan(request=request, blocks=blocks),
-                    self.backend,
-                    block_failures=block_failures,
-                )
+                result = self._realize_candidate(request, assignments, blocks, block_failures)
                 if not isinstance(result, (RealizationFailure, BlockRealizationFailure)):
-                    self._last_matching = signature, assignments.copy()
                     return result
-
-                # Invalidate dependent parent answers before the next route query.
-                invalidate_route_cache()
                 last_error = result.cause
                 if self._retry_child(result):
                     continue
@@ -207,8 +198,19 @@ class CausalizationStructuralAnalyzer:
             )
         except BiltAnalysisError:
             return None
+        return self._realize_candidate(request, assignments, blocks, block_failures)
+
+    def _realize_candidate(
+        self,
+        request: EvaluationRequest,
+        assignments: dict[str, BiltModelConstituent],
+        blocks: tuple[PlanBlock, ...],
+        block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
+    ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
+        """Realise a single-output candidate; leave retry decisions to the caller."""
         result = realize_plan(AnalysisPlan(request=request, blocks=blocks), self.backend, block_failures=block_failures)
         if isinstance(result, (RealizationFailure, BlockRealizationFailure)):
+            # Invalidate dependent parent answers before the next route query.
             invalidate_route_cache()
         else:
             self._last_matching = frozenset(request.input_domains.items()), assignments.copy()
