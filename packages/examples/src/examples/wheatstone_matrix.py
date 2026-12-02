@@ -56,15 +56,15 @@ class WheatstoneMatrix(metaclass=Interface):
     lower_right_mask: BranchWeights = field()
     galvanometer_mask: BranchWeights = field()
     fixed_resistance: BranchResistance = field()
-    lower_right_resistance: Resistance = field()
+    lower_right_resistance: Annotated[Quantity, RESISTANCE] = field()
     resistance: BranchResistance = field()
     potential: NodeVoltage = field()
     injection: NodeCurrent = field()
     voltage: BranchVoltage = field()
     current: BranchCurrent = field()
-    supply_voltage: Voltage = field()
-    supply_current: Current = field()
-    galvanometer_current: Current = field()
+    supply_voltage: Annotated[Quantity, VOLTAGE] = field()
+    supply_current: Annotated[Quantity, CURRENT] = field()
+    galvanometer_current: Annotated[Quantity, CURRENT] = field()
 
 
 @equation
