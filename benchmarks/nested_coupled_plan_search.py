@@ -22,6 +22,7 @@ if typing.TYPE_CHECKING:
     from bilt import Implementation
     from bilt._backend import Backend
     from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock
 
 
@@ -75,11 +76,18 @@ class NestedCoupledTrial:
             output: str,
             *,
             backend: Backend,
+            preferred_boundaries: PreferredChildBoundaries = None,
         ) -> tuple[PlanBlock, ...]:
             self.plan_attempts += 1
             if self.plan_attempts > PLAN_ATTEMPT_BUDGET:
                 raise PlanSearchBudgetError
-            return original_plan(assignments, available, output, backend=backend)
+            return original_plan(
+                assignments,
+                available,
+                output,
+                backend=backend,
+                preferred_boundaries=preferred_boundaries,
+            )
 
         try:
             with patch.object(_planning, "plan_blocks", limited_plan):

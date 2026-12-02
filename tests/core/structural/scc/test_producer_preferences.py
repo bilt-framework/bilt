@@ -4,6 +4,7 @@ import typing
 import pytest
 
 from bilt import Implementation, Interface, equation, field, system, transform
+from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
@@ -11,11 +12,13 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver import _matching as matching
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
+from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
     ExpandedConstraint,
     StructuralExpansion,
 )
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
 
@@ -24,8 +27,11 @@ if typing.TYPE_CHECKING:
 
     import rustworkx as rx
 
+    from bilt._backend import Backend, BackendCallable
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._plan import PlanStep
+    from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpansionSnapshot
+    from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
+    from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
     from bilt.core._structural_analysis._realize import RealizationFailure
 
 
@@ -276,3 +282,110 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
     failed = PlanStep(operation=connection, output="right.inlet")
     failures[failed] = RealizationFailure(failed_plan_step=failed)
     assert next(candidates).get("right.inlet") is not connection
+
+
+def _child_chain() -> tuple[Implementation, Implementation]:
+    @system
+    class Child(metaclass=Interface):
+        a: float = field()
+        b: float = field()
+        c: float = field()
+
+    @system
+    class Parent(metaclass=Interface):
+        source: float = field()
+        answer: float = field()
+
+    @transform
+    def b(a: float) -> float:
+        return a + 1.0
+
+    @transform
+    def c(b: float) -> float:
+        return 2.0 * b
+
+    @equation
+    def supply_a(source: float, child: Child) -> bool:
+        return child.a == source
+
+    @equation
+    def total(answer: float, child: Child) -> bool:
+        return answer == child.b + child.c
+
+    child = Implementation(Child, [b, c])
+    parent = Implementation(Parent, [supply_a, total], internal_implementations={"child": child})
+    return parent, child
+
+
+@pytest.mark.parametrize(
+    ("preferred_inputs", "refused", "expected_compilations"),
+    (
+        (frozenset(), None, [frozenset({"b"})]),
+        (frozenset({"child.a"}), frozenset({"a"}), [frozenset({"a"}), frozenset({"b"})]),
+    ),
+    ids=("route-discovery", "compilation"),
+)
+def test_failed_preferred_child_boundary_uses_an_alternative(
+    monkeypatch: pytest.MonkeyPatch,
+    preferred_inputs: frozenset[str],
+    refused: frozenset[str] | None,
+    expected_compilations: list[frozenset[str]],
+) -> None:
+    parent, child = _child_chain()
+    original_hint = solver.preferred_child_matching
+    original_plan = solver.planning.plan_blocks
+    original_required = SubSystemConstituent.required_inputs_for
+    original_evaluation = child.get_evaluation
+    offered: list[frozenset[str]] = []
+    compiled: list[frozenset[str]] = []
+
+    def defer_answer(
+        assignments: collections.abc.Mapping[str, BiltModelConstituent],
+        available: set[str],
+        output: str,
+        *,
+        backend: Backend,
+        preferred_boundaries: PreferredChildBoundaries = None,
+    ) -> tuple[PlanBlock, ...]:
+        if output == "answer" and solver.is_child_boundary_probe():
+            raise solver.DeferredChildBoundaryError
+        return original_plan(assignments, available, output, backend=backend, preferred_boundaries=preferred_boundaries)
+
+    def prefer(
+        incidence: FullIncidenceGraph, available: set[str], structure: ExpansionSnapshot, output: str
+    ) -> tuple[rx.PyGraph, dict[str, frozenset[str]]] | None:
+        preferred = original_hint(incidence, available, structure, output)
+        if preferred is not None and output == "answer":
+            _, boundaries = preferred
+            assert boundaries["child.c"] == frozenset({"child.b"})
+            boundaries["child.c"] = preferred_inputs
+        return preferred
+
+    def record_required(
+        operation: SubSystemConstituent,
+        qualified_output: str,
+        backend: Backend,
+        *,
+        within: collections.abc.Iterable[str] | None = None,
+    ) -> frozenset[str] | None:
+        if qualified_output == "child.c" and within is not None:
+            offered.append(frozenset(within))
+        return original_required(operation, qualified_output, backend, within=within)
+
+    def compile_child(request: EvaluationRequest, backend: Backend) -> BackendCallable:
+        if request.output == "c":
+            boundary = frozenset(request.input_domains)
+            compiled.append(boundary)
+            if boundary == refused:
+                msg = "The backend refused the preferred child route."
+                raise BiltExecutionPlanError(msg) from BiltUnsupportedNodeError(msg)
+        return original_evaluation(request, backend)
+
+    monkeypatch.setattr(solver.planning, "plan_blocks", defer_answer)
+    monkeypatch.setattr(solver, "preferred_child_matching", prefer)
+    monkeypatch.setattr(SubSystemConstituent, "required_inputs_for", record_required)
+    monkeypatch.setattr(child, "get_evaluation", compile_child)
+    expected = 9.0
+    assert parent.evaluate({"source": 2.0}, "answer", PYTHON_BACKEND) == expected
+    assert offered[0] == preferred_inputs
+    assert compiled == expected_compilations
