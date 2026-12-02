@@ -398,16 +398,18 @@ class CausalizationStructuralAnalyzer:
         output: str,
         structure: ExpansionSnapshot | None = None,
     ) -> None:
-        """Order competing child producers without expanding simple chains again."""
+        """Reuse validated structure; avoid expanding lightweight route queries."""
         if output in available:
             return
         child_count = sum(
             isinstance(self.full_incidence_graph.graph[node], SubSystemConstituent)
             for node in self.full_incidence_graph.constituent_nodes
         )
-        if child_count <= 1:
+        if child_count == 0:
             return
         if structure is None:
+            if child_count == 1:
+                return
             try:
                 expansion = StructuralExpansion(self.full_incidence_graph, available, output)
                 expansion.collect()

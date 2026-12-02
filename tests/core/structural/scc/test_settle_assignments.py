@@ -22,6 +22,8 @@ from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 
 if typing.TYPE_CHECKING:
+    import collections.abc
+
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 
@@ -398,3 +400,100 @@ def test_explicitly_supplied_sibling_port_is_never_discarded() -> None:
     steps, rejected = settle_assignments({"child.c": child}, {"child.a", "child.b"}, PYTHON_BACKEND, target="child.c")
     assert not rejected
     assert steps[0].child_inputs == frozenset({"a", "b"})
+
+
+def test_stalled_shared_dependencies_are_not_repeatedly_expanded(monkeypatch: pytest.MonkeyPatch) -> None:
+    @transform
+    def value(previous: float) -> float:
+        return previous + 1
+
+    @transform
+    def combine(left: float, right: float) -> float:
+        return left + right
+
+    # A diamond chain converges on a missing input. Every node must remain
+    # visible for unresolved-input diagnostics, but paths must not be expanded
+    # exponentially when no new values have been established.
+    depth = 12
+    assignments: dict[str, BiltModelConstituent] = {}
+    previous = "missing"
+    for index in range(depth):
+        left = copy.copy(value)
+        right = copy.copy(value)
+        merge = copy.copy(combine)
+        left.__bilt_name__ = f"left{index}"
+        right.__bilt_name__ = f"right{index}"
+        merge.__bilt_name__ = f"merge{index}"
+        left.__bilt_parameters__ = (previous,)
+        right.__bilt_parameters__ = (previous,)
+        merge.__bilt_parameters__ = (left.__bilt_name__, right.__bilt_name__)
+        assignments.update({op.__bilt_name__: op for op in (left, right, merge)})
+        previous = merge.__bilt_name__
+
+    calls = 0
+    original = settlement._TargetSettlement._resolve  # noqa: SLF001 - count settlement traversal
+
+    def counted(instance: settlement._TargetSettlement, attribute: str) -> collections.abc.Iterator[str]:
+        nonlocal calls
+        calls += 1
+        return original(instance, attribute)
+
+    monkeypatch.setattr(settlement._TargetSettlement, "_resolve", counted)  # noqa: SLF001
+    steps, rejected = settle_assignments(assignments, set(), PYTHON_BACKEND, target=previous)
+    _, unresolved = build_dependency_graph(steps, set())
+    assert not rejected
+    assert {step.output for step in steps} == assignments.keys()
+    assert unresolved == {"left0": frozenset({"missing"}), "right0": frozenset({"missing"})}
+    assert calls <= 4 * depth + 1
+
+
+def test_preferred_boundary_blocked_by_active_ancestor_stays_eligible_for_revisit() -> None:
+    @transform
+    def c(a: float) -> float:
+        return a * 2
+
+    @equation
+    def feed(answer: float, child: Child) -> bool:
+        return child.a == answer
+
+    @equation
+    def expose(answer: float, child: Child) -> bool:
+        return answer == child.c
+
+    child = SubSystemConstituent("child", Implementation(Child, [c]))
+    trial = settlement._TargetSettlement(  # noqa: SLF001 - inspect request-local memo behaviour
+        {"answer": expose, "child.a": feed, "child.c": child},
+        set(),
+        PYTHON_BACKEND,
+        preferred_boundaries={"child.c": frozenset({"child.a"})},
+    )
+    steps, rejected = trial.settle("answer")
+    assert not rejected
+    assert {step.output for step in steps} == {"answer", "child.a", "child.c"}
+    assert not trial.stalled_at
+    cycle_visits = trial.cycle_visits
+    trial.settle("child.c")
+    assert trial.cycle_visits > cycle_visits
+
+
+def test_preferred_boundaries_are_local_to_each_settlement() -> None:
+    @transform
+    def b(a: float) -> float:
+        return a * 2
+
+    @transform
+    def c(b: float) -> float:
+        return b + 1
+
+    child = SubSystemConstituent("child", Implementation(Child, [b, c]))
+    assignments = {"child.b": child, "child.c": child}
+    for port in ("a", "b"):
+        steps, rejected = settle_assignments(
+            assignments,
+            {"child.a"},
+            PYTHON_BACKEND,
+            target="child.c",
+            preferred_boundaries={"child.c": frozenset({child.qualify(port)})},
+        )
+        assert not rejected
+        assert steps[-1].child_inputs == frozenset({port})
