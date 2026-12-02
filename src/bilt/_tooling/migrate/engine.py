@@ -48,6 +48,7 @@ class MigrationContext(ProjectVisitor):
         self.rules = rules
         self.path = path
         self.notes: list[str] = []
+        self.review_notes: list[str] = []
         self.editor = SourceEditor(source, self.notes)
         self.imports: dict[tuple[str, str], str] = {}
 
@@ -105,6 +106,7 @@ def migrate_source(  # noqa: PLR0913 - independent source, rules, cleanup and an
     migrated = visitor.finish()
     if cleanup is not None and not visitor.notes:
         migrated = cleanup.apply(source, migrated, path=path)
+    visitor.notes.extend(visitor.review_notes)
     if review is not None:
         visitor.notes.extend(review(source, migrated))
     return Migration(migrated, tuple(dict.fromkeys(visitor.notes)))

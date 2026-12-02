@@ -43,7 +43,10 @@ class RenameApiRule:
 
     def __call__(self, node: MigrationNode, context: MigrationContext) -> None:
         retained_alias = False
-        for match in self.renames.matches(node, context):
+        for match in self.renames.findings(node, context):
+            if match.suspected:
+                context.review_notes.append(f"{match.node.lineno}: {match.message}")
+                continue
             if match.reason is not None:
                 context.note(match.node, match.reason)
                 continue

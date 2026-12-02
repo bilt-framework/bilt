@@ -12,6 +12,7 @@ from bilt._tooling.source.lexical import (
     SystemClass,
     SystemValue,
     TypeAliasEvidence,
+    import_entries,
 )
 from bilt._tooling.source.obsolete_api import QUANTITY_KINDS, QUANTITY_TENSOR, TENSOR
 
@@ -100,6 +101,12 @@ class ObjectVisitor(LexicalVisitor):
         super().__init__(source, tree, package=package)
         self.module_bindings = self.scope.bindings
         self.stable_values = _stable_module_values(tree)
+        self.has_bilt_import = any(
+            reference == "bilt" or reference.startswith("bilt.")
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Import, ast.ImportFrom))
+            for _, reference, _ in import_entries(node, package)
+        )
 
     def canonical_reference(self, reference: str) -> Binding:
         return reference

@@ -5,13 +5,15 @@ import typing
 from dataclasses import dataclass
 
 from bilt._tooling.check.api import scan_api
-from bilt._tooling.source.index import SourceFile, build_exports, module_location
+from bilt._tooling.source.index import ProjectIndex, SourceFile, module_location
 from bilt._tooling.source.models import DECORATORS, IMPLEMENTATIONS, bilt_imports, recognised
 from bilt._tooling.source.project import source_files, validate_target
 
 if typing.TYPE_CHECKING:
     import collections.abc
     from pathlib import Path
+
+    from bilt._tooling.source.lexical import Binding
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +23,7 @@ class Discovery:
     modules: tuple[str, ...]
     import_paths: tuple[Path, ...]
     errors: tuple[str, ...]
+    warnings: tuple[str, ...] = ()
 
 
 def _candidate(tree: ast.Module) -> bool:
@@ -38,9 +41,9 @@ def _candidate(tree: ast.Module) -> bool:
     return False
 
 
-def _api_errors(sources: list[SourceFile]) -> list[str]:
+def _api_findings(sources: list[SourceFile], exports: dict[str, Binding]) -> tuple[list[str], list[str]]:
     errors: list[str] = []
-    exports = build_exports(sources)
+    warnings: list[str] = []
     for source in sources:
         try:
             checker = scan_api(source.source, source.tree, source.path, source.package, exports)
@@ -49,7 +52,8 @@ def _api_errors(sources: list[SourceFile]) -> list[str]:
             errors.append(f"{source.path}{line}: error: SyntaxError: {error.msg}")
             continue
         errors.extend(f"{item.location}: error: {item.code} {item.message}" for item in checker.diagnostics)
-    return errors
+        warnings.extend(f"{item.location}: warning: {item.code} {item.message}" for item in checker.warnings)
+    return errors, warnings
 
 
 def discover(target: Path, root: Path, excludes: collections.abc.Sequence[str]) -> Discovery:
@@ -61,25 +65,28 @@ def discover(target: Path, root: Path, excludes: collections.abc.Sequence[str]) 
     import_paths: set[Path] = {root, root / "src"}
     errors: list[str] = []
     sources: list[SourceFile] = []
-    for file in source_files(target, root, excludes):
-        relative = file.relative_to(root).as_posix()
-        try:
-            source = file.read_text(encoding="utf-8")
-            tree = ast.parse(source, filename=str(file))
-        except (OSError, UnicodeError, SyntaxError) as error:
-            line = f":{error.lineno}" if isinstance(error, SyntaxError) and error.lineno else ""
-            errors.append(f"{relative}{line}: error: {type(error).__name__}: {error}")
-            continue
-        located = module_location(file, root)
-        module, import_root = located if located is not None else ("", None)
-        item = SourceFile(relative, source, tree, module, import_root)
+    targets = source_files(target, root, excludes)
+    project = ProjectIndex.load(root, targets, tuple(excludes))
+    for file in targets:
+        item = project.sources.get(file)
+        if item is None:
+            try:
+                source = file.read_bytes().decode("utf-8")
+                tree = ast.parse(source, filename=str(file))
+            except (OSError, UnicodeError, SyntaxError) as error:
+                line = f":{error.lineno}" if isinstance(error, SyntaxError) and error.lineno else ""
+                errors.append(f"{file.relative_to(root).as_posix()}{line}: error: {type(error).__name__}: {error}")
+                continue
+            module, import_root = module_location(file, root) or ("", None)
+            item = SourceFile(file.relative_to(root).as_posix(), source, tree, module, import_root)
         sources.append(item)
-        if not _candidate(tree):
+        if not _candidate(item.tree):
             continue
         if item.import_root is None:
-            errors.append(f"{relative}: error: cannot import this Bilt module; use an importable Python module name")
+            errors.append(f"{item.path}: error: cannot import this Bilt module; use an importable Python module name")
             continue
         modules.add(item.module)
         import_paths.add(item.import_root)
-    errors.extend(_api_errors(sources))
-    return Discovery(tuple(sorted(modules)), tuple(sorted(import_paths)), tuple(errors))
+    api_errors, warnings = _api_findings(sources, project.exports)
+    errors.extend(api_errors)
+    return Discovery(tuple(sorted(modules)), tuple(sorted(import_paths)), tuple(errors), tuple(warnings))
