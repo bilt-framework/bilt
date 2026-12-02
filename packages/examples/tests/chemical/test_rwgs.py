@@ -22,6 +22,8 @@ from examples.chemical._chemistry import (
     METHANATION_MASK,
     MOLAR_MASSES,
     RWGS_MASK,
+    SPECIES_ORDER,
+    STOICHIOMETRY,
     SYNGAS_MASK,
     reaction,
     species,
@@ -40,7 +42,9 @@ CHANGES = [8 / 3, 32 / 3, -40 / 3, -64 / 3, 16.0]
 
 
 def test_reactions_conserve_atoms_and_mass() -> None:
+    assert all(set(column) <= set(SPECIES_ORDER) for column in STOICHIOMETRY.values())
     matrix = np.asarray(COEFFICIENT_VALUES)
+    np.testing.assert_array_equal(matrix, [[0, 1], [1, 0], [-1, -1], [-1, -4], [1, 2]])
     atoms = np.asarray(ATOM_COUNTS)
     np.testing.assert_array_equal(atoms @ matrix, np.zeros((3, 2)))
     masses = MOLAR_MASSES.convert_to(gram / mole).values
@@ -65,7 +69,7 @@ def test_stoichiometric_contraction_broadcasts() -> None:
         result = balance.changes.convert_to(FLOW_UNIT)
     assert set(result.domain.dims) == {scenario, species}
     values = np.transpose(result.values, [result.domain.dims.index(scenario), result.domain.dims.index(species)])
-    np.testing.assert_allclose(values, [CHANGES, np.asarray(CHANGES) * 2])
+    np.testing.assert_allclose(values, np.stack((np.asarray(CHANGES), np.asarray(CHANGES) * 2)))
 
 
 @pytest.mark.xfail(
@@ -77,25 +81,39 @@ def test_connected_rwgs_plant(inverse: bool) -> None:
     from examples.chemical._rwgs_plant import RWGSPlant, rwgs_plant  # noqa: PLC0415
     from examples.chemical._separator import Separator, ideal_separator  # noqa: PLC0415
 
-    plant = RWGSPlant(
-        reactor=Reactor(
-            coefficients=COEFFICIENTS,
-            co2_mask=CO2_MASK,
-            rwgs_mask=RWGS_MASK,
-            methanation_mask=METHANATION_MASK,
-            conversion=0.5 * UNITLESS,
-            selectivity=0.8 * UNITLESS,
-        ),
-        separator=Separator(
-            recycle_fraction=tensor([0.0, 0.0, 0.5, 0.5, 0.0], over=species, unit=UNITLESS),
-            product_mask=SYNGAS_MASK,
-        ),
+    reactor = Reactor(
+        coefficients=COEFFICIENTS,
         co2_mask=CO2_MASK,
-        h2_mask=H2_MASK,
-        co_mask=CO_MASK,
-        syngas_ratio=2.0 * UNITLESS,
-        **({"product_co": (32 / 3) * FLOW_UNIT} if inverse else {"fresh_co2": 20.0 * FLOW_UNIT}),
+        rwgs_mask=RWGS_MASK,
+        methanation_mask=METHANATION_MASK,
+        conversion=0.5 * UNITLESS,
+        selectivity=0.8 * UNITLESS,
     )
+    recovery = {"CO2": 0.5, "H2": 0.5}
+    separator = Separator(
+        recycle_fraction=tensor([recovery.get(name, 0.0) for name in SPECIES_ORDER], over=species, unit=UNITLESS),
+        product_mask=SYNGAS_MASK,
+    )
+    if inverse:
+        plant = RWGSPlant(
+            reactor=reactor,
+            separator=separator,
+            co2_mask=CO2_MASK,
+            h2_mask=H2_MASK,
+            co_mask=CO_MASK,
+            syngas_ratio=2.0 * UNITLESS,
+            product_co=(32 / 3) * FLOW_UNIT,
+        )
+    else:
+        plant = RWGSPlant(
+            reactor=reactor,
+            separator=separator,
+            co2_mask=CO2_MASK,
+            h2_mask=H2_MASK,
+            co_mask=CO_MASK,
+            syngas_ratio=2.0 * UNITLESS,
+            fresh_co2=20.0 * FLOW_UNIT,
+        )
 
     def values(flow: QuantityTensor) -> np.ndarray:
         return flow.convert_to(FLOW_UNIT).values

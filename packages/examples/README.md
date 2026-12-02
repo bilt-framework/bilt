@@ -25,6 +25,21 @@ species-by-reaction matrix and extent contraction as bilt-stoichiometry:
     inlet + outlet + changes = 0
     atom_counts @ S = 0
 
+The coefficients are declared by reaction and species name, rather than
+by positions in a matrix:
+
+```python
+STOICHIOMETRY = {
+    "rwgs": {"CO2": -1, "H2": -1, "CO": +1, "H2O": +1},
+    "methanation": {"CO2": -1, "H2": -4, "CH4": +1, "H2O": +2},
+}
+```
+
+The dense coefficient tensor, elemental counts, molar masses and selector
+masks are constructed from the named declarations. Unlisted coefficients
+are zero. The existing Bilt tensor API still receives ordered arrays,
+so coordinate labels are not retained at runtime.
+
 The separator has no reactions: it partitions its inlet into recycle,
 product and waste. The plant connects these components using
 `Connection[MaterialPort]`, including own boundary pins and a three-way
