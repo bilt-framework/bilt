@@ -103,7 +103,7 @@ class ApiRenames:
                 node,
                 "dims",
                 self.members["bilt.Domain", "dims"],
-                reason="review unresolved .domain.dims access; use .axes for a Bilt domain",
+                reason=_unresolved_axis_reason(node.value.value, context),
                 suspected=True,
             )
 
@@ -117,6 +117,15 @@ class ApiRenames:
                 continue
             reason = "review conflicting or unpacked keywords manually" if new in names or None in names else None
             yield Rename(keyword, keyword.arg, new, reason)
+
+
+def _unresolved_axis_reason(receiver: ast.expr, context: ObjectVisitor) -> str:
+    if context.object_kind(receiver) in QUANTITY_TYPES:
+        return (
+            "review unresolved .domain.dims access; quantity shape is not established; "
+            "narrow to QuantityTensor before using .axes"
+        )
+    return "review unresolved .domain.dims access; use .axes for a Bilt domain"
 
 
 def _positional_matches(node: ast.Call, parameters: tuple[str, ...]) -> Iterator[Rename]:

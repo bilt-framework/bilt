@@ -621,3 +621,89 @@ def test_literal_unpacking_propagates_type_evidence() -> None:
     )
     assert migrate_source(source, _RULES).source == expected
     assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."] * 2
+
+
+def test_project_factory_wrapper_and_repeated_guarded_axis_reads(tmp_path: Path) -> None:
+    producer = tmp_path / "producer.py"
+    producer.write_text(
+        _SYSTEM_GUARD_SOURCE + "def create(**values) -> Model:\n    return Model(**values)\n",
+        encoding="utf-8",
+    )
+    consumer = tmp_path / "consumer.py"
+    source = (
+        "from bilt import QuantityTensor\n"
+        "from producer import create\n"
+        "def load(**overrides) -> object:\n"
+        "    defaults = {'output': 1}\n"
+        "    return create(**(defaults | overrides))\n"
+        "def read():\n"
+        "    model = load()\n"
+        "    assert isinstance(model.output, QuantityTensor)\n"
+        "    assert tuple(str(axis) for axis in model.output.domain.dims) == ('a', 'b') or tuple(\n"
+        "        str(axis) for axis in model.output.domain.dims\n"
+        "    ) == ('b', 'a')\n"
+    )
+    consumer.write_text(source, encoding="utf-8")
+    found = discover(consumer, tmp_path, ())
+    assert len(found.errors) == source.count(".domain.dims")
+    assert all("BILT107" in error for error in found.errors)
+    assert not found.warnings
+    assert migrate(consumer, write=True, selection=SourceSelection(tmp_path)) == 0
+    expected = source.replace(".dims", ".axes")
+    assert consumer.read_text(encoding="utf-8") == expected
+    assert not discover(consumer, tmp_path, ()).errors
+    assert migrate(consumer, write=True, selection=SourceSelection(tmp_path)) == 0
+    assert consumer.read_text(encoding="utf-8") == expected
+
+
+@pytest.mark.parametrize(
+    "definition",
+    (
+        "def load(Model) -> object:\n    return Model()\n",
+        "def load() -> object:\n    Model = other\n    return Model()\n",
+        "def load() -> object:\n    if flag:\n        return other\n    return Model()\n",
+        "def load() -> object:\n    return Model()\nload = other\n",
+        "def load() -> object:\n    return other()\n",
+        "@decorate\ndef load() -> object:\n    return Model()\n",
+    ),
+)
+def test_ambiguous_factory_wrapper_is_not_inferred(definition: str) -> None:
+    source = (
+        _SYSTEM_GUARD_SOURCE
+        + definition
+        + (
+            "def read():\n"
+            "    model = load()\n"
+            "    assert isinstance(model.output, QuantityTensor)\n"
+            "    return model.output.domain.dims\n"
+        )
+    )
+    assert migrate_source(source, _RULES).source == source
+    assert not _diagnostics(source)
+
+
+@pytest.mark.parametrize("projection", ("convert(axis)", "str(axis, encoding)", "str(axis) if flag else other"))
+def test_unknown_axis_projection_invalidates_field_guard(projection: str) -> None:
+    source = _SYSTEM_GUARD_SOURCE + (
+        "def read(model: Model):\n"
+        "    assert isinstance(model.output, QuantityTensor)\n"
+        f"    names = tuple({projection} for axis in model.output.domain.dims)\n"
+        "    return model.output.domain.dims\n"
+    )
+    expected = source.replace("for axis in model.output.domain.dims", "for axis in model.output.domain.axes")
+    assert migrate_source(source, _RULES).source == expected
+    assert _diagnostics(source) == ["Obsolete API name 'dims'; use 'axes' instead."]
+
+
+def test_shape_independent_quantity_has_specific_review() -> None:
+    source = _SYSTEM_GUARD_SOURCE + (
+        "def read(model: Model):\n    output = model.output\n    return output.domain.dims\n"
+    )
+    checker = ApiChecker(source, ast.parse(source), "model.py", "", {})
+    checker.visit(checker.tree)
+    result = migrate_source(source, _RULES)
+    assert result.source == source
+    assert not checker.diagnostics
+    assert [warning.code for warning in checker.warnings] == ["BILT108"]
+    assert "quantity shape is not established" in checker.warnings[0].message
+    assert result.notes == tuple(f"7: {warning.message}" for warning in checker.warnings)

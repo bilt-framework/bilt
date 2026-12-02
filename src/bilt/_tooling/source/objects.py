@@ -323,8 +323,33 @@ class ObjectVisitor(LexicalVisitor):
 
     def _may_change_fields(self, node: ast.AST) -> bool:
         if isinstance(node, ast.Call):
-            return not self.is_builtin_call(node, "isinstance")
+            return not (self.is_builtin_call(node, "isinstance") or self._axis_names_read(node))
         return isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del))
+
+    def _axis_names_read(self, node: ast.Call) -> bool:
+        """Recognise read-only materialisation of names from a known Bilt domain."""
+        if not self.is_builtin_call(node, "tuple") or node.keywords or len(node.args) != 1:
+            return False
+        match node.args[0]:
+            case ast.GeneratorExp(
+                elt=ast.Call(args=[ast.Name(id=argument)], keywords=[]) as conversion,
+                generators=[
+                    ast.comprehension(
+                        target=ast.Name(id=target),
+                        iter=ast.Attribute(attr="dims" | "axes", value=domain),
+                        ifs=[],
+                        is_async=0,
+                    )
+                ],
+            ):
+                return (
+                    argument == target
+                    and target != "str"
+                    and self.is_builtin_call(conversion, "str")
+                    and self.object_kind(domain) == "bilt.Domain"
+                )
+            case _:
+                return False
 
     @typing.override
     def visit_Assert(self, node: ast.Assert) -> None:
@@ -351,7 +376,54 @@ class ObjectVisitor(LexicalVisitor):
         ):
             return None
         kind = self.annotation_binding(node.returns)
+        if kind is None:
+            kind = self._forwarded_system(node)
         return FunctionReturn(kind) if kind is not None else None
+
+    def _forwarded_system(self, node: ast.FunctionDef) -> SystemValue | None:
+        """Resolve the terminal factory call of a supported wrapper."""
+        name = self._forwarded_factory_name(node)
+        if name is None:
+            return None
+        callee = self.scope.bindings.get(name)
+        if isinstance(callee, str):
+            callee = self.canonical_reference(callee)
+        if isinstance(callee, SystemClass):
+            return SystemValue(callee)
+        if isinstance(callee, FunctionReturn) and isinstance(callee.kind, SystemValue):
+            return SystemValue(callee.kind.system)
+        return None
+
+    def _forwarded_factory_name(self, node: ast.FunctionDef) -> str | None:
+        """Require a single terminal call through a stable module-level binding."""
+        if not (isinstance(node.returns, ast.Name) and node.returns.id == "object" and self.builtin_visible("object")):
+            return None
+        *prefix, last = node.body
+        if not (
+            isinstance(last, ast.Return) and isinstance(last.value, ast.Call) and isinstance(last.value.func, ast.Name)
+        ):
+            return None
+        name = last.value.func.id
+        table = self.lexical.function(node)
+        if table is None or name not in table.get_identifiers() or not table.lookup(name).is_global():
+            return None
+        if not all(self._factory_setup(statement, table) for statement in prefix):
+            return None
+        if name not in self.lexical.globals_for(node, table) and name not in self.stable_values:
+            return None
+        return name if self.lexical.global_in_children(name) else None
+
+    @staticmethod
+    def _factory_setup(statement: ast.stmt, table: symtable.SymbolTable) -> bool:
+        """Accept only docstrings and ordinary local setup assignments."""
+        if isinstance(statement, ast.Expr):
+            return isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str)
+        return isinstance(statement, ast.Assign) and all(
+            isinstance(target, ast.Name)
+            and table.lookup(target.id).is_local()
+            and not table.lookup(target.id).is_global()
+            for target in statement.targets
+        )
 
     def _system_class(self, node: ast.ClassDef) -> SystemClass | None:
         """Collect explicit fields from a simple, stable Bilt system declaration."""
