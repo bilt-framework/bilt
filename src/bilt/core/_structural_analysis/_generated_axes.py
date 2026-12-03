@@ -5,6 +5,7 @@ import typing
 
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import current_evaluation
+from bilt.core._generated_axis import AxisProvenance, generated_axis
 from bilt.core._structural_analysis._realize import (
     BlockRealizationFailure,
     RealizationFailure,
@@ -49,7 +50,16 @@ def realize_generated_plan(
         strategies = {}
         for block in plan.blocks:
             if block.is_cyclic and (strategy := select(block)) is not None:
-                strategies[block.outputs] = (candidate.domains.reserve_generated_axis(), strategy)
+                axis = generated_axis(
+                    AxisProvenance(
+                        path=candidate.planning_path,
+                        constituents=tuple(sorted(operation.__bilt_name__ for operation in block.operations)),
+                        unknowns=tuple(sorted(block.outputs)),
+                        inputs=tuple(sorted(block.inputs)),
+                    )
+                )
+                candidate.domains.reserve_axis(axis)
+                strategies[block.outputs] = (axis, strategy)
         canonical = candidate.canonical_order
 
         def realize_block(

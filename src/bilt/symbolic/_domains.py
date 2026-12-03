@@ -18,8 +18,9 @@ type DomainLike = Domain | Axis | Iterable[Axis]
 class Domain:
     """An ordered collection of symbolic axes.
 
-    A scalar has an empty domain. Axes compare by name, so sharing an axis
-    represents an intentional shared coordinate space.
+    A scalar has an empty domain. Sharing an axis represents an intentional
+    shared coordinate space. User-defined axes compare by name; generated axes
+    also carry structural identity.
     """
 
     axes: tuple[Axis, ...] = ()

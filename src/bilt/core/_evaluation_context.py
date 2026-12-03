@@ -28,6 +28,7 @@ class EvaluationContext:
 
     def __init__(self) -> None:
         self.domains = DomainRegistry()
+        self.planning_path: tuple[str, ...] = ()
 
     @functools.cached_property
     def canonical_order(self) -> Domain:
@@ -35,10 +36,21 @@ class EvaluationContext:
         return _derive_canonical_order(self)
 
     @contextlib.contextmanager
+    def planning_scope(self, name: str) -> Generator[None]:
+        """Qualify planning by the logical implementation or child instance."""
+        previous = self.planning_path
+        self.planning_path = (*previous, name)
+        try:
+            yield
+        finally:
+            self.planning_path = previous
+
+    @contextlib.contextmanager
     def candidate_scope(self) -> Generator[EvaluationContext]:
         """Temporarily lower a candidate against a private copy of the bindings."""
         candidate = EvaluationContext()
         candidate.domains = self.domains.fork_for_planning()
+        candidate.planning_path = self.planning_path
         _evaluation_stack.append(candidate)
         try:
             yield candidate
