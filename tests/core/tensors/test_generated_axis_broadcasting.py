@@ -83,6 +83,7 @@ def test_compile_once_before_generated_extents_are_known() -> None:
             actual = compiled.evaluate(aligned | {"count_a": count_a, "count_b": count_b})
             expected = time_values[:, None, None] + 3 * np.arange(count_a)[None, :, None]
             expected = expected + np.arange(count_b)[None, None, :]
+            assert isinstance(actual, np.ndarray)
             np.testing.assert_allclose(actual, expected)
             assert execution.domains.size(first) == count_a
             assert execution.domains.size(second) == count_b
