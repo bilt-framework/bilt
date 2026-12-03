@@ -6,7 +6,7 @@ import typing
 
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.symbolic._atoms import IndexOpType, NamedAxisType, ReductionOpType, SymbolType
-from bilt.symbolic._axes import CoordinateMap
+from bilt.symbolic._axes import CoordinateSelection
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
@@ -237,15 +237,18 @@ class _AxisCompiler:
             if axis.head.value == self.named_axis:
                 self.required.append(value)
                 return _Presence()
-            if tree.head.atom_type is IndexOpType and isinstance(tree.args[2].head.value, CoordinateMap):
-                mapping = tree.args[2].head.value
-                if mapping.axis not in self.available:
-                    message = "Coordinate map result axis must be present in the block inputs."
-                    raise BiltLinearBlockError(message)
-                if mapping.axis == self.named_axis:
-                    return _Presence(fixed=True)
-            return value
+            return self._selection_presence(tree, value)
         result = _Presence()
         for child in tree.args:
             result = result.combine(self.presence(child))
         return result
+
+    def _selection_presence(self, tree: Tree, value: _Presence) -> _Presence:
+        if tree.head.atom_type is IndexOpType and isinstance(tree.args[2].head.value, CoordinateSelection):
+            selection = tree.args[2].head.value
+            if selection.axis not in self.available:
+                message = "Coordinate selection result axis must be present in the block inputs."
+                raise BiltLinearBlockError(message)
+            if selection.axis == self.named_axis:
+                return _Presence(fixed=True)
+        return value

@@ -1,81 +1,41 @@
 # Coordinate connectivity through ordinary equations (experimental)
 
-Related: #430, #520, #602. This is a deliberately isolated prototype, not a new
-public connectivity API. The test module contains runnable examples. The
-principle is one way to declare physical relationships: ordinary equations.
+Related: #430, #520, #602. The principle is one way to declare physical
+relationships: ordinary equations. No public map or connector class is needed.
 
-| Use case | Modelling relationship | Reference lowering |
-| --- | --- | --- |
-| Electrolysis | Weighted species/reaction contraction | S times extent |
-| Three-cell pipe | Relative coordinate mapping, local heat transfer | Selection matrix and contraction |
-| Arbitrary resistor network | Named endpoint references, node balance | Gather and transpose (grouped sum) |
-| Heterogeneous systems | Existing equations between subsystem ports | Qualified equations |
+```python
+CELL = axis("cell")
+FACE = axis("face")
+upstream = tensor(["inlet", "junction_1", "junction_2"], over=CELL)
 
-CoordinateMap is test-only, constructed from direct CoordinateAxis inputs,
-and validates references. Offset follows the order of the axis, not numerical
-coordinate arithmetic. A missing reference has an explicitly zero row in the
-reference matrix; the pipe adds an inlet contribution at that row. It is not
-a general policy for out-of-domain selections. Repeated references are legal:
-the transpose sums their contributions.
-
-The pipe uses temperatures in K, capacity rate in W/K, and heat in W (plain
-numbers to isolate structural behaviour). Its three temperatures are
-320, 336, 348.8 K and its heat inputs are 2000, 1600, 1280 W. The heat transfer
-and energy balance are equivalent for constant cp, known eta and positive
-flow. The circuit uses prescribed potentials; it does not yet solve for
-unknown node potentials. Its signed injections sum to zero. Chemistry uses
-ordinary weighted contraction and checks H and O conservation.
-
-Run:
-```sh
-uv run pytest tests/api/test_coordinate_connectivity_prototype.py -q
+@equation
+def selection(temperature: Tensor, temperature_in: Tensor) -> bool:
+    return temperature_in == temperature.sel(FACE, upstream)
 ```
 
-## Intended next experiment
+The tensor's domain defines the result axis, its values define the references,
+and the existing sel() axis argument identifies the source. The symbolic
+compiler snapshots the captured tensor as immutable coordinate metadata.
+The numerical backend resolves labels to positions and performs a gather,
+not a matrix multiplication. Repeated references are legal.
 
-A production implementation should expose this through existing operations
-rather than introducing a parallel modelling API:
+This increment supports captured, unitless, one-dimensional selector tensors
+with a distinct destination axis. Both axes must be bound during evaluation.
+It does not support a selector supplied as a system field yet: runtime
+topology needs to be known before planning and included in cache identity.
+The full ordinary tensor constructor is unchanged, including NumPy's usual
+dtype coercion rules. Direct coordinate-axis evaluation (#520), regular
+offset descriptors, general boundary subsets and grouped sum remain open.
+Joint inverse execution can still allocate dense linear blocks; this is not
+a sparse solver or a compiler-generated scan.
 
-- Extend sel(axis, ...) to accept an axis-aware coordinate map, including
-  regular offsets and literal selectors. Explicitly define output axes,
-  repeated references and missing/boundary policies.
-- Extend sum(axis, ...) to group by a coordinate map with an explicit target
-  axis and zero for empty groups. This is the transpose of gather.
-- Treat structural maps as known before planning and preserve their sparsity.
-  Regular offsets could be represented in O(1) metadata; arbitrary maps in
-  O(E). Do not infer topology from arbitrary runtime zeros.
-- Keep ordinary weighted contraction for stoichiometry; it is not a pure
-  gather. Keep conservation semantics in the equations.
-- Test solving in both directions, partial knowns, nonlinear cell relations,
-  orthogonal sweep axes and arbitrary network junctions. Use coordinate-level
-  matching and SCC analysis before claiming a scan or sparse solve.
-- Direct coordinate-axis evaluation (#520) and scalar field domain association
-  still require design; this prototype consumes coordinate axes to construct
-  ordinary tensor inputs, not as automatic system port binding.
-- Heterogeneous components should continue using qualified equations across
-  subsystem boundaries. Test reuse of typed equation groups separately.
+Tests use the native selection API for a three-cell pipe, arbitrary resistor
+connections, repeated labels and independent sweep axes. They probe forward
+and inverse pipe solving, and a 10,000-coordinate dependency query.
+The old dense contraction tests now use explicit numerical reference matrices,
+with no duplicate map class or dense map constructor. Chemistry and network
+conservation checks remain in those reference tests.
 
-Dense reference lowering is O(N^2) for a chain; the map descriptor stores
-O(N) references and the large-topology test deliberately does not materialise
-a matrix. There is no sparse solver, compiler-generated scan, new selector,
-or public API here. No procedural solver fallback is used.
-
-
-## Native selector experiment
-
-A fixed map is now represented symbolically as `CoordinateMap(CELL, ("inlet",
-"middle", "inlet"))` and used with the existing `temperature.sel(FACE, map)`
-operation. It replaces FACE with CELL and preserves other axes. Both axes
-must be bound in the evaluation, and the destination axis must not already
-be in the receiver. Repeated source references are legal. Missing references
-are rejected. The lowering uses a positional gather and axis swap, not a
-selection matrix; structural coordinate queries retain the exact mapping.
-
-This first increment deliberately uses static captured maps (not runtime
-tensor-valued selectors or regular offset descriptors). The old matrix
-examples remain as numerical references. Joint inverse execution can still
-use the existing dense linear block machinery; efficient coordinate-level
-causalisation, grouped sum, partial boundary conditions and direct axis inputs
-remain unimplemented. The tests probe forward selection, dependency semantics and forward/inverse
-pipe solving through ordinary equations. Native selection does not imply
-sparse joint solving; the existing linear solver may still allocate dense blocks.
+```sh
+uv run pytest tests/api/test_coordinate_map_selection.py tests/api/test_coordinate_connectivity_prototype.py -q
+```

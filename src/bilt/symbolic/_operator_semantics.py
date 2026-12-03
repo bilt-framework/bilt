@@ -46,7 +46,7 @@ from bilt.symbolic._atoms import (
     QuantityType,
     SymbolType,
 )
-from bilt.symbolic._axes import CoordinateMap
+from bilt.symbolic._axes import CoordinateSelection
 from bilt.symbolic._domains import Domain, union
 
 if typing.TYPE_CHECKING:
@@ -76,7 +76,7 @@ class AxisSelector:
     def position(self, bindings: DomainRegistry, result_position: int | None = None) -> int:
         """Resolve an axis selection without evaluating tensor values."""
         if self.kind == "map":
-            mapping = typing.cast("CoordinateMap", self.value)
+            mapping = typing.cast("CoordinateSelection", self.value)
             if result_position is None or len(mapping.references) != bindings.size(mapping.axis):
                 message = "Coordinate map requires one reference per result coordinate."
                 raise BiltOperatorSemanticsError(message)
@@ -126,7 +126,7 @@ class CoordinateRelation:
         for named_axis in self.operand_domain.axes:
             if self.selector is not None and named_axis == self.selector.axis:
                 mapping = self.selector.value
-                result_position = positions[mapping.axis] if isinstance(mapping, CoordinateMap) else None
+                result_position = positions[mapping.axis] if isinstance(mapping, CoordinateSelection) else None
                 selected = self.selector.position(bindings, result_position)
                 axes.append((selected,))
             elif named_axis in positions:
@@ -304,7 +304,7 @@ def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics
         if not selector.is_leaf or selector.head.atom_type is not atom_type:
             message = f"{tree.head!s} requires a literal selector."
             raise BiltOperatorSemanticsError(message)
-        if tree.head is SEL and isinstance(selector.head.value, CoordinateMap):
+        if tree.head is SEL and isinstance(selector.head.value, CoordinateSelection):
             mapping = selector.head.value
             if mapping.axis in source.axes:
                 message = "A coordinate map requires a distinct result axis absent from the receiver."

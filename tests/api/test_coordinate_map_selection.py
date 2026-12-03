@@ -8,7 +8,6 @@ import pytest
 from bilt import (
     JAX_BACKEND,
     PYTHON_BACKEND,
-    CoordinateMap,
     Implementation,
     Interface,
     Tensor,
@@ -30,7 +29,7 @@ if typing.TYPE_CHECKING:
 FACE = axis("face")
 CELL = axis("cell")
 CASE = axis("case")
-UPSTREAM = CoordinateMap(CELL, ("inlet", "middle", "inlet"))
+UPSTREAM = tensor(["inlet", "middle", "inlet"], over=CELL)
 
 
 @system
@@ -69,8 +68,8 @@ def test_mapping_dependencies_are_coordinate_specific() -> None:
 
 OUT = axis("out_cell")
 CELL_LABELS = ("first", "middle", "last")
-PREDECESSOR = CoordinateMap(CELL, ("first", "first", "middle"))
-IDENTITY = CoordinateMap(OUT, CELL_LABELS)
+PREDECESSOR = tensor(["first", "first", "middle"], over=CELL)
+IDENTITY = tensor(CELL_LABELS, over=OUT)
 CellValues = typing.Annotated[Tensor, domain(CELL)]
 OutValues = typing.Annotated[Tensor, domain(OUT)]
 
@@ -142,3 +141,52 @@ def test_native_pipe(backend: Backend, reverse: bool) -> None:
         np.testing.assert_allclose(result.heat.values, [2000.0, 1600.0, 1280.0], rtol=1e-5)
         assert result.inlet == pytest.approx(300.0, rel=1e-5)
         assert result.outlet == pytest.approx(348.8, rel=1e-5)
+
+
+def test_large_selector_has_linear_storage() -> None:
+    size = 10_000
+    selector = tensor(np.arange(size - 1), over=CELL)
+    expression = tensor_symbol_expr("temperature").sel(FACE, selector)
+    semantics = describe_expression(expression.tree, {"temperature": domain(FACE)})
+    with EvaluationContext() as evaluation:
+        evaluation.domains.bind(coordinate_axis(FACE, range(size)))
+        evaluation.domains.bind(coordinate_axis(CELL, range(size - 1)))
+        assert tuple(semantics.dependencies((size - 2,), evaluation.domains)) == (
+            SymbolCoordinate("temperature", (size - 2,)),
+        )
+
+
+NODE = axis("node")
+BRANCH = axis("branch")
+START = tensor(["supply", "supply", "left", "right", "left"], over=BRANCH)
+END = tensor(["left", "right", "ground", "ground", "right"], over=BRANCH)
+
+
+@system
+class Network(metaclass=Interface):
+    potential: Tensor = field()
+    voltage: Tensor = field()
+    resistance: Tensor = field()
+    current: Tensor = field()
+
+
+@equation
+def network_voltage(potential: Tensor, voltage: Tensor) -> bool:
+    return voltage == potential.sel(NODE, START) - potential.sel(NODE, END)
+
+
+@equation
+def network_current(voltage: Tensor, resistance: Tensor, current: Tensor) -> bool:
+    return voltage == resistance * current
+
+
+@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
+def test_native_arbitrary_network(backend: Backend) -> None:
+    with EvaluationContext() as evaluation, backend, Implementation(Network, [network_voltage, network_current]):
+        evaluation.domains.bind(coordinate_axis(NODE, ("supply", "left", "right", "ground")))
+        evaluation.domains.bind(coordinate_axis(BRANCH, range(5)))
+        result = Network(
+            potential=tensor([10.0, 6.0, 4.0, 0.0], over=NODE),
+            resistance=tensor([2.0, 3.0, 2.0, 4.0, 1.0], over=BRANCH),
+        )
+        np.testing.assert_allclose(result.current.values, [2.0, 2.0, 3.0, 1.0, 2.0])

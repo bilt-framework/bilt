@@ -35,7 +35,7 @@ from bilt.symbolic._atoms import (
     RelationOpType,
     SymbolType,
 )
-from bilt.symbolic._axes import CoordinateMap
+from bilt.symbolic._axes import CoordinateSelection
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._operator_semantics import describe_operator, without_axis
 from bilt.symbolic._tree import Tree, axis_tree, int_tree, where_tree
@@ -367,7 +367,7 @@ def _lower_index(
             message = "sel requires a literal coordinate selector."
             raise BiltSymbolicLoweringError(message)
 
-        if isinstance(selector_tree.head.value, CoordinateMap):
+        if isinstance(selector_tree.head.value, CoordinateSelection):
             return _lower_coordinate_map(tree, value, named_axis, selector_tree.head.value, canonical_order)
         position = current_evaluation().domains.position(
             named_axis,
@@ -393,7 +393,7 @@ def _lower_coordinate_map(
     tree: Tree,
     value: LoweredExpression,
     source: Axis,
-    mapping: CoordinateMap,
+    mapping: CoordinateSelection,
     canonical_order: Domain,
 ) -> LoweredExpression:
     registry = current_evaluation().domains

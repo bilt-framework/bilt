@@ -2,8 +2,6 @@ __all__ = [
     "Axis",
     "Coordinate",
     "CoordinateAxis",
-    "CoordinateMap",
-    "CoordinateSelector",
     "axis",
     "coordinate_axis",
 ]
@@ -40,8 +38,8 @@ class CoordinateAxis:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class CoordinateMap:
-    """Known references to one source axis, indexed by a distinct result axis.
+class CoordinateSelection:
+    """Internal immutable snapshot of a literal coordinate-valued tensor.
 
     The source axis is supplied to sel(). Repeated references are permitted.
     The result axis must be bound with exactly one coordinate per reference.
@@ -51,7 +49,7 @@ class CoordinateMap:
     references: tuple[Coordinate, ...]
 
 
-type CoordinateSelector = Coordinate | CoordinateMap
+type CoordinateSelector = Coordinate | CoordinateSelection
 
 
 def axis(name: str) -> Axis:
