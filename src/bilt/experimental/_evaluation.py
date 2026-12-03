@@ -1,7 +1,7 @@
 """Shared scalar diagnostics over Bilt's existing evaluation and lowering paths."""
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._system._input_validation import validate_inputs
@@ -9,8 +9,13 @@ from bilt.core._system._lowering_and_lifting import lower_inputs
 from bilt.units._quantities import _Quantity
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from bilt._backend import Backend
     from bilt.core._system._implementation import Implementation
+
+
+type ValueSource = Literal["input", "observation", "computed"]
 
 
 def retrieve_missing(
@@ -58,3 +63,36 @@ def lower_scalar_values(implementation: Implementation, name: str, values: dict[
             raise ValueError(message)
         result[port] = float(value)
     return result
+
+
+def collect_operating_values(
+    implementation: Implementation,
+    inputs: Mapping[str, object],
+    required: set[str],
+    observations: Mapping[str, object] | None,
+    backend: Backend,
+) -> tuple[dict[str, object], dict[str, ValueSource], dict[str, str]]:
+    """Retrieve required factors without feeding observations into the solver."""
+    original = dict(inputs)
+    observed = dict(observations or {})
+    if overlap := original.keys() & observed.keys():
+        message = f"Observations duplicate solver inputs: {sorted(overlap)}."
+        raise ValueError(message)
+    targets = tuple(sorted(required - original.keys() - observed.keys()))
+    values = dict(original)
+    errors = retrieve_missing(implementation, original, values, targets, backend)
+    sources: dict[str, ValueSource] = dict.fromkeys(values, "computed")
+    for port in original:
+        sources[port] = "input"
+    for port in observed:
+        sources[port] = "observation"
+    return values | original | observed, sources, errors
+
+
+def evaluate_scalar_product(factors: tuple[str, ...], values: Mapping[str, float]) -> float:
+    """Evaluate a product of coherent scalar magnitudes."""
+    value = math.prod((values[port] for port in factors), start=1.0)
+    if not math.isfinite(value):
+        message = "Non-finite product."
+        raise ValueError(message)
+    return value
