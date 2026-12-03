@@ -161,7 +161,7 @@ def _candidate(  # noqa: PLR0913
     )
 
 
-def discover_linear_invariants(
+def discover_linear_invariants(  # noqa: PLR0913
     implementation: Implementation,
     scenarios: Sequence[Mapping[str, object]],
     *,

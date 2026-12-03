@@ -6,7 +6,7 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental._invariants import discover_linear_invariants
+from bilt.experimental import discover_linear_invariants
 from bilt.units import kilowatt, watt
 from bilt.units.dimensions import POWER
 

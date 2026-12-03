@@ -11,6 +11,7 @@ from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.core._to_ast import tree_to_functiondef
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._expressions import Expr
+
 from ._evaluation import lower_scalar_values, retrieve_missing
 
 if typing.TYPE_CHECKING:
