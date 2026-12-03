@@ -109,11 +109,14 @@ class CompactIncidence:
         self,
         bindings: DomainRegistry,
         *,
+        known_coordinates: frozenset[UnknownCoordinate] = frozenset(),
         max_nodes: int = 4096,
         max_edges: int = 100_000,
     ) -> tuple[rx.PyGraph, frozenset[int]]:
         """Expand to an ordinary bipartite graph when safely bounded.
 
+        Prescribed coordinates are not unknown vertices. Keep all residuals,
+        including rows that depend only on supplied values, for consistency checks.
         The output is compatible with existing rustworkx matching/DM code.
         This is a deliberate fallback, not how large models should be
         analysed. Neither graph size nor numerical rank is inferred from
@@ -122,7 +125,8 @@ class CompactIncidence:
         if max_nodes < 1 or max_edges < 1:
             message = "Structural graph limits must be positive."
             raise BiltCompactIncidenceError(message)
-        count = sum(_size(domain, bindings) for _, domain in self.unknown_domains)
+        self._validate_known_coordinates(known_coordinates, bindings)
+        count = sum(_size(domain, bindings) for _, domain in self.unknown_domains) - len(known_coordinates)
         count += sum(_size(residual.domain, bindings) for residual in self.residuals)
         if count > max_nodes:
             message = f"Expanding structural incidence requires {count} nodes (limit {max_nodes})."
@@ -133,6 +137,7 @@ class CompactIncidence:
             UnknownCoordinate(name, indices): graph.add_node(UnknownCoordinate(name, indices))
             for name, domain in self.unknown_domains
             for indices in _coordinates(domain, bindings)
+            if UnknownCoordinate(name, indices) not in known_coordinates
         }
         residual_nodes = {
             ResidualCoordinate(residual.equation, indices): graph.add_node(
@@ -145,11 +150,29 @@ class CompactIncidence:
             for indices in _coordinates(residual.domain, bindings):
                 row = ResidualCoordinate(residual.equation, indices)
                 for unknown in residual.dependencies(indices, bindings):
+                    if unknown not in unknown_nodes:
+                        continue
                     graph.add_edge(residual_nodes[row], unknown_nodes[unknown], None)
                     if graph.num_edges() > max_edges:
                         message = f"Expanding structural incidence exceeds the {max_edges} edge limit."
                         raise BiltCompactIncidenceError(message)
         return graph, frozenset(unknown_nodes.values())
+
+    def _validate_known_coordinates(
+        self, known_coordinates: frozenset[UnknownCoordinate], bindings: DomainRegistry
+    ) -> None:
+        domains = dict(self.unknown_domains)
+        for coordinate in known_coordinates:
+            if coordinate.name not in domains:
+                message = f"Prescribed coordinate refers to an undeclared unknown: {coordinate.name!r}."
+                raise BiltCompactIncidenceError(message)
+            axes = domains[coordinate.name].axes
+            if len(coordinate.indices) != len(axes) or any(
+                not 0 <= index < bindings.size(axis)
+                for axis, index in zip(axes, coordinate.indices, strict=True)
+            ):
+                message = f"Prescribed coordinate is outside its declared domain: {coordinate!r}."
+                raise BiltCompactIncidenceError(message)
 
 
 def build_compact_incidence(
