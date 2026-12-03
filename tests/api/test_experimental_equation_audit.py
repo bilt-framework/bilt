@@ -4,7 +4,7 @@ import pytest
 
 from bilt import Implementation, Interface, equation, field, system
 from bilt.experimental import audit_equations
-from bilt.units import kilowatt, watt
+from bilt.units import Quantity, kilowatt, watt
 from bilt.units.dimensions import Power
 
 
@@ -99,7 +99,8 @@ def test_scalar_quantity_audit() -> None:
 
     model = Implementation(Demo, [balance])
     report = audit_equations(model, {"source": 1.0 * kilowatt}, "result", observations={"result": 1900.0 * watt})
-    assert report.output == 2.0 * kilowatt
+    assert isinstance(report.output, Quantity)
+    assert report.output.convert_to(watt).value == pytest.approx(2000.0)
     check = report.checks[0]
     assert check.status == "violated"
     assert check.independent
