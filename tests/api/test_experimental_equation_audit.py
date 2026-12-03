@@ -4,7 +4,7 @@ import pytest
 
 from bilt import Implementation, Interface, equation, field, system
 from bilt.experimental import audit_equations
-from bilt.units import Quantity, kilowatt, watt
+from bilt.units import kilowatt, watt
 from bilt.units.dimensions import Power
 
 
@@ -99,9 +99,40 @@ def test_scalar_quantity_audit() -> None:
 
     model = Implementation(Demo, [balance])
     report = audit_equations(model, {"source": 1.0 * kilowatt}, "result", observations={"result": 1900.0 * watt})
-    assert isinstance(report.output, Quantity)
-    assert report.output.convert_to(watt).value == pytest.approx(2000.0)
+    assert report.output == 2000.0 * watt
     check = report.checks[0]
     assert check.status == "violated"
     assert check.independent
     assert check.residual == pytest.approx(-100.0)
+
+
+def test_mixed_unit_addition_and_quantity_literal() -> None:
+    @system
+    class Demo(metaclass=Interface):
+        source: Power = field()
+        heat: Power = field()
+        result: Power = field()
+
+    @equation
+    def balance(source: Power, heat: Power, result: Power) -> bool:
+        return result == source + heat + 100.0 * watt
+
+    model = Implementation(Demo, [balance])
+    report = audit_equations(
+        model, {"source": 1.0 * kilowatt, "heat": 200.0 * watt}, "result", observations={"result": 1.2 * kilowatt}
+    )
+    assert report.output == 1300.0 * watt
+    assert report.checks[0].status == "violated"
+    assert report.checks[0].residual == pytest.approx(-100.0)
+
+
+def test_unavailable_target_does_not_hide_other_checks() -> None:
+    @equation
+    def unattainable(a: float, b: float) -> bool:
+        return a == b + 1
+
+    model = Implementation(Converter, [efficiency, unattainable, losses])
+    report = audit_equations(model, {"power_in": 100.0, "efficiency": 0.4}, "power_out")
+    checks = {item.name: item.status for item in report.checks}
+    assert checks == {"efficiency": "satisfied", "unattainable": "unavailable", "losses": "satisfied"}
+    assert report.values["heat"] == pytest.approx(60.0)

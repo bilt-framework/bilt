@@ -1,19 +1,19 @@
-"""Experimental scalar equation audit using Bilt's normal evaluation plans.
-
-This deliberately does not add the checked equations as solve constraints.
-"""
-
-from __future__ import annotations
+"""Experimental scalar equation audit using Bilt's normal evaluation and compilation paths."""
 
 import dataclasses
 import math
 import typing
 
 from bilt._backend._python import PYTHON_BACKEND
+from bilt._base_error import BiltError
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
-from bilt.symbolic._atoms import ADD, INV, MUL, NEG, POW, FloatType, IntType, SymbolType
-from bilt.units._errors import BiltUnitsError
+from bilt.core._system._input_validation import validate_inputs
+from bilt.core._system._lowering_and_lifting import lower_inputs
+from bilt.core._tensors._expression_lowering import lower_expression
+from bilt.core._to_ast import tree_to_functiondef
+from bilt.symbolic._domains import Domain
+from bilt.symbolic._expressions import Expr
 from bilt.units._quantities import _Quantity
 
 if typing.TYPE_CHECKING:
@@ -26,7 +26,7 @@ if typing.TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class EquationCheck:
-    """Residual and provenance of one original equation."""
+    """Residual in coherent units and provenance of one original equation."""
 
     name: str
     status: typing.Literal["satisfied", "violated", "unavailable"]
@@ -44,88 +44,93 @@ class AuditReport:
     checks: tuple[EquationCheck, ...]
 
 
-type _Scalar = int | float | _Quantity
+def _evaluate_side(tree: Tree, values: dict[str, object], backend: Backend) -> float:
+    """Compile a scalar expression with the same lowering as ordinary Bilt equations."""
+    scalar = Domain.scalar()
+    lowered = lower_expression(Expr(tree), symbol_domains=dict.fromkeys(values, scalar), canonical_order=scalar)
+    if not lowered.domain.is_scalar:
+        message = "Only scalar residuals are supported."
+        raise ValueError(message)
+    name = "_audit_side"
+    while name in values:
+        name += "_"
+    definition = tree_to_functiondef(lowered.tree, name=name, parameter_order=tuple(values))
+    result = backend.transpile(definition).evaluate(values)
+    return float(typing.cast("typing.SupportsFloat", result))
 
 
-def _as_scalar(value: object) -> _Scalar:
-    if isinstance(value, (int, float, _Quantity)):
-        return value
-    message = "Only scalar numbers or quantities are supported."
-    raise ValueError(message)
+def _retrieve_missing(
+    implementation: Implementation,
+    inputs: dict[str, object],
+    values: dict[str, object],
+    targets: tuple[str, ...],
+    backend: Backend,
+) -> dict[str, str]:
+    """Use joint planning first, then isolate unavailable targets if necessary."""
+    errors: dict[str, str] = {}
+    if not targets:
+        return errors
+    cached = {key: val for key, val in values.items() if key not in inputs}
+    try:
+        values.update(
+            implementation._evaluate_many_with_intermediates(inputs, targets, backend, cached=cached)  # noqa: SLF001
+        )
+    except BiltAnalysisError:
+        for port in targets:
+            if port in values:
+                continue
+            try:
+                values.update(
+                    implementation._evaluate_with_intermediates(  # noqa: SLF001
+                        inputs, port, backend, cached={key: val for key, val in values.items() if key not in inputs}
+                    )
+                )
+            except BiltAnalysisError as exc:
+                errors[port] = str(exc)
+    return errors
 
 
-def _evaluate_leaf(tree: Tree, values: Mapping[str, object]) -> _Scalar:
-    if tree.head.atom_type is SymbolType:
-        return _as_scalar(values[str(tree.head.value)])
-    if tree.head.atom_type in (IntType, FloatType):
-        return _as_scalar(tree.head.value)
-    message = f"Unsupported literal {tree.head!r}."
-    raise ValueError(message)
+def _check_equation(  # noqa: PLR0913
+    equation: BasicEquation,
+    implementation: Implementation,
+    present: dict[str, object],
+    supplied: set[str],
+    errors: dict[str, str],
+    *,
+    backend: Backend,
+    atol: float,
+    rtol: float,
+) -> EquationCheck:
+    name = equation.__bilt_name__
+    required = set(equation.__bilt_parameters__)
+    independent = required <= supplied
+    tree = equation.__bilt_equation_tree__
+    if equation.__bilt_sub_systems__ or not tree.is_equality:
+        return EquationCheck(name, "unavailable", None, independent, "Not a direct equality.")
+    if missing := required - present.keys():
+        reason = "; ".join(f"{port}: {errors.get(port, 'Missing value.')}" for port in sorted(missing))
+        return EquationCheck(name, "unavailable", None, independent, reason)
+
+    values = {port: present[port] for port in equation.__bilt_parameters__}
+    try:
+        if not all(isinstance(value, (int, float, _Quantity)) for value in values.values()):
+            message = "Only scalar numbers or quantities are supported."
+            raise ValueError(message)
+        validate_inputs(name, implementation._port_declarations, values)  # noqa: SLF001
+        lowered = lower_inputs(values)
+        left = _evaluate_side(tree.left, lowered, backend)
+        right = _evaluate_side(tree.right, lowered, backend)
+        residual = left - right
+        scale = max(abs(left), abs(right))
+        if not math.isfinite(residual) or not math.isfinite(scale):
+            return EquationCheck(name, "unavailable", None, independent, "Non-finite residual.")
+    except (BiltError, ArithmeticError, ValueError, TypeError, KeyError, NotImplementedError) as exc:
+        return EquationCheck(name, "unavailable", None, independent, str(exc))
+    satisfied = abs(residual) <= atol + rtol * scale
+    return EquationCheck(name, "satisfied" if satisfied else "violated", residual, independent)
 
 
-def _add(left: _Scalar, right: _Scalar) -> _Scalar:
-    if isinstance(left, _Quantity) and isinstance(right, _Quantity):
-        return left + right
-    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
-        return left + right
-    message = "Cannot add a scalar number and a quantity."
-    raise ValueError(message)
-
-
-def _multiply(left: _Scalar, right: _Scalar) -> _Scalar:
-    if isinstance(left, _Quantity):
-        return left * (right if isinstance(right, _Quantity) else float(right))
-    if isinstance(right, _Quantity):
-        return right * float(left)
-    return left * right
-
-
-def _power(left: _Scalar, right: _Scalar) -> _Scalar:
-    if isinstance(left, _Quantity):
-        return left**right
-    if isinstance(right, _Quantity):
-        return float(left) ** right
-    return _as_scalar(left**right)
-
-
-def _evaluate_expr(tree: Tree, values: Mapping[str, object]) -> _Scalar:
-    """Evaluate the supported scalar arithmetic subset of a Bilt expression tree."""
-    if tree.is_leaf:
-        return _evaluate_leaf(tree, values)
-
-    args = tuple(_evaluate_expr(child, values) for child in tree.args)
-    if tree.head is ADD:
-        result = args[0]
-        for value in args[1:]:
-            result = _add(result, value)
-        return result
-    if tree.head is MUL:
-        result = args[0]
-        for value in args[1:]:
-            result = _multiply(result, value)
-        return result
-    if tree.head is NEG:
-        return -args[0]
-    if tree.head is INV:
-        return 1.0 / args[0]
-    if tree.head is POW:
-        return _power(args[0], args[1])
-    message = f"Unsupported expression operator {tree.head!r}."
-    raise ValueError(message)
-
-
-def _residual(left: object, right: object) -> tuple[float, float]:
-    """Return residual and comparison scale in a common unit, for scalar values."""
-    if isinstance(left, _Quantity) and isinstance(right, _Quantity):
-        right = right.convert_to(left.unit)
-        return left.value - right.value, max(abs(left.value), abs(right.value))
-    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
-        return float(left - right), max(abs(float(left)), abs(float(right)))
-    message = "Only scalar numbers or compatible scalar quantities are supported."
-    raise ValueError(message)
-
-
-def audit_equations(  # noqa: C901, PLR0913
+def audit_equations(  # noqa: PLR0913
     implementation: Implementation,
     inputs: Mapping[str, object],
     output: str,
@@ -135,15 +140,14 @@ def audit_equations(  # noqa: C901, PLR0913
     atol: float = 1e-9,
     rtol: float = 1e-9,
 ) -> AuditReport:
-    """Evaluate one output and check all direct equations in the implementation.
+    """Evaluate one output and audit direct scalar equalities in coherent units.
 
-    Missing values are requested through ordinary Bilt evaluation, reusing
-    previously computed intermediates. Independent observations affect checking
-    only, never the solution. This scalar-only prototype skips child equations,
-    transforms, conditionals, tensors and unsupported expression operators.
+    Absolute tolerances and residuals use Bilt's coherent units. Observations
+    affect the audit only, never planning or solver evaluation. Tensor values
+    and child equations are not audited by this prototype.
     """
-    if atol < 0 or rtol < 0:
-        message = "Tolerances must be nonnegative."
+    if not math.isfinite(atol) or not math.isfinite(rtol) or atol < 0 or rtol < 0:
+        message = "Tolerances must be finite and nonnegative."
         raise ValueError(message)
     observed = dict(observations or {})
     overlap = set(observed) & set(inputs)
@@ -151,51 +155,31 @@ def audit_equations(  # noqa: C901, PLR0913
         message = f"Observations duplicate solver inputs: {sorted(overlap)}."
         raise ValueError(message)
 
-    values = dict(inputs)
-    values.update(implementation._evaluate_with_intermediates(dict(inputs), output, backend))  # noqa: SLF001
+    original = dict(inputs)
+    values = original | implementation._evaluate_with_intermediates(original, output, backend)  # noqa: SLF001
     result = values[output]
-    checks: list[EquationCheck] = []
-
-    for constituent in implementation._components.values():  # noqa: SLF001
-        if not isinstance(constituent, BasicEquation):
-            continue
-        name = constituent.__bilt_name__
-        required = set(constituent.__bilt_parameters__)
-        missing = sorted(required - values.keys() - observed.keys())
-        error: str | None = None
-        for port in missing:
-            try:
-                values.update(
-                    implementation._evaluate_with_intermediates(  # noqa: SLF001
-                        dict(inputs),
-                        port,
-                        backend,
-                        cached={key: val for key, val in values.items() if key not in inputs},
-                    )
-                )
-            except BiltAnalysisError as exc:
-                error = f"Cannot calculate {port}: {exc}"
-                break
-
-        present = values | observed
-        independent = required <= (inputs.keys() | observed.keys())
-        if not required <= present.keys():
-            checks.append(EquationCheck(name, "unavailable", None, independent, error or "Missing variables."))
-            continue
-
-        tree = constituent.__bilt_equation_tree__
-        if not tree.is_equality:
-            checks.append(EquationCheck(name, "unavailable", None, independent, "Not a scalar equality."))
-            continue
-        try:
-            residual, scale = _residual(_evaluate_expr(tree.left, present), _evaluate_expr(tree.right, present))
-            if not math.isfinite(residual) or not math.isfinite(scale):
-                checks.append(EquationCheck(name, "unavailable", None, independent, "Non-finite residual."))
-                continue
-        except (BiltUnitsError, ValueError, TypeError, KeyError, ZeroDivisionError) as exc:
-            checks.append(EquationCheck(name, "unavailable", None, independent, str(exc)))
-            continue
-        satisfied = abs(residual) <= atol + rtol * scale
-        checks.append(EquationCheck(name, "satisfied" if satisfied else "violated", residual, independent))
-
-    return AuditReport(result, values | observed, tuple(checks))
+    equations = tuple(
+        constituent
+        for constituent in implementation._components.values()  # noqa: SLF001
+        if isinstance(constituent, BasicEquation)
+    )
+    targets = tuple(
+        sorted(
+            {
+                port
+                for equation in equations
+                if equation.__bilt_equation_tree__.is_equality and not equation.__bilt_sub_systems__
+                for port in equation.__bilt_parameters__
+            }
+            - values.keys()
+            - observed.keys()
+        )
+    )
+    errors = _retrieve_missing(implementation, original, values, targets, backend)
+    present = values | observed
+    supplied = set(original) | set(observed)
+    checks = tuple(
+        _check_equation(equation, implementation, present, supplied, errors, backend=backend, atol=atol, rtol=rtol)
+        for equation in equations
+    )
+    return AuditReport(result, present, checks)
