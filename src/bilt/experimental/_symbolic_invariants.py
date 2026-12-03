@@ -158,7 +158,9 @@ def verify_linear_invariant(
     dimension = _candidate_dimension(implementation, candidate)
     coefficients = _rationalise(candidate, coefficient_tolerance, max_denominator)
     if dimension is None or not coefficients:
-        return InvariantVerification(candidate, "unverified", {}, {}, "Invalid dimensions or no rational approximation.")
+        return InvariantVerification(
+            candidate, "unverified", {}, {}, "Invalid dimensions or no rational approximation."
+        )
     residuals = _residuals(implementation, dimension)
     if len(residuals) > _MAX_EQUATIONS:
         return InvariantVerification(candidate, "unverified", coefficients, {}, "Equation budget exceeded.")
