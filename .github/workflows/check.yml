@@ -79,6 +79,9 @@ jobs:
       - name: Verify compact incidence scaling benchmarks
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py --benchmark-disable --timeout=30
 
+      - name: Verify conservation planning benchmarks
+        run: uv run pytest benchmarks/test_conservation_planning.py -s -q --search-rounds=2 --timeout=60
+
       - name: Format with rustfmt
         run: cargo fmt --all -- --check
 

@@ -599,3 +599,37 @@ correctness round. Use the JSON report to inspect work counts alongside timing.
 ```sh
 PYTHONHASHSEED=0 uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_recycle_settlement.py --benchmark-only --timeout=30 --benchmark-json=rwgs.json
 ```
+
+
+## Conservation-constrained scalar planning (experimental)
+
+```sh
+uv run pytest benchmarks/test_conservation_planning.py -s -q --search-rounds=5 --timeout=60
+```
+
+The 12 cases span energy conversion, an ideal motor (electrical/rotational
+power), a parallel electrical junction, an adiabatic heat exchanger, a
+branched mass-flow network with leakage, and a hydrogen/oxygen reactor.
+Two input boundaries per model refer to the same independently calculated
+operating point. The reactor uses 2 H2 + O2 -> 2 H2O; the expected species
+rates imply conservation of both H and O atoms. All are direct scalar
+models, not nested or tensor models.
+
+Each fresh round emits one `CONSERVATION_BENCHMARK` JSON line. The minimal
+and audit API measurements use a fresh implementation per cold sample, then
+five repeated calls on that same implementation. These include all public
+API work; the audit re-discovers identities and verifies residuals every
+time. The separate route comparison reports the minimal, expanded and scored
+plans' fresh planning, chaining and median exposed execution timings
+from the very routes they execute. **Do not compare warm API times directly
+with warm exposed execution**: the latter omits discovery and residual
+assessment. Symbolic discovery is reported separately. Scored candidate
+counts refer to realised candidates, not all attempted graph states.
+Audit intermediate counts refer to unique retained values, not a count of
+backend calls; audit SCC metrics are not available. Every round checks
+computed values against the same independent reference and conservation
+checks against the selected identities. CI runs a small sample and makes
+no wall-clock speed assertion. For performance conclusions use multiple
+rounds and hash seeds in a controlled environment. No claim is made that
+an alternative matching necessarily reduces work.
+
