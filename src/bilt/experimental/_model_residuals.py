@@ -19,6 +19,7 @@ def scalar_polynomial_residuals(
     implementation: Implementation,
     *,
     dimension: Dimension | None = None,
+    equations: frozenset[str] | None = None,
     max_degree: int = 4,
     max_terms: int = 256,
 ) -> tuple[dict[Dimension, list[tuple[str, Polynomial]]], dict[str, str]]:
@@ -28,6 +29,8 @@ def scalar_polynomial_residuals(
     groups: dict[Dimension, list[tuple[str, Polynomial]]] = {}
     skipped: dict[str, str] = {}
     for name, component in implementation._components.items():  # noqa: SLF001
+        if equations is not None and name not in equations:
+            continue
         if not isinstance(component, BasicEquation) or component.__bilt_sub_systems__:
             skipped[name] = "Not a direct primitive equation."
             continue

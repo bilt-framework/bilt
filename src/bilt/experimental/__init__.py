@@ -8,6 +8,12 @@ from ._constrained_planning import (
     DerivedRouteCandidate,
     compare_conservation_plans,
 )
+from ._coupled_elimination import (
+    BlockElimination,
+    BlockEliminationDiscovery,
+    BlockEliminationResult,
+    discover_coupled_eliminations,
+)
 from ._equation_audit import AuditReport, EquationCheck, audit_equations
 from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant, discover_homogeneous_invariants
 from ._invariant_evaluation import (
@@ -31,6 +37,9 @@ from ._symbolic_invariants import InvariantVerification, discover_verified_invar
 
 __all__ = [
     "AuditReport",
+    "BlockElimination",
+    "BlockEliminationDiscovery",
+    "BlockEliminationResult",
     "BondElementCandidate",
     "BondElementDiscovery",
     "ConservationAuditCheck",
@@ -59,6 +68,7 @@ __all__ = [
     "audit_plan_conservation",
     "compare_conservation_plans",
     "discover_bond_elements",
+    "discover_coupled_eliminations",
     "discover_homogeneous_invariants",
     "discover_linear_invariants",
     "discover_power_ports",
