@@ -62,9 +62,9 @@ def test_discover_energy_balance_without_a_declared_contract() -> None:
     assert coefficients["heat"] == pytest.approx(-coefficients["power_in"])
     assert candidate.maximum_residual == pytest.approx(0, abs=1e-7)
     assert candidate.maximum_validation_residual == pytest.approx(0, abs=1e-7)
-    assert candidate.discovery_rank == 2
-    assert candidate.discovery_points == 9
-    assert candidate.validation_points == 4
+    assert candidate.discovery_rank == len(coefficients) - 1
+    assert candidate.discovery_points == len(_scenarios())
+    assert candidate.validation_points == len(_validation())
     assert candidate.status == "candidate"
 
 
