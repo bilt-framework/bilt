@@ -50,6 +50,10 @@ def test_conservation_reduces_coupled_exchange(gain: float, output: str) -> None
         assert weights.keys() == {"first", "second"}
         assert weights["first"] == weights["second"] != 0
         assert len(candidate.reduced_rows) == len(candidate.reduced_unknowns) == 1
+        assert candidate.original_nonzeros == len(candidate.unknowns) ** 2
+        assert candidate.reduced_nonzeros == 1
+        control = candidate.evaluate_original(inputs)
+        assert lower_scalar_values(model, "control", control.values) == pytest.approx(expected)
         result = candidate.evaluate(inputs)
         assert lower_scalar_values(model, "reduced", result.values) == pytest.approx(expected)
         assert max(result.relative_errors.values()) <= 1e-9
@@ -66,6 +70,8 @@ def test_singular_reduced_system_is_not_accepted(b: float) -> None:
     for candidate in discovery.candidates:
         with pytest.raises(BiltLinearSolveError, match="singular"):
             candidate.evaluate(inputs)
+        with pytest.raises(BiltLinearSolveError, match="singular"):
+            candidate.evaluate_original(inputs)
     with pytest.raises(BiltLinearSolveError, match="singular"):
         model.evaluate(inputs, "p", PYTHON_BACKEND)
 
@@ -114,3 +120,16 @@ def test_three_stream_block_reduces_dimension_and_reconstructs_all_unknowns() ->
         result = candidate.evaluate(inputs)
         assert lower_scalar_values(model, "reduced", result.values) == pytest.approx({"p": 80.0, "q": 60.0, "r": 40.0})
         assert max(result.relative_errors.values()) <= 1e-9
+
+
+@equation
+def independent_second(b: Power, p: Power, q: Power, other_gain: Ratio) -> bool:
+    return q == b - other_gain * (q - p)
+
+
+def test_no_constant_coefficient_balance_is_reported_without_guessing() -> None:
+    model = Implementation(Exchange, [first, independent_second])
+    discovery = discover_coupled_eliminations(model, ("a", "b", "k", "other_gain"), "p")
+    assert discovery.cyclic_blocks == 1
+    assert not discovery.candidates
+    assert ("p", "q") in discovery.skipped_blocks

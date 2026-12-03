@@ -16,6 +16,7 @@ from bilt.units._units import BASE_UNIT_SYSTEM
 
 from ._evaluation import evaluate_scalar_product, lower_scalar_values
 from ._homogeneous_invariants import _monomial_dimension
+from ._invariant_evaluation import _evaluate_terms
 from ._model_residuals import scalar_polynomial_residuals
 from ._plan_conservation import _local_case
 
@@ -75,6 +76,20 @@ class BlockElimination:
     def reduced_unknowns(self) -> tuple[str, ...]:
         return tuple(name for name in self.unknowns if name != self.eliminated)
 
+    @property
+    def original_nonzeros(self) -> int:
+        """Number of structurally nonzero coefficient positions before elimination."""
+        return _nonzeros(self.original_rows, self.unknowns)
+
+    @property
+    def reduced_nonzeros(self) -> int:
+        """Number of structurally nonzero coefficient positions after elimination."""
+        return _nonzeros(self.reduced_rows, self.reduced_unknowns)
+
+    def evaluate_original(self, inputs: Mapping[str, object], *, rtol: float = 1e-9) -> BlockEliminationResult:
+        """Control: same assembly and linear intrinsic without symbolic reduction."""
+        return self._evaluate(inputs, reduced=False, rtol=rtol)
+
     def evaluate(self, inputs: Mapping[str, object], *, rtol: float = 1e-9) -> BlockEliminationResult:
         """Solve the reduced block with Bilt's linear intrinsic and verify original rows.
 
@@ -82,6 +97,9 @@ class BlockElimination:
         structural inputs to the model. This is a standalone experiment, not
         an alternative route installed in the production compiler.
         """
+        return self._evaluate(inputs, reduced=True, rtol=rtol)
+
+    def _evaluate(self, inputs: Mapping[str, object], *, reduced: bool, rtol: float) -> BlockEliminationResult:
         if set(inputs) != self.inputs:
             message = f"Expected block inputs {sorted(self.inputs)}."
             raise ValueError(message)
@@ -90,17 +108,22 @@ class BlockElimination:
             raise ValueError(message)
         values = lower_scalar_values(self._implementation, "coupled elimination", dict(inputs))
         start = time.perf_counter()
-        matrix, rhs = _assemble(self.reduced_rows, self.reduced_unknowns, values)
+        rows = self.reduced_rows if reduced else self.original_rows
+        unknowns = self.reduced_unknowns if reduced else self.unknowns
+        matrix, rhs = _assemble(rows, unknowns, values)
         assembly_seconds = time.perf_counter() - start
         start = time.perf_counter()
         solved = typing.cast("np.ndarray", numpy_solve_linear(matrix, rhs))
         solve_seconds = time.perf_counter() - start
         start = time.perf_counter()
-        values.update((name, float(value)) for name, value in zip(self.reduced_unknowns, solved, strict=True))
-        values[self.eliminated] = _evaluate(self.reconstruction, values)
+        values.update((name, float(value)) for name, value in zip(unknowns, solved, strict=True))
+        if reduced:
+            values[self.eliminated] = _evaluate(self.reconstruction, values)
         reconstruction_seconds = time.perf_counter() - start
         start = time.perf_counter()
-        errors = {row.name: _relative_error(row.polynomial, values) for row in self.original_rows}
+        errors = {
+            row.name: _evaluate_terms(row.polynomial, row.dimension, values)[2] for row in self.original_rows
+        }
         if any(error > rtol for error in errors.values()):
             message = "Conservation elimination failed original equation residual validation."
             raise BiltLinearSolveError(message)
@@ -135,17 +158,9 @@ def _evaluate(polynomial: Polynomial, values: Mapping[str, float]) -> float:
     return result
 
 
-def _relative_error(polynomial: Polynomial, values: Mapping[str, float]) -> float:
-    terms = [
-        float(coefficient) * evaluate_scalar_product(term, values)
-        for term, coefficient in polynomial.coefficients.items()
-    ]
-    scale = math.fsum(map(abs, terms))
-    residual = math.fsum(terms)
-    if not math.isfinite(scale) or not math.isfinite(residual):
-        message = "Non-finite original equation residual."
-        raise BiltLinearSolveError(message)
-    return abs(residual) / scale if scale else 0.0
+def _nonzeros(rows: tuple[BlockResidual, ...], unknowns: tuple[str, ...]) -> int:
+    columns = frozenset(unknowns)
+    return sum(len({name for term in row.polynomial.coefficients for name in term if name in columns}) for row in rows)
 
 
 def _assemble(
@@ -191,7 +206,11 @@ def _substitute(polynomial: Polynomial, pivot: str, replacement: Polynomial) -> 
             if len(terms) > _MAX_TERMS or len(key) > _MAX_DEGREE:
                 message = "Conservation substitution exceeded its polynomial budget."
                 raise BiltLinearBlockError(message)
-    return Polynomial(terms)
+    result = Polynomial(terms)
+    if len(result.coefficients) > _MAX_TERMS or result.degree > _MAX_DEGREE:
+        message = "Conservation substitution exceeded its polynomial budget."
+        raise BiltLinearBlockError(message)
+    return result
 
 
 def _block_rows(implementation: Implementation, block: PlanBlock) -> tuple[BlockResidual, ...]:
@@ -242,7 +261,7 @@ def _candidate(
     """Replace one source with a certified linear combination, then eliminate its pivot."""
     coefficients = identity.residual.coefficients
     replacement = Polynomial(
-        {term: -value / coefficients[pivot,] for term, value in coefficients.items() if term != (pivot,)}
+        {term: -value / coefficients[(pivot,)] for term, value in coefficients.items() if term != (pivot,)}
     )
     # Any nonzero weight makes the row replacement invertible over the rationals.
     # Select one deterministically; do not introduce another independent equation.
