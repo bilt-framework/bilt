@@ -72,3 +72,17 @@ destination domain must be bound; unreferenced nodes receive zero. The
 numerical operator is scatter-add, the transpose of gather. The coupled
 linear solver still uses a dense basis; this does not establish sparse
 inverse execution.
+
+## Inverse Wheatstone bridge
+
+Use a scalar adjustable resistance and expose its voltage and current
+as ordinary equation ports. The fixed-resistance tensor has a zero at
+the adjustable branch; the adjustable mask inserts that branch's voltage.
+Ohm's law relates its voltage, current and resistance. Specify either the
+adjustable resistance or the galvanometer current, not both. This permits
+a linear coupled network calculation followed by scalar isolation of
+the resistance when the bridge is balanced. It is not a general nonlinear
+solver or a partially specified tensor feature. No balancing formula is
+used in the model. The acceptance test requests 300 ohms from zero
+galvanometer current, with the same topology and equations as the forward
+problem. The test is pending CI verification.

@@ -238,11 +238,8 @@ def describe_operator(
     if tree.head in (ADD, MUL, POW, NEG, INV):
         return _arithmetic_operator(tree, operand_domains)
 
-    if tree.head is GROUP_SUM:
-        return _grouped_sum_operator(tree, operand_domains)
-
-    if tree.head in (SUM, MEAN, MIN, MAX, PROD, ISEL, SEL):
-        return _axis_operator(tree, operand_domains)
+    if tree.head in (SUM, MEAN, MIN, MAX, PROD, ISEL, SEL, GROUP_SUM):
+        return _axis_semantics(tree, operand_domains)
 
     if tree.head in (CONDITIONAL, WHERE):
         if len(operand_domains) != _CONDITIONAL_ARITY:
@@ -298,6 +295,10 @@ def without_axis(value_domain: Domain, named_axis: Axis) -> Domain:
     return Domain(tuple(axis for axis in value_domain.axes if axis != named_axis))
 
 
+def _axis_semantics(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics:
+    return _grouped_sum_operator(tree, domains) if tree.head is GROUP_SUM else _axis_operator(tree, domains)
+
+
 def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics:
     count = 3 if tree.head in (ISEL, SEL) else 2
     if len(domains) != count or len(tree.args) != count:
@@ -340,8 +341,8 @@ def _grouped_sum_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSe
     source = domains[0]
     axis = typing.cast("Axis", tree.args[1].head.value)
     mapping = typing.cast("CoordinateSelection", tree.args[2].head.value)
-    if mapping.axis in source.axes:
-        message = "Grouped sum requires a distinct result axis absent from the receiver."
+    if axis not in source.axes or mapping.axis in source.axes:
+        message = "Grouped sum requires a present source axis and an absent destination axis."
         raise BiltOperatorSemanticsError(message)
     output = union(without_axis(source, axis), Domain((mapping.axis,)))
     grouping = AxisSelector(axis, "map", mapping)

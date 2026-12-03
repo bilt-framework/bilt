@@ -112,6 +112,7 @@ NODE = axis("node")
 BRANCH = axis("branch")
 NodeValues = typing.Annotated[Tensor, domain(NODE)]
 BranchValues = typing.Annotated[Tensor, domain(BRANCH)]
+Scalar = typing.Annotated[float, domain()]
 
 START = tensor(
     {
@@ -140,7 +141,12 @@ class WheatstoneBridge(metaclass=Interface):
     potential: Tensor = field()
     injection: Tensor = field()
     voltage: Tensor = field()
-    resistance: Tensor = field()
+    fixed_resistance: Tensor = field()
+    adjustable_mask: Tensor = field()
+    lower_right_resistance: float = field()
+    lower_right_voltage: float = field()
+    lower_right_current: float = field()
+    galvanometer_current: float = field()
     current: Tensor = field()
     terminal_mask: Tensor = field()
     interior_mask: Tensor = field()
@@ -153,8 +159,32 @@ def voltage_difference(potential: NodeValues, voltage: BranchValues) -> bool:
 
 
 @equation
-def ohms_law(voltage: BranchValues, resistance: BranchValues, current: BranchValues) -> bool:
-    return voltage == resistance * current
+def ohms_law(
+    voltage: BranchValues,
+    fixed_resistance: BranchValues,
+    current: BranchValues,
+    adjustable_mask: BranchValues,
+    lower_right_voltage: Scalar,
+) -> bool:
+    """Use Ohm's law on fixed branches and the adjustable branch's voltage on its own row."""
+    return voltage == fixed_resistance * current + adjustable_mask * lower_right_voltage
+
+
+@equation
+def adjustable_branch(
+    lower_right_voltage: Scalar, lower_right_resistance: Scalar, lower_right_current: Scalar
+) -> bool:
+    return lower_right_voltage == lower_right_resistance * lower_right_current
+
+
+@equation
+def adjustable_current(current: BranchValues, lower_right_current: Scalar) -> bool:
+    return lower_right_current == current.sel(BRANCH, "lower_right")
+
+
+@equation
+def bridge_measurement(current: BranchValues, galvanometer_current: Scalar) -> bool:
+    return galvanometer_current == current.sel(BRANCH, "galvanometer")
 
 
 @equation
@@ -176,18 +206,53 @@ def terminal_conditions(
     return terminal_mask * (potential - terminal_potential) + interior_mask * injection == 0.0
 
 
+class BridgeBoundaries(typing.TypedDict, total=False):
+    lower_right_resistance: float
+    galvanometer_current: float
+
+
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
-@pytest.mark.parametrize("balanced", (False, True), ids=("unbalanced", "balanced"))
-def test_wheatstone_bridge(backend: Backend, balanced: bool) -> None:
-    with backend, Implementation(WheatstoneBridge, [voltage_difference, ohms_law, current_balance, terminal_conditions]):
+@pytest.mark.parametrize("mode", ("unbalanced", "balanced", "inverse"))
+def test_wheatstone_bridge(backend: Backend, mode: str) -> None:
+    boundaries: BridgeBoundaries = (
+        {"galvanometer_current": 0.0}
+        if mode == "inverse"
+        else {"lower_right_resistance": 250.0 if mode == "unbalanced" else 300.0}
+    )
+    with (
+        backend,
+        Implementation(
+            WheatstoneBridge,
+            [
+                voltage_difference,
+                ohms_law,
+                current_balance,
+                terminal_conditions,
+                adjustable_branch,
+                adjustable_current,
+                bridge_measurement,
+            ],
+        ),
+    ):
         bridge = WheatstoneBridge(
-            resistance=tensor(
+            **boundaries,
+            fixed_resistance=tensor(
                 {
                     "upper_left": 100.0,
                     "lower_left": 200.0,
                     "upper_right": 150.0,
-                    "lower_right": 300.0 if balanced else 250.0,
+                    "lower_right": 0.0,
                     "galvanometer": 50.0,
+                },
+                over=BRANCH,
+            ),
+            adjustable_mask=tensor(
+                {
+                    "upper_left": 0.0,
+                    "lower_left": 0.0,
+                    "upper_right": 0.0,
+                    "lower_right": 1.0,
+                    "galvanometer": 0.0,
                 },
                 over=BRANCH,
             ),
@@ -197,7 +262,7 @@ def test_wheatstone_bridge(backend: Backend, balanced: bool) -> None:
                 {"supply": 10.0, "left_midpoint": 0.0, "right_midpoint": 0.0, "ground": 0.0}, over=NODE
             ),
         )
-        if balanced:
+        if mode != "unbalanced":
             expected_potential = [10.0, 20 / 3, 20 / 3, 0.0]
             expected_current = [1 / 30, 1 / 30, 1 / 45, 1 / 45, 0.0]
             supplied = 1 / 18
@@ -205,6 +270,10 @@ def test_wheatstone_bridge(backend: Backend, balanced: bool) -> None:
             expected_potential = [10.0, 660 / 101, 650 / 101, 0.0]
             expected_current = [7 / 202, 33 / 1010, 12 / 505, 13 / 505, 1 / 505]
             supplied = 59 / 1010
+        # Query the unknown resistance first in inverse mode; it must be derived
+        # from the same equations and the specified galvanometer current.
+        assert bridge.lower_right_resistance == pytest.approx(250.0 if mode == "unbalanced" else 300.0, rel=1e-6)
+        assert bridge.galvanometer_current == pytest.approx(expected_current[-1], abs=1e-7)
         np.testing.assert_allclose(bridge.potential.values, expected_potential, atol=1e-7)
         np.testing.assert_allclose(bridge.current.values, expected_current, atol=1e-7)
         np.testing.assert_allclose(bridge.injection.values, [supplied, 0.0, 0.0, -supplied], atol=1e-7)
