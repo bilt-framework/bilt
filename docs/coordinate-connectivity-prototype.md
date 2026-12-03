@@ -33,12 +33,13 @@ a sparse solver or a compiler-generated scan.
 Tests use the native selection API for a three-cell pipe, arbitrary resistor
 connections, repeated labels and independent sweep axes. They probe forward
 and inverse pipe solving, and a 10,000-coordinate dependency query.
-The old dense contraction tests now use explicit numerical reference matrices,
-with no duplicate map class or dense map constructor. Chemistry and network
-conservation checks remain in those reference tests.
+Each engineering model is defined once; independent numerical references
+check the expected pipe and circuit results and chemical conservation.
+Grouped circuit conservation remains a reference calculation until grouped
+sum is implemented.
 
 ```sh
-uv run pytest tests/api/test_coordinate_map_selection.py tests/api/test_coordinate_connectivity_prototype.py -q
+uv run pytest tests/api/test_tensors.py tests/api/test_coordinate_selection.py tests/api/test_connectivity.py -q
 ```
 
 

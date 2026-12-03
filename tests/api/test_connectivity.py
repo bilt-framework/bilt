@@ -1,4 +1,4 @@
-"""Native coordinate selection uses compact structural metadata, not matrices."""
+"""Engineering models expressed with ordinary tensor equations."""
 
 import typing
 
@@ -20,52 +20,11 @@ from bilt import (
     tensor,
 )
 from bilt.core._evaluation_context import EvaluationContext
-from bilt.symbolic._expressions import tensor_symbol_expr
-from bilt.symbolic._operator_semantics import SymbolCoordinate, describe_expression
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
 
-FACE = axis("face")
 CELL = axis("cell")
-CASE = axis("case")
-UPSTREAM = tensor(["inlet", "middle", "inlet"], over=CELL)
-
-
-@system
-class Selection(metaclass=Interface):
-    temperature: Tensor = field()
-    selected: Tensor = field()
-
-
-@equation
-def select_temperature(temperature: Tensor, selected: Tensor) -> bool:
-    return selected == temperature.sel(FACE, UPSTREAM)
-
-
-@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
-def test_known_map_preserves_other_axes(backend: Backend) -> None:
-    with EvaluationContext() as evaluation, backend, Implementation(Selection, [select_temperature]):
-        evaluation.domains.bind(coordinate_axis(FACE, ("inlet", "middle", "outlet")))
-        evaluation.domains.bind(coordinate_axis(CELL, ("first", "second", "third")))
-        result = Selection(
-            temperature=tensor([[300.0, 320.0, 340.0], [310.0, 330.0, 350.0]], over=(CASE, FACE))
-        ).selected
-    assert set(result.domain.axes) == {CASE, CELL}
-    expected = np.array([[300.0, 320.0, 300.0], [310.0, 330.0, 310.0]])
-    np.testing.assert_allclose(result.values, expected if result.domain == domain(CASE, CELL) else expected.T)
-
-
-def test_mapping_dependencies_are_coordinate_specific() -> None:
-    expression = tensor_symbol_expr("temperature").sel(FACE, UPSTREAM)
-    semantics = describe_expression(expression.tree, {"temperature": domain(FACE)})
-    with EvaluationContext() as evaluation:
-        evaluation.domains.bind(coordinate_axis(FACE, ("inlet", "middle", "outlet")))
-        evaluation.domains.bind(coordinate_axis(CELL, ("first", "second", "third")))
-        assert semantics.domain == domain(CELL)
-        assert tuple(semantics.dependencies((2,), evaluation.domains)) == (SymbolCoordinate("temperature", (0,)),)
-
-
 OUT = axis("out_cell")
 CELL_LABELS = ("first", "middle", "last")
 PREDECESSOR = tensor(["first", "first", "middle"], over=CELL)
@@ -75,7 +34,7 @@ OutValues = typing.Annotated[Tensor, domain(OUT)]
 
 
 @system
-class NativePipe(metaclass=Interface):
+class Pipe(metaclass=Interface):
     temperature_in: Tensor = field()
     temperature_out: Tensor = field()
     wall: Tensor = field()
@@ -116,6 +75,11 @@ def outlet_boundary(outlet: float, temperature_out: OutValues) -> bool:
     return outlet == temperature_out.isel(OUT, -1)
 
 
+class PipeBoundaries(typing.TypedDict, total=False):
+    inlet: float
+    outlet: float
+
+
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 @pytest.mark.parametrize("reverse", (False, True), ids=("forward", "inverse"))
 def test_native_pipe(backend: Backend, reverse: bool) -> None:
@@ -123,12 +87,12 @@ def test_native_pipe(backend: Backend, reverse: bool) -> None:
     with (
         EvaluationContext() as evaluation,
         backend,
-        Implementation(NativePipe, [connectivity, cell_physics, heat_transfer, outlet_boundary]),
+        Implementation(Pipe, [connectivity, cell_physics, heat_transfer, outlet_boundary]),
     ):
         evaluation.domains.bind(coordinate_axis(CELL, CELL_LABELS))
         evaluation.domains.bind(coordinate_axis(OUT, CELL_LABELS))
-        boundaries = {"outlet": 348.8} if reverse else {"inlet": 300.0}
-        result = NativePipe(
+        boundaries: PipeBoundaries = {"outlet": 348.8} if reverse else {"inlet": 300.0}
+        result = Pipe(
             **boundaries,
             wall=tensor([400.0, 400.0, 400.0], over=CELL),
             interior=tensor([0.0, 1.0, 1.0], over=CELL),
@@ -141,19 +105,7 @@ def test_native_pipe(backend: Backend, reverse: bool) -> None:
         np.testing.assert_allclose(result.heat.values, [2000.0, 1600.0, 1280.0], rtol=1e-5)
         assert result.inlet == pytest.approx(300.0, rel=1e-5)
         assert result.outlet == pytest.approx(348.8, rel=1e-5)
-
-
-def test_large_selector_has_linear_storage() -> None:
-    size = 10_000
-    selector = tensor(np.arange(size - 1), over=CELL)
-    expression = tensor_symbol_expr("temperature").sel(FACE, selector)
-    semantics = describe_expression(expression.tree, {"temperature": domain(FACE)})
-    with EvaluationContext() as evaluation:
-        evaluation.domains.bind(coordinate_axis(FACE, range(size)))
-        evaluation.domains.bind(coordinate_axis(CELL, range(size - 1)))
-        assert tuple(semantics.dependencies((size - 2,), evaluation.domains)) == (
-            SymbolCoordinate("temperature", (size - 2,)),
-        )
+        assert np.sum(result.heat.values) == pytest.approx(100.0 * (result.outlet - result.inlet), rel=1e-5)
 
 
 NODE = axis("node")
@@ -187,5 +139,35 @@ def test_native_arbitrary_network(backend: Backend) -> None:
             potential=tensor({"supply": 10.0, "left": 6.0, "right": 4.0, "ground": 0.0}, over=NODE),
             resistance=tensor({"R1": 2.0, "R2": 3.0, "R3": 2.0, "R4": 4.0, "R5": 1.0}, over=BRANCH),
         )
-        np.testing.assert_allclose(result.current.values, [2.0, 2.0, 3.0, 1.0, 2.0])
+        current = result.current
+        incidence = np.array([[1, 1, 0, 0, 0], [-1, 0, 1, 0, 1], [0, -1, 0, 1, -1], [0, 0, -1, -1, 0]])
+        np.testing.assert_allclose(current.values, [2.0, 2.0, 3.0, 1.0, 2.0])
+        # Independent numerical reference until grouped sum is available in equations.
+        np.testing.assert_allclose(incidence @ current.values, [4.0, 3.0, -3.0, -4.0])
         assert result.current.coordinate_axes == (coordinate_axis(BRANCH, ("R1", "R2", "R3", "R4", "R5")),)
+
+
+SPECIES = axis("species")
+REACTION = axis("reaction")
+
+
+@system
+class Chemistry(metaclass=Interface):
+    coefficients: Tensor = field()
+    extent: Tensor = field()
+    changes: Tensor = field()
+
+
+@equation
+def species_balance(changes: Tensor, coefficients: Tensor, extent: Tensor) -> bool:
+    return changes == (coefficients * extent).sum(REACTION)
+
+
+def test_weighted_chemistry_contraction() -> None:
+    with Implementation(Chemistry, [species_balance]):
+        result = Chemistry(
+            coefficients=tensor([[-2.0], [2.0], [1.0]], over=(SPECIES, REACTION)),
+            extent=tensor([5.0], over=REACTION),
+        )
+        np.testing.assert_allclose(result.changes.values, [-10.0, 10.0, 5.0])
+        np.testing.assert_allclose(np.array([[2.0, 2.0, 0.0], [1.0, 0.0, 2.0]]) @ result.changes.values, [0.0, 0.0])
