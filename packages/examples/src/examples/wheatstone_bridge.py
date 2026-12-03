@@ -4,7 +4,6 @@ import typing
 
 from bilt import Implementation, Interface, Tensor, axis, domain, equation, field, system, tensor
 
-
 NODE = axis("node")
 BRANCH = axis("branch")
 NodeValues = typing.Annotated[Tensor, domain(NODE)]
@@ -35,6 +34,7 @@ END = tensor(
 
 @system
 class WheatstoneBridge(metaclass=Interface):
+    """A resistive bridge with a single adjustable arm."""
     potential: Tensor = field()
     injection: Tensor = field()
     voltage: Tensor = field()
@@ -52,6 +52,7 @@ class WheatstoneBridge(metaclass=Interface):
 
 @equation
 def voltage_difference(potential: NodeValues, voltage: BranchValues) -> bool:
+    """Compute branch potential differences from their named endpoints."""
     return voltage == potential.sel(NODE, START) - potential.sel(NODE, END)
 
 
@@ -69,21 +70,25 @@ def ohms_law(
 
 @equation
 def adjustable_branch(lower_right_voltage: Scalar, lower_right_resistance: Scalar, lower_right_current: Scalar) -> bool:
+    """Apply Ohm's law to the adjustable arm."""
     return lower_right_voltage == lower_right_resistance * lower_right_current
 
 
 @equation
 def adjustable_current(current: BranchValues, lower_right_current: Scalar) -> bool:
+    """Expose the current in the adjustable branch."""
     return lower_right_current == current.sel(BRANCH, "lower_right")
 
 
 @equation
 def bridge_measurement(current: BranchValues, galvanometer_current: Scalar) -> bool:
+    """Expose the galvanometer current."""
     return galvanometer_current == current.sel(BRANCH, "galvanometer")
 
 
 @equation
 def current_balance(injection: NodeValues, current: BranchValues) -> bool:
+    """Accumulate outgoing minus incoming branch currents."""
     return injection == current.sum(BRANCH, group_by=START, into=NODE) - current.sum(BRANCH, group_by=END, into=NODE)
 
 

@@ -83,3 +83,25 @@ solver or a partially specified tensor feature. No balancing formula is
 used in the model. The acceptance test requests 300 ohms from zero
 galvanometer current, with the same topology and equations as the forward
 problem. Forward tests and inverse pipe tests are retained. Inverse bridge routing is currently rejected by the structural analyser: a single selected current cannot yet be isolated as an entire branch tensor. The inverse acceptance test remains an ordinary failing test until this is solved.
+
+## Basic combustor
+
+The chemistry example represents complete methane and hydrogen oxidation,
+with independently prescribed fuel conversions. Each reaction term is
+declared once as a named (reaction, species, signed coefficient) entry.
+The extent is gathered by reaction, multiplied by its signed coefficient,
+then grouped onto species. No dense stoichiometric matrix is necessary.
+
+```python exec="off"
+changes == (coefficients * extent.sel(REACTION, TERM_REACTION)).sum(TERM, group_by=TERM_SPECIES, into=SPECIES)
+outlet == inlet + changes
+```
+
+The model also sums lower-heating-value reaction heat and solves a simple
+steady-state adiabatic sensible-enthalpy balance. Acceptance tests use
+methane, a methane/hydrogen blend, and partial conversion, with independent
+carbon, hydrogen, oxygen and nitrogen conservation checks. Nitrogen is
+inert; the oxygen feed must be sufficient for the specified conversions.
+The fixed heat capacities are illustrative: no equilibrium, dissociation,
+kinetics, heat loss or oxygen-limited conversion is modelled. Temperature
+is a first-order estimate, not a design-grade flame temperature.
