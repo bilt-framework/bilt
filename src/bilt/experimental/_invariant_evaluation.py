@@ -140,7 +140,7 @@ def assess_homogeneous_invariants(
     targets = tuple(sorted(required - original.keys() - observed.keys()))
     values = dict(original)
     errors = retrieve_missing(implementation, original, values, targets, backend)
-    sources: dict[str, ValueSource] = {port: "computed" for port in values}
+    sources: dict[str, ValueSource] = dict.fromkeys(values, "computed")
     sources.update(dict.fromkeys(original, "input"))
     sources.update(dict.fromkeys(observed, "observation"))
     present = values | original | observed
