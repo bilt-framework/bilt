@@ -74,6 +74,7 @@ class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignm
             parameters=case.parameters,
             callable=final_callable,
             outputs=case.outputs if case.expose_intermediates else None,
+            generated_axes=case.generated_axes,
         )
 
 

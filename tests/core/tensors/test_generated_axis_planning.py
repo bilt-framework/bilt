@@ -1,20 +1,28 @@
 """Candidate-local axis planning using a synthetic joint execution strategy."""
 
+import typing
+
 import numpy as np
 import pytest
 
-from bilt import equation
-from bilt._backend import Backend, BackendCallable
+from bilt import Implementation, Interface, Quantity, equation, field, system, tensor
+from bilt._backend import Backend, BackendCallable, BackendCase
+from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt._backend._errors import BiltBackendError
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._generated_axes import GeneratedPlan, realize_generated_plan
 from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
 from bilt.core._structural_analysis._realize import BlockRealizationFailure
+from bilt.core._system._intermediate_reuse import reuse_plan_outputs
 from bilt.core._tensors._tensor_alignment import generate_domain_alignment_plan
+from bilt.core._tensors._tensors import _TensorBase
 from bilt.symbolic._axes import Axis, axis, coordinate_axis
 from bilt.symbolic._domains import Domain, domain
+from bilt.units.dimensions import MASS
+from bilt.units.units import gram, kilogram
 
 
 @equation
@@ -50,9 +58,10 @@ def _synthetic_strategy(
     canonical = current_evaluation().canonical_order
     alignment = generate_domain_alignment_plan({"values": domain(generated)}, canonical)
 
-    def produce(count: int) -> np.ndarray:
-        current_evaluation().domains.bind_axis(coordinate_axis(generated, range(count)))
-        values = np.arange(count, dtype=float)
+    def produce(count: float) -> np.ndarray:
+        size = int(count)
+        current_evaluation().domains.bind_axis(coordinate_axis(generated, range(size)))
+        values = np.arange(size, dtype=float)
         aligned = PYTHON_BACKEND.apply_alignment({"values": values}, alignment)["values"]
         assert isinstance(aligned, np.ndarray)
         return aligned
@@ -112,3 +121,82 @@ def test_selected_strategy_generates_axis_before_lowering(count: int) -> None:
         result = compiled.evaluate(aligned | {"count": count})
         assert isinstance(result, np.ndarray)
         np.testing.assert_allclose(result, time_values[:, None] + 3 * np.arange(count)[None, :])
+
+
+Mass = typing.Annotated[Quantity, MASS]
+
+
+@system
+class GeneratedMasses(metaclass=Interface):
+    count: Mass = field()
+    time_value: Mass = field()
+    x: Mass = field()
+    y: Mass = field()
+    result: Mass = field()
+
+
+@equation
+def mass_pair(x: Mass, y: Mass, count: Mass) -> bool:
+    return x + y == count
+
+
+@equation
+def mass_difference(x: Mass, y: Mass) -> bool:
+    return x == y
+
+
+@equation
+def mass_downstream(result: Mass, time_value: Mass, x: Mass, y: Mass) -> bool:
+    return result == time_value + x + y
+
+
+def test_generated_plan_is_cached_and_lifted_with_units(monkeypatch: pytest.MonkeyPatch) -> None:
+    time = axis("time")
+    implementation = Implementation(GeneratedMasses, [mass_pair, mass_difference, mass_downstream])
+    analyser = implementation.analyser_for(PYTHON_BACKEND)
+    plans: list[BackendCase] = []
+
+    def analyse(request: EvaluationRequest) -> BackendCase:
+        plan = AnalysisPlan(
+            request=request,
+            blocks=(
+                PlanBlock((PlanStep(mass_pair, "x"), PlanStep(mass_difference, "y")), is_cyclic=True),
+                PlanBlock((PlanStep(mass_downstream, "result"),)),
+            ),
+        )
+        planned = realize_generated_plan(plan, PYTHON_BACKEND, lambda _: _synthetic_strategy)
+        assert isinstance(planned, GeneratedPlan)
+        plans.append(planned.case)
+        return planned.case
+
+    monkeypatch.setattr(analyser, "analyse", analyse)
+    supplied = tensor([10000.0, 20000.0], over=time, unit=gram)
+    with PYTHON_BACKEND, implementation:
+        for count in (1, 5, 2):
+            instance = GeneratedMasses(count=count * kilogram, time_value=supplied)
+            result = instance.result
+            generated = plans[0].generated_axes[0]
+            assert isinstance(result, _TensorBase)
+            assert isinstance(instance.x, _TensorBase)
+            assert isinstance(instance.y, _TensorBase)
+            assert result.domain == domain(time, generated)
+            assert instance.x.domain == instance.y.domain == domain(generated)
+            assert result.unit == instance.x.unit == instance.y.unit == kilogram
+            np.testing.assert_allclose(result.values, np.array([10.0, 20.0])[:, None] + 3 * np.arange(count)[None, :])
+            np.testing.assert_allclose(instance.x.values, np.arange(count))
+            np.testing.assert_allclose(instance.y.values, 2 * np.arange(count))
+
+    assert len(plans) == 1
+    assert sum(len(contexts) for contexts in implementation._evaluation_cache.values()) == 1  # noqa: SLF001
+
+
+def test_generated_case_rejects_unsupported_backend_and_cached_branches() -> None:
+    time = axis("time")
+    with EvaluationContext() as evaluation:
+        evaluation.domains.bind_axis(coordinate_axis(time, (0, 1)))
+        planned = realize_generated_plan(_plan(time), PYTHON_BACKEND, lambda _: _synthetic_strategy)
+        assert isinstance(planned, GeneratedPlan)
+        with pytest.raises(BiltBackendError, match="dynamically generated axes"):
+            JAX_BACKEND.chain_case(planned.case)
+        with pytest.raises(BiltAnalysisError, match="branch provenance"):
+            reuse_plan_outputs(planned.case, frozenset({"x"}))

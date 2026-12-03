@@ -24,6 +24,7 @@ from bilt._backend._ndarray_alignment_mixin import NDArrayAlignmentMixin
 
 if typing.TYPE_CHECKING:
     from bilt._backend import BackendCallable, BackendCase
+from bilt._backend._errors import BiltBackendError
 
 
 def _isel(
@@ -102,6 +103,9 @@ class JAXBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignment
         return super().transpile(function_definition)
 
     def chain_case(self, case: BackendCase) -> BackendCallable:
+        if case.generated_axes:
+            message = "The JAX backend does not yet support dynamically generated axes."
+            raise BiltBackendError(message)
         new_namespace: dict[str, typing.Any] = {}
         chained_callable_as_string = f"def {case.name}_({', '.join(f'{x}' for x in case.parameters)}):\n"
         case_parameters = set(case.parameters)

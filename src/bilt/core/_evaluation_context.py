@@ -2,7 +2,7 @@ import contextlib
 import functools
 
 from bilt.core._canonical_ordering import _derive_canonical_order
-from bilt.core._errors import BiltNoActiveEvaluationError
+from bilt.core._errors import BiltDomainBindingError, BiltNoActiveEvaluationError
 
 __all__ = [
     "EvaluationContext",
@@ -16,6 +16,7 @@ from bilt.core._domain_registry import DomainRegistry
 if typing.TYPE_CHECKING:
     from collections.abc import Generator
 
+    from bilt.symbolic._axes import Axis
     from bilt.symbolic._domains import Domain
 
 _evaluation_stack: list[EvaluationContext] = []
@@ -43,6 +44,17 @@ class EvaluationContext:
             yield candidate
         finally:
             _evaluation_stack.pop()
+
+    @contextlib.contextmanager
+    def generated_execution_scope(self, axes: tuple[Axis, ...]) -> Generator[EvaluationContext]:
+        """Replay a plan's axis identities in a fresh runtime binding scope."""
+        if set(axes).intersection(self.canonical_order.axes):
+            message = "Generated axes collide with axes already present in the evaluation."
+            raise BiltDomainBindingError(message)
+        with self.candidate_scope() as execution:
+            for named_axis in axes:
+                execution.domains.reserve_axis(named_axis)
+            yield execution
 
     def __enter__(self) -> typing.Self:
         evaluation = _evaluation_stack[-1] if _evaluation_stack else self

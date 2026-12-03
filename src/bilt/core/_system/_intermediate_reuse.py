@@ -3,6 +3,8 @@
 import dataclasses
 import typing
 
+from bilt.core._errors import BiltAnalysisError
+
 if typing.TYPE_CHECKING:
     from bilt._backend._case import BackendCase
 
@@ -22,6 +24,9 @@ def reuse_plan_outputs(
     known_names = {item.backend_name for item in case.outputs if item.port in available_ports}
     if not known_names:
         return case
+    if case.generated_axes:
+        message = "Cannot reuse cached ports in a generated-axis plan without branch provenance."
+        raise BiltAnalysisError(message)
 
     if required_ports is None:
         needed = {case.return_name}

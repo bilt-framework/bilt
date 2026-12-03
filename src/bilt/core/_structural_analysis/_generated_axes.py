@@ -67,7 +67,8 @@ def realize_generated_plan(
         case = realize_plan(plan, backend, block_realizer=realize_block)
         if isinstance(case, (RealizationFailure, BlockRealizationFailure)):
             return case
-        return GeneratedPlan(case, canonical, tuple(axis for axis, _ in strategies.values()))
+        generated_axes = tuple(axis for axis, _ in strategies.values())
+        return GeneratedPlan(dataclasses.replace(case, generated_axes=generated_axes), canonical, generated_axes)
 
 
 def _realize_generated_block(
