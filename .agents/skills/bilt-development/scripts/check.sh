@@ -36,6 +36,7 @@ run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_group_p
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_coupled_linear_evaluation.py benchmarks/test_linear_benchmark.py --benchmark-disable --search-rounds=1 --timeout=30
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py --benchmark-disable --timeout=30
 
+run uv run pytest benchmarks/test_conservation_planning.py -s -q --search-rounds=2 --timeout=60
 run cargo fmt --all -- --check
 run cargo clippy --all-targets --all-features -- -D warnings
 run cargo test --all-targets --all-features
