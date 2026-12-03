@@ -169,7 +169,7 @@ def test_available_values_are_not_evidence_of_a_selected_equation() -> None:
 
 def test_audit_extends_only_missing_balance_quantities() -> None:
     model = Implementation(Converter, [electric, thermal])
-    inputs = {"power_in": 100.0 * watt, "efficiency": 0.8 * fraction}
+    inputs: dict[str, object] = {"power_in": 100.0 * watt, "efficiency": 0.8 * fraction}
     report = audit_plan_conservation(model, inputs, "power_out")
     assert report.result == model.evaluate(inputs, "power_out", PYTHON_BACKEND)
     assert report.original_values.keys() == {"power_out"}
@@ -197,7 +197,7 @@ def test_audit_does_not_solve_when_all_balance_values_are_supplied() -> None:
 
 def test_audit_keeps_observations_out_of_the_solver() -> None:
     model = Implementation(Converter, [electric, thermal])
-    inputs = {"power_in": 100.0 * watt, "efficiency": 0.8 * fraction}
+    inputs: dict[str, object] = {"power_in": 100.0 * watt, "efficiency": 0.8 * fraction}
     report = audit_plan_conservation(model, inputs, "power_out", observations={"heat": 15.0 * watt})
     assert report.result == model.evaluate(inputs, "power_out", PYTHON_BACKEND)
     assert report.audit_targets == ()
@@ -208,7 +208,7 @@ def test_audit_keeps_observations_out_of_the_solver() -> None:
 
 def test_reverse_audit_preserves_requested_efficiency_dependent_power() -> None:
     model = Implementation(Converter, [electric, thermal])
-    inputs = {"power_out": 80.0 * watt, "efficiency": 0.8 * fraction}
+    inputs: dict[str, object] = {"power_out": 80.0 * watt, "efficiency": 0.8 * fraction}
     report = audit_plan_conservation(model, inputs, "power_in")
     assert report.result == model.evaluate(inputs, "power_in", PYTHON_BACKEND)
     assert report.audit_targets == ("heat",)
