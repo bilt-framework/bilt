@@ -88,7 +88,7 @@ def _realize_generated_block(
         }
         if any(axis not in domain.axes for domain in resolved.values()):
             message = "Every correlated output must include its block's generated axis."
-            raise BiltAnalysisError(message)
+            return BlockRealizationFailure(block, BiltAnalysisError(message))
         for step in block.steps:
             _check_equation_domains(step, known | resolved, block.outputs)
     except BiltAnalysisError as error:
