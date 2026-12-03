@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import operator
 import typing
 
 from bilt._backend._python import PYTHON_BACKEND
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.symbolic._atoms import ADD, INV, MUL, NEG, POW, FloatType, IntType, SymbolType
-from bilt.units import Quantity
+from bilt.units._errors import BiltUnitsError
+from bilt.units._quantities import _Quantity
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
@@ -52,7 +54,7 @@ def _evaluate_leaf(tree: Tree, values: Mapping[str, object]) -> object:
     raise ValueError(message)
 
 
-def _evaluate_expr(tree: Tree, values: Mapping[str, object]) -> object:  # noqa: PLR0911
+def _evaluate_expr(tree: Tree, values: Mapping[str, object]) -> object:
     """Evaluate the supported scalar arithmetic subset of a Bilt expression tree."""
     if tree.is_leaf:
         return _evaluate_leaf(tree, values)
@@ -61,28 +63,28 @@ def _evaluate_expr(tree: Tree, values: Mapping[str, object]) -> object:  # noqa:
     if tree.head is ADD:
         result: object = args[0]
         for value in args[1:]:
-            result = result + value  # type: ignore[operator]
+            result = operator.add(result, value)
         return result
     if tree.head is MUL:
         result: object = args[0]
         for value in args[1:]:
-            result = result * value  # type: ignore[operator]
+            result = operator.mul(result, value)
         return result
     if tree.head is NEG:
-        return -args[0]  # type: ignore[operator]
+        return operator.neg(args[0])
     if tree.head is INV:
-        return 1 / args[0]  # type: ignore[operator]
+        return operator.truediv(1, args[0])
     if tree.head is POW:
-        return args[0] ** args[1]  # type: ignore[operator]
+        return operator.pow(args[0], args[1])
     message = f"Unsupported expression operator {tree.head!r}."
     raise ValueError(message)
 
 
 def _residual(left: object, right: object) -> tuple[float, float]:
     """Return residual and comparison scale in a common unit, for scalar values."""
-    if isinstance(left, Quantity) and isinstance(right, Quantity):
+    if isinstance(left, _Quantity) and isinstance(right, _Quantity):
         right = right.convert_to(left.unit)
-        return float(left.value - right.value), max(abs(float(left.value)), abs(float(right.value)))
+        return left.value - right.value, max(abs(left.value), abs(right.value))
     if isinstance(left, (int, float)) and isinstance(right, (int, float)):
         return float(left - right), max(abs(float(left)), abs(float(right)))
     message = "Only scalar numbers or compatible scalar quantities are supported."
@@ -156,7 +158,7 @@ def audit_equations(  # noqa: C901, PLR0913
             if not math.isfinite(residual) or not math.isfinite(scale):
                 checks.append(EquationCheck(name, "unavailable", None, independent, "Non-finite residual."))
                 continue
-        except (ValueError, TypeError, KeyError, ZeroDivisionError) as exc:
+        except (BiltUnitsError, ValueError, TypeError, KeyError, ZeroDivisionError) as exc:
             checks.append(EquationCheck(name, "unavailable", None, independent, str(exc)))
             continue
         satisfied = abs(residual) <= atol + rtol * scale
