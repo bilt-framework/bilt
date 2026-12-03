@@ -5,6 +5,7 @@ from ._equation_audit import AuditReport, EquationCheck, audit_equations
 from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant, discover_homogeneous_invariants
 from ._invariant_evaluation import InvariantAssessment, InvariantCheck, InvariantTerm, assess_homogeneous_invariants
 from ._invariants import LinearInvariant, discover_linear_invariants
+from ._plan_conservation import PlanConservationReport, PlanInvariantCoverage, inspect_plan_conservation
 from ._power_ports import (
     PowerPortAssessment,
     PowerPortCandidate,
@@ -27,6 +28,8 @@ __all__ = [
     "InvariantTerm",
     "InvariantVerification",
     "LinearInvariant",
+    "PlanConservationReport",
+    "PlanInvariantCoverage",
     "PowerPortAssessment",
     "PowerPortCandidate",
     "PowerPortDiscovery",
@@ -39,5 +42,6 @@ __all__ = [
     "discover_linear_invariants",
     "discover_power_ports",
     "discover_verified_invariants",
+    "inspect_plan_conservation",
     "verify_linear_invariant",
 ]
