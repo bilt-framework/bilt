@@ -7,14 +7,12 @@ import typing
 from bilt._backend._python import PYTHON_BACKEND
 from bilt._base_error import BiltError
 from bilt.core._equation import BasicEquation
-from bilt.core._errors import BiltAnalysisError
-from bilt.core._system._input_validation import validate_inputs
-from bilt.core._system._lowering_and_lifting import lower_inputs
 from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.core._to_ast import tree_to_functiondef
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._expressions import Expr
-from bilt.units._quantities import _Quantity
+
+from ._evaluation import lower_scalar_values, retrieve_missing
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
@@ -44,7 +42,7 @@ class AuditReport:
     checks: tuple[EquationCheck, ...]
 
 
-def _evaluate_side(tree: Tree, values: dict[str, object], backend: Backend) -> float:
+def _evaluate_side(tree: Tree, values: dict[str, float], backend: Backend) -> float:
     """Compile a scalar expression with the same lowering as ordinary Bilt equations."""
     scalar = Domain.scalar()
     lowered = lower_expression(Expr(tree), symbol_domains=dict.fromkeys(values, scalar), canonical_order=scalar)
@@ -57,37 +55,6 @@ def _evaluate_side(tree: Tree, values: dict[str, object], backend: Backend) -> f
     definition = tree_to_functiondef(lowered.tree, name=name, parameter_order=tuple(values))
     result = backend.transpile(definition).evaluate(values)
     return float(typing.cast("typing.SupportsFloat", result))
-
-
-def _retrieve_missing(
-    implementation: Implementation,
-    inputs: dict[str, object],
-    values: dict[str, object],
-    targets: tuple[str, ...],
-    backend: Backend,
-) -> dict[str, str]:
-    """Use joint planning first, then isolate unavailable targets if necessary."""
-    errors: dict[str, str] = {}
-    if not targets:
-        return errors
-    cached = {key: val for key, val in values.items() if key not in inputs}
-    try:
-        values.update(
-            implementation._evaluate_many_with_intermediates(inputs, targets, backend, cached=cached)  # noqa: SLF001
-        )
-    except BiltAnalysisError:
-        for port in targets:
-            if port in values:
-                continue
-            try:
-                values.update(
-                    implementation._evaluate_with_intermediates(  # noqa: SLF001
-                        inputs, port, backend, cached={key: val for key, val in values.items() if key not in inputs}
-                    )
-                )
-            except BiltAnalysisError as exc:
-                errors[port] = str(exc)
-    return errors
 
 
 def _check_equation(  # noqa: PLR0913
@@ -112,11 +79,8 @@ def _check_equation(  # noqa: PLR0913
         return EquationCheck(name, "unavailable", None, independent, reason)
 
     values = {port: present[port] for port in equation.__bilt_parameters__}
-    if not all(isinstance(value, (int, float, _Quantity)) for value in values.values()):
-        return EquationCheck(name, "unavailable", None, independent, "Only scalar numbers or quantities are supported.")
     try:
-        validate_inputs(name, implementation._port_declarations, values)  # noqa: SLF001
-        lowered = lower_inputs(values)
+        lowered = lower_scalar_values(implementation, name, values)
         left = _evaluate_side(tree.left, lowered, backend)
         right = _evaluate_side(tree.right, lowered, backend)
         residual = left - right
@@ -174,7 +138,7 @@ def audit_equations(  # noqa: PLR0913
             - observed.keys()
         )
     )
-    errors = _retrieve_missing(implementation, original, values, targets, backend)
+    errors = retrieve_missing(implementation, original, values, targets, backend)
     present = values | observed
     supplied = set(original) | set(observed)
     checks = tuple(
