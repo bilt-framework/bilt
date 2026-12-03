@@ -1,13 +1,14 @@
 """Power-port candidates from ordinary acausal equations and dimensions."""
 
+from fractions import Fraction
 from typing import Annotated
 
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import assess_power_ports, discover_power_ports
+from bilt.experimental import assess_power_ports, discover_bond_elements, discover_power_ports
 from bilt.units import ampere, fraction, meter, newton, pascal, second, volt, watt
-from bilt.units.dimensions import CURRENT, FORCE, LENGTH, POWER, PRESSURE, RESISTANCE, TIME, VOLTAGE, VOLUME
+from bilt.units.dimensions import CURRENT, DIMENSIONLESS, FORCE, LENGTH, POWER, PRESSURE, RESISTANCE, TIME, VOLTAGE, VOLUME
 
 Voltage = Annotated[Quantity, VOLTAGE]
 Current = Annotated[Quantity, CURRENT]
@@ -166,3 +167,161 @@ def test_dimensional_pairing_does_not_resolve_shared_factor_ambiguity() -> None:
     for candidate in candidates:
         assert candidate.evidence == "dimensional_candidate"
         assert len(candidate.shared_factor_pairs) == 2  # noqa: PLR2004
+
+
+def test_recognises_gyrator_with_exact_power_certificate() -> None:
+    model = Implementation(Motor, [back_emf, motor_torque])
+    elements = discover_bond_elements(model).elements
+    assert len(elements) == 1
+    result = elements[0]
+    assert result.kind == "GY"
+    coefficients = result.certificate.residual.coefficients
+    assert coefficients["current", "voltage"] == -coefficients["angular_velocity", "torque"]
+    assert set(coefficients.values()) == {Fraction(-1), Fraction(1)}
+    multipliers = {item.equation: item.factors for item in result.certificate.multipliers}
+    assert multipliers == {"back_emf": ("current",), "motor_torque": ("angular_velocity",)}
+
+
+Ratio = Annotated[Quantity, DIMENSIONLESS]
+
+
+@system
+class Transformer(metaclass=Interface):
+    primary_voltage: Voltage = field()
+    secondary_voltage: Voltage = field()
+    primary_current: Current = field()
+    secondary_current: Current = field()
+    turns_ratio: Ratio = field()
+    other_ratio: Ratio = field()
+
+
+@equation
+def voltage_ratio(primary_voltage: Voltage, secondary_voltage: Voltage, turns_ratio: Ratio) -> bool:
+    return primary_voltage == turns_ratio * secondary_voltage
+
+
+@equation
+def current_ratio(primary_current: Current, secondary_current: Current, turns_ratio: Ratio) -> bool:
+    return secondary_current == turns_ratio * primary_current
+
+
+@equation
+def wrong_current_ratio(primary_current: Current, secondary_current: Current, other_ratio: Ratio) -> bool:
+    return secondary_current == other_ratio * primary_current
+
+
+def test_recognises_transformer_despite_ambiguous_dimensional_pairings() -> None:
+    model = Implementation(Transformer, [voltage_ratio, current_ratio])
+    report = discover_bond_elements(model)
+    assert len(report.elements) == 1
+    result = report.elements[0]
+    assert result.kind == "TF"
+    coefficients = result.certificate.residual.coefficients
+    assert set(coefficients) == {
+        ("primary_current", "primary_voltage"),
+        ("secondary_current", "secondary_voltage"),
+    }
+    assert set(coefficients.values()) == {Fraction(-1), Fraction(1)}
+    assert {item.equation for item in result.certificate.multipliers} == {"voltage_ratio", "current_ratio"}
+
+
+def test_different_ratios_do_not_prove_transformer_power_balance() -> None:
+    model = Implementation(Transformer, [voltage_ratio, wrong_current_ratio])
+    assert discover_bond_elements(model).elements == ()
+
+
+@system
+class ParallelJunction(metaclass=Interface):
+    voltage: Voltage = field()
+    source_current: Current = field()
+    first_current: Current = field()
+    second_current: Current = field()
+    source_power: Power = field()
+    first_power: Power = field()
+    second_power: Power = field()
+
+
+@equation
+def current_balance(source_current: Current, first_current: Current, second_current: Current) -> bool:
+    return source_current == first_current + second_current
+
+
+@equation
+def source_power_product(voltage: Voltage, source_current: Current, source_power: Power) -> bool:
+    return source_power == voltage * source_current
+
+
+@equation
+def first_power_product(voltage: Voltage, first_current: Current, first_power: Power) -> bool:
+    return first_power == voltage * first_current
+
+
+@equation
+def second_power_product(voltage: Voltage, second_current: Current, second_power: Power) -> bool:
+    return second_power == voltage * second_current
+
+
+def test_shared_voltage_junction_has_exact_power_certificate() -> None:
+    model = Implementation(
+        ParallelJunction, [current_balance, source_power_product, first_power_product, second_power_product]
+    )
+    elements = discover_bond_elements(model).elements
+    assert len(elements) == 1
+    result = elements[0]
+    assert result.kind == "0"
+    coefficients = result.certificate.residual.coefficients
+    assert coefficients["source_current", "voltage"] == -coefficients["first_current", "voltage"]
+    assert coefficients["first_current", "voltage"] == coefficients["second_current", "voltage"]
+    assert result.certificate.multipliers[0].equation == "current_balance"
+    assert result.certificate.multipliers[0].factors == ("voltage",)
+
+
+@system
+class SeriesJunction(metaclass=Interface):
+    current: Current = field()
+    source_voltage: Voltage = field()
+    first_voltage: Voltage = field()
+    second_voltage: Voltage = field()
+    source_power: Power = field()
+    first_power: Power = field()
+    second_power: Power = field()
+
+
+@equation
+def voltage_balance(source_voltage: Voltage, first_voltage: Voltage, second_voltage: Voltage) -> bool:
+    return source_voltage == first_voltage + second_voltage
+
+
+@equation
+def source_series_power(current: Current, source_voltage: Voltage, source_power: Power) -> bool:
+    return source_power == current * source_voltage
+
+
+@equation
+def first_series_power(current: Current, first_voltage: Voltage, first_power: Power) -> bool:
+    return first_power == current * first_voltage
+
+
+@equation
+def second_series_power(current: Current, second_voltage: Voltage, second_power: Power) -> bool:
+    return second_power == current * second_voltage
+
+
+def test_shared_current_junction_has_exact_power_certificate() -> None:
+    model = Implementation(
+        SeriesJunction, [voltage_balance, source_series_power, first_series_power, second_series_power]
+    )
+    elements = discover_bond_elements(model).elements
+    assert len(elements) == 1
+    result = elements[0]
+    assert result.kind == "1"
+    coefficients = result.certificate.residual.coefficients
+    assert coefficients["current", "source_voltage"] == -coefficients["current", "first_voltage"]
+    assert coefficients["current", "first_voltage"] == coefficients["current", "second_voltage"]
+    assert result.certificate.multipliers[0].equation == "voltage_balance"
+    assert result.certificate.multipliers[0].factors == ("current",)
+
+
+def test_unrelated_resistor_equations_do_not_imply_junction_or_conversion() -> None:
+    model = Implementation(TwoResistors, [ohm1, ohm2])
+    assert discover_bond_elements(model).elements == ()
