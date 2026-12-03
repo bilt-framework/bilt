@@ -17,7 +17,8 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._generated_axis import GeneratedAxis
 from bilt.core._structural_analysis._generated_axes import GeneratedPlan, realize_generated_plan
 from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
-from bilt.core._structural_analysis._realize import BlockRealizationFailure
+from bilt.core._structural_analysis._realize import BlockRealizationFailure, RealizationFailure
+from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system._intermediate_reuse import reuse_plan_outputs
 from bilt.core._tensors._tensor_alignment import generate_domain_alignment_plan
 from bilt.core._tensors._tensors import _TensorBase
@@ -317,3 +318,116 @@ def test_subsystem_planning_paths_distinguish_cached_child_axes(monkeypatch: pyt
         assert isinstance(right_axis, GeneratedAxis)
         assert left_axis.provenance.path == ("parent", "left")
         assert right_axis.provenance.path == ("parent", "right")
+
+
+@system
+class BranchPair(metaclass=Interface):
+    count: float = field()
+    x: float = field()
+    y: float = field()
+
+
+@system
+class BranchParent(metaclass=Interface):
+    left_count: float = field()
+    right_count: float = field()
+    result: float = field()
+
+
+@equation
+def connect_left(left_count: float, left: BranchPair) -> bool:
+    return left_count == left.count
+
+
+@equation
+def connect_right(right_count: float, right: BranchPair) -> bool:
+    return right_count == right.count
+
+
+@equation
+def join_children(result: float, left: BranchPair, right: BranchPair) -> bool:
+    return result == left.x + right.y
+
+
+@equation
+def join_correlated(result: float, left: BranchPair) -> bool:
+    return result == left.x + left.y
+
+
+def _child_implementation(monkeypatch: pytest.MonkeyPatch) -> Implementation:
+    implementation = Implementation(BranchPair, [sum_pair, difference_pair])
+    analyser = implementation.analyser_for(PYTHON_BACKEND)
+
+    def analyse(request: EvaluationRequest) -> BackendCase:
+        plan = AnalysisPlan(
+            request, (PlanBlock((PlanStep(sum_pair, "x"), PlanStep(difference_pair, "y")), is_cyclic=True),)
+        )
+        planned = realize_generated_plan(plan, PYTHON_BACKEND, lambda _: _synthetic_strategy)
+        assert isinstance(planned, GeneratedPlan)
+        return planned.case
+
+    monkeypatch.setattr(analyser, "analyse", analyse)
+    return implementation
+
+
+def _child_step(child: SubSystemConstituent, port: str) -> PlanBlock:
+    return PlanBlock((PlanStep(child, child.qualify(port), child_inputs=frozenset({"count"})),))
+
+
+def test_nested_generated_axes_broadcast_and_reuse_cached_parent(monkeypatch: pytest.MonkeyPatch) -> None:
+    child = _child_implementation(monkeypatch)
+    left, right = SubSystemConstituent("left", child), SubSystemConstituent("right", child)
+    parent = Implementation(
+        BranchParent,
+        [connect_left, connect_right, join_children],
+        internal_implementations={"left": child, "right": child},
+    )
+    analyser = parent.analyser_for(PYTHON_BACKEND)
+    plans: list[BackendCase] = []
+
+    def analyse(request: EvaluationRequest) -> BackendCase:
+        plan = AnalysisPlan(
+            request,
+            (
+                PlanBlock((PlanStep(connect_left, "left.count"),)),
+                PlanBlock((PlanStep(connect_right, "right.count"),)),
+                _child_step(left, "x"),
+                _child_step(right, "y"),
+                PlanBlock((PlanStep(join_children, "result"),)),
+            ),
+        )
+        planned = realize_generated_plan(plan, PYTHON_BACKEND, lambda _: None)
+        assert isinstance(planned, GeneratedPlan)
+        plans.append(planned.case)
+        return planned.case
+
+    monkeypatch.setattr(analyser, "analyse", analyse)
+    for left_count, right_count in ((3, 2), (1, 4), (2, 1)):
+        result = parent.evaluate({"left_count": left_count, "right_count": right_count}, "result", PYTHON_BACKEND)
+        assert isinstance(result, _TensorBase)
+        assert result.domain == domain(*plans[0].generated_axes)
+        expected = np.arange(left_count)[:, None] + 2 * np.arange(right_count)[None, :]
+        np.testing.assert_allclose(result.values, expected)
+
+    assert len(plans) == 1
+    left_axis, right_axis = plans[0].generated_axes
+    assert isinstance(left_axis, GeneratedAxis)
+    assert isinstance(right_axis, GeneratedAxis)
+    assert left_axis.provenance.path[-1] == "left"
+    assert right_axis.provenance.path[-1] == "right"
+    assert left_axis != right_axis
+
+
+def test_nested_separate_calls_cannot_claim_correlated_axis(monkeypatch: pytest.MonkeyPatch) -> None:
+    child = _child_implementation(monkeypatch)
+    left = SubSystemConstituent("left", child)
+    request = EvaluationRequest(output="result", input_domains={"left.count": domain()})
+    plan = AnalysisPlan(
+        request, (_child_step(left, "x"), _child_step(left, "y"), PlanBlock((PlanStep(join_correlated, "result"),)))
+    )
+    with EvaluationContext() as evaluation:
+        original = evaluation.canonical_order
+        rejected = realize_generated_plan(plan, PYTHON_BACKEND, lambda _: None)
+        assert isinstance(rejected, RealizationFailure)
+        assert "branch provenance" in str(rejected.cause)
+        assert evaluation.canonical_order is original

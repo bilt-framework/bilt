@@ -34,6 +34,7 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend._base_backend import Backend
     from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
+    from bilt.symbolic._axes import Axis
 
 
 type BlockRealizationKey = tuple[
@@ -48,6 +49,14 @@ type BlockRealizer = collections.abc.Callable[
 ]
 
 
+class GeneratedAxesRequired(Exception):
+    """Internal discovery signal; not a rejected structural route."""
+
+    def __init__(self, axes: tuple[Axis, ...]) -> None:
+        self.axes = axes
+        super().__init__("Child plan requires additional generated axes.")
+
+
 def realize_plan(
     plan: AnalysisPlan,
     backend: Backend,
@@ -60,6 +69,7 @@ def realize_plan(
     symbol_domains = plan.request.input_domains.copy()
     intermediates = []
     outputs: list[BackendOutput] = []
+    child_axes: list[Axis] = []
     for index, block in enumerate(plan.blocks):
         if block.is_cyclic:
             name = f"__bilt_linear_solution_{index}"
@@ -91,6 +101,11 @@ def realize_plan(
         )
         if isinstance(result, RealizationFailure):
             return result
+        if result.generated_axes:
+            if set(child_axes).intersection(result.generated_axes):
+                message = "Separate child calls cannot share generated axes without branch provenance."
+                return RealizationFailure(failed_plan_step=step, cause=BiltAnalysisError(message))
+            child_axes.extend(result.generated_axes)
         intermediates.append(result)
 
         candidate_domain = _output_domain(result, step.output)
@@ -108,6 +123,7 @@ def realize_plan(
         intermediates=intermediates,
         return_name=output,
         outputs=tuple(outputs),
+        generated_axes=tuple(child_axes),
     )
 
 
@@ -347,8 +363,13 @@ def _sub_system_to_callable(
         )
 
     if child_callable.generated_axes:
-        message = "Generated axes across subsystem boundaries are not yet supported."
-        return RealizationFailure(failed_plan_step=plan_step, cause=BiltAnalysisError(message))
+        evaluation = current_evaluation()
+        if not evaluation.discover_generated_axes:
+            message = "Generated axes across subsystem boundaries require candidate-local planning."
+            return RealizationFailure(failed_plan_step=plan_step, cause=BiltAnalysisError(message))
+        missing = tuple(axis for axis in child_callable.generated_axes if axis not in evaluation.canonical_order.axes)
+        if missing:
+            raise GeneratedAxesRequired(missing)
 
     parent_to_child = {mangle_name(sub_system.qualify(port)): mangle_name(port) for port in child_input_domains}
 
@@ -363,6 +384,7 @@ def _sub_system_to_callable(
         parameters=tuple(mangle_name(port) for port in plan_step.consumed),
         callable=evaluate_child,
         output_domain=child_callable.output_domain,
+        generated_axes=child_callable.generated_axes,
     )
 
 

@@ -8,6 +8,7 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._generated_axis import AxisProvenance, generated_axis
 from bilt.core._structural_analysis._realize import (
     BlockRealizationFailure,
+    GeneratedAxesRequired,
     RealizationFailure,
     _check_equation_domains,
     _output_domain,
@@ -46,7 +47,24 @@ def realize_generated_plan(
     Reservations and failures are candidate-local. The caller must replay the
     generated axes before executing the case. No runtime bindings are made here.
     """
+    discovered: tuple[Axis, ...] = ()
+    while True:
+        try:
+            return _realize_candidate(plan, backend, select, discovered)
+        except GeneratedAxesRequired as required:
+            additional = tuple(axis for axis in required.axes if axis not in discovered)
+            if not additional:
+                message = "Generated-axis discovery failed to make progress."
+                raise BiltAnalysisError(message) from required
+            discovered += additional
+
+
+def _realize_candidate(
+    plan: AnalysisPlan, backend: Backend, select: StrategySelector, discovered: tuple[Axis, ...]
+) -> GeneratedPlan | RealizationFailure | BlockRealizationFailure:
+    """Lower in a fresh scope, restarting if a child introduces a missing axis."""
     with current_evaluation().candidate_scope() as candidate:
+        candidate.discover_generated_axes = True
         strategies = {}
         for block in plan.blocks:
             if block.is_cyclic and (strategy := select(block)) is not None:
@@ -60,6 +78,8 @@ def realize_generated_plan(
                 )
                 candidate.domains.reserve_axis(axis)
                 strategies[block.outputs] = (axis, strategy)
+        for axis in discovered:
+            candidate.domains.reserve_axis(axis)
         canonical = candidate.canonical_order
 
         def realize_block(
@@ -77,7 +97,11 @@ def realize_generated_plan(
         case = realize_plan(plan, backend, block_realizer=realize_block)
         if isinstance(case, (RealizationFailure, BlockRealizationFailure)):
             return case
-        generated_axes = tuple(axis for axis, _ in strategies.values())
+        produced = set(case.generated_axes) | {axis for axis, _ in strategies.values()}
+        generated_axes = tuple(axis for axis in canonical.axes if axis in produced)
+        if not set(discovered).issubset(produced):
+            message = "A child plan changed its generated axes during discovery."
+            raise BiltAnalysisError(message)
         return GeneratedPlan(dataclasses.replace(case, generated_axes=generated_axes), canonical, generated_axes)
 
 

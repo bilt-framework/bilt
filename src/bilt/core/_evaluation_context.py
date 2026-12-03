@@ -29,6 +29,7 @@ class EvaluationContext:
     def __init__(self) -> None:
         self.domains = DomainRegistry()
         self.planning_path: tuple[str, ...] = ()
+        self.discover_generated_axes = False
 
     @functools.cached_property
     def canonical_order(self) -> Domain:
@@ -51,6 +52,7 @@ class EvaluationContext:
         candidate = EvaluationContext()
         candidate.domains = self.domains.fork_for_planning()
         candidate.planning_path = self.planning_path
+        candidate.discover_generated_axes = self.discover_generated_axes
         _evaluation_stack.append(candidate)
         try:
             yield candidate
