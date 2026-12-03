@@ -33,7 +33,7 @@ class Heater(metaclass=Interface):
 
 
 @equation
-def heating(  # noqa: PLR0913
+def heating(  # noqa: PLR0913, PLR0917
     voltage: Voltage,
     current: Current,
     mass_flow: MassFlow,
