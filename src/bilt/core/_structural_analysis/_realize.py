@@ -14,13 +14,16 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import mangle_name
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
+from bilt.core._structural_analysis._nonlinear_block import BiltNonlinearBlockError
 from bilt.core._structural_analysis._realize_linear import realize_linear_block
+from bilt.core._structural_analysis._realize_nonlinear import realize_nonlinear_block
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
 from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.core._tensors._transform_lowering import lower_transform
 from bilt.core._to_ast import tree_to_functiondef
 from bilt.core._transform import BasicTransform
+from bilt.symbolic._algebra._affine import AffineAnalysisError
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._expressions import Expr
 from bilt.symbolic._isolation._errors import BiltIsolationError
@@ -118,7 +121,14 @@ def _realize_cyclic_with_domains(
     try:
         for step in block.steps:
             _check_equation_domains(step, known, block.inputs)
-        callables = realize_linear_block(block, backend, known, solution_name=solution_name)
+        try:
+            callables = realize_linear_block(block, backend, known, solution_name=solution_name)
+        except BiltLinearBlockError as error:
+            # Only failed symbolic linear extraction enables the fallback, not
+            # unsupported backend, domain, compilation or numerical failures.
+            if not isinstance(error.__cause__, AffineAnalysisError):
+                raise
+            callables = realize_nonlinear_block(block, backend, known, solution_name=solution_name)
         resolved = {
             output: _output_domain(callable_, output)
             for output, callable_ in zip(sorted(block.outputs), callables[1:], strict=True)
@@ -127,6 +137,7 @@ def _realize_cyclic_with_domains(
             _check_equation_domains(step, known | resolved, block.outputs)
     except (
         BiltLinearBlockError,
+        BiltNonlinearBlockError,
         BiltSymbolicLoweringError,
         BiltTensorDomainError,
         BiltEquationDomainRequirementError,
