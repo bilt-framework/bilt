@@ -12,6 +12,7 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
 from bilt.symbolic._atoms import (
     ADD,
+    Atom,
     CONDITIONAL,
     INV,
     ISEL,
@@ -34,6 +35,7 @@ from bilt.symbolic._atoms import (
     RelationOpType,
     SymbolType,
 )
+from bilt.symbolic._axes import CoordinateMap
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._operator_semantics import describe_operator, without_axis
 from bilt.symbolic._tree import Tree, axis_tree, int_tree, where_tree
@@ -365,6 +367,10 @@ def _lower_index(
             message = "sel requires a literal coordinate selector."
             raise BiltSymbolicLoweringError(message)
 
+        if isinstance(selector_tree.head.value, CoordinateMap):
+            return _lower_coordinate_map(
+                tree, value, named_axis, axis, selector_tree.head.value, canonical_order
+            )
         position = current_evaluation().domains.position(
             named_axis,
             selector_tree.head.value,
@@ -382,6 +388,37 @@ def _lower_index(
             ),
         ),
         domain=output_domain,
+    )
+
+
+def _lower_coordinate_map(
+    tree: Tree,
+    value: LoweredExpression,
+    source: Axis,
+    source_position: int,
+    mapping: CoordinateMap,
+    canonical_order: Domain,
+) -> LoweredExpression:
+    registry = current_evaluation().domains
+    if mapping.axis not in canonical_order.axes or len(mapping.references) != registry.size(mapping.axis):
+        message = "Coordinate map requires a bound result axis with one reference per coordinate."
+        raise BiltTensorDomainError(message)
+    output = describe_operator(tree, (value.domain, Domain.scalar(), Domain.scalar())).output_domain
+    labels = registry.axis(source).coordinates
+    positions_by_label = {label: index for index, label in enumerate(labels)}
+    if len(positions_by_label) != len(labels):
+        message = "Coordinate map source labels must be unique."
+        raise BiltTensorDomainError(message)
+    positions = tuple(
+        positions_by_label[label] if label in positions_by_label else registry.position(source, label)
+        for label in mapping.references
+    )
+    target_position = canonical_order.axes.index(mapping.axis)
+    # A compact, positional selector is metadata, not a numerical matrix.
+    selector = Tree(Atom(CoordinateType, (positions, target_position)))
+    return LoweredExpression(
+        Tree(ISEL, (value.tree, axis_tree(source_position), selector)),
+        canonicalized(output, canonical_order).domain,
     )
 
 

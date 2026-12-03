@@ -10,7 +10,7 @@ import typing
 import numpy as np
 
 from bilt.core._tensors._errors import BiltTensorDomainError
-from bilt.symbolic._axes import Axis, Coordinate
+from bilt.symbolic._axes import Axis, CoordinateSelector
 from bilt.symbolic._domains import Domain
 from bilt.units._category import UnitCategory
 from bilt.units._conversion import conversion_between
@@ -207,7 +207,7 @@ class _TensorBase:
         """Select a position along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def sel(self, axis: Axis, coordinate: Coordinate) -> typing.Self:  # noqa: ARG002
+    def sel(self, axis: Axis, coordinate: CoordinateSelector) -> typing.Self:  # noqa: ARG002
         """Select a coordinate along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 

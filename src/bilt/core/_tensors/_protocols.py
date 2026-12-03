@@ -7,7 +7,7 @@ from bilt.units._protocols import Quantity
 if typing.TYPE_CHECKING:
     import numpy as np
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, CoordinateSelector
     from bilt.symbolic._domains import Domain
     from bilt.units._units import Unit
 
@@ -41,7 +41,7 @@ class _Tensorial(typing.Protocol):
 
     def isel(self, axis: Axis, index: int, /) -> typing.Self: ...
 
-    def sel(self, axis: Axis, coordinate: Coordinate, /) -> typing.Self: ...
+    def sel(self, axis: Axis, coordinate: CoordinateSelector, /) -> typing.Self: ...
 
 
 @typing.runtime_checkable

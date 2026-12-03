@@ -14,10 +14,14 @@ from bilt._backend._ndarray_alignment_mixin import NDArrayAlignmentMixin
 
 def _isel(
     value: np.ndarray,
-    index: int,
+    index: int | tuple[int, ...],
     *,
     axis: int,
+    target_axis: int | None = None,
 ) -> np.ndarray:
+    if target_axis is not None:
+        selected = np.take(value, np.asarray(index, dtype=int), axis=axis)
+        return np.swapaxes(selected, axis, target_axis)
     return np.take(value, [index], axis=axis)
 
 

@@ -2,6 +2,8 @@ __all__ = [
     "Axis",
     "Coordinate",
     "CoordinateAxis",
+    "CoordinateMap",
+    "CoordinateSelector",
     "axis",
     "coordinate_axis",
 ]
@@ -35,6 +37,21 @@ class CoordinateAxis:
 
     def __len__(self) -> int:
         return len(self.coordinates)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class CoordinateMap:
+    """Known references to one source axis, indexed by a distinct result axis.
+
+    The source axis is supplied to sel(). Repeated references are permitted.
+    The result axis must be bound with exactly one coordinate per reference.
+    """
+
+    axis: Axis
+    references: tuple[Coordinate, ...]
+
+
+type CoordinateSelector = Coordinate | CoordinateMap
 
 
 def axis(name: str) -> Axis:

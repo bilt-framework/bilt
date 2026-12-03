@@ -59,3 +59,22 @@ Dense reference lowering is O(N^2) for a chain; the map descriptor stores
 O(N) references and the large-topology test deliberately does not materialise
 a matrix. There is no sparse solver, compiler-generated scan, new selector,
 or public API here. No procedural solver fallback is used.
+
+
+## Native selector experiment
+
+A fixed map is now represented symbolically as `CoordinateMap(CELL, ("inlet",
+"middle", "inlet"))` and used with the existing `temperature.sel(FACE, map)`
+operation. It replaces FACE with CELL and preserves other axes. Both axes
+must be bound in the evaluation, and the destination axis must not already
+be in the receiver. Repeated source references are legal. Missing references
+are rejected. The lowering uses a positional gather and axis swap, not a
+selection matrix; structural coordinate queries retain the exact mapping.
+
+This first increment deliberately uses static captured maps (not runtime
+tensor-valued selectors or regular offset descriptors). The old matrix
+examples remain as numerical references. Joint inverse execution can still
+use the existing dense linear block machinery; efficient coordinate-level
+causalisation, grouped sum, partial boundary conditions and direct axis inputs
+remain unimplemented. The new tests target forward selection and dependency
+semantics, not a completed acausal pipe solver.

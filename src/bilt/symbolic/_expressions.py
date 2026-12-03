@@ -36,7 +36,7 @@ from bilt.units._units import BASE_UNIT_SYSTEM
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, CoordinateSelector
 
 __all__ = [
     "Expr",
@@ -253,7 +253,7 @@ class TensorExpr(Expr):
         """Select a position along a symbolic axis."""
         return TensorExpr(isel_tree(self.tree, axis, as_tree(index)))
 
-    def sel(self, axis: Axis, coordinate: Coordinate) -> TensorExpr:
+    def sel(self, axis: Axis, coordinate: CoordinateSelector) -> TensorExpr:
         """Select a coordinate along a symbolic axis."""
         return TensorExpr(
             sel_tree(
