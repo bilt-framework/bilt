@@ -55,7 +55,7 @@ def solve_nonlinear(
         except (ArithmeticError, ValueError):
             return None
 
-    magnitude = max(1.0, *(abs(value) for value in values))
+    magnitude = max((1.0, *(abs(value) for value in values)))
     scales = dict.fromkeys((1.0, magnitude**0.5, magnitude, 0.0, -1.0, -(magnitude**0.5), -magnitude))
     for seed in scales:
         candidate = _newton(evaluate, np.full(size, seed, dtype=np.float64))
