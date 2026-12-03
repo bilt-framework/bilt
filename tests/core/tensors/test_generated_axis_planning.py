@@ -1,5 +1,6 @@
 """Candidate-local axis planning using a synthetic joint execution strategy."""
 
+import dataclasses
 import typing
 
 import numpy as np
@@ -13,6 +14,7 @@ from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
+from bilt.core._generated_axis import GeneratedAxis
 from bilt.core._structural_analysis._generated_axes import GeneratedPlan, realize_generated_plan
 from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
 from bilt.core._structural_analysis._realize import BlockRealizationFailure
@@ -200,3 +202,118 @@ def test_generated_case_rejects_unsupported_backend_and_cached_branches() -> Non
             JAX_BACKEND.chain_case(planned.case)
         with pytest.raises(BiltAnalysisError, match="branch provenance"):
             reuse_plan_outputs(planned.case, frozenset({"x"}))
+
+
+@equation
+def other_sum(u: float, v: float, other_count: float) -> bool:
+    return u + v == other_count
+
+
+@equation
+def other_difference(u: float, v: float) -> bool:
+    return u == v
+
+
+@equation
+def combine(result: float, x: float, y: float, u: float, v: float) -> bool:
+    return result == x + y + u + v
+
+
+def _independent_strategy(
+    block: PlanBlock, backend: Backend, known: dict[str, Domain], name: str, generated: Axis
+) -> tuple[BackendCallable, ...]:
+    del known
+    alignment = generate_domain_alignment_plan({"values": domain(generated)}, current_evaluation().canonical_order)
+
+    def produce(count: float) -> object:
+        size = int(count)
+        current_evaluation().domains.bind_axis(coordinate_axis(generated, range(size)))
+        return backend.apply_alignment({"values": np.arange(size, dtype=float)}, alignment)["values"]
+
+    return (
+        BackendCallable(name, tuple(sorted(block.inputs)), produce),
+        *(
+            BackendCallable(output, (name,), lambda values: values, output_domain=domain(generated))
+            for output in sorted(block.outputs)
+        ),
+    )
+
+
+def test_generated_axis_identity_is_independent_of_matching_and_plan_order() -> None:
+    first = PlanBlock((PlanStep(sum_pair, "x"), PlanStep(difference_pair, "y")), is_cyclic=True)
+    rematched = PlanBlock((PlanStep(difference_pair, "x"), PlanStep(sum_pair, "y")), is_cyclic=True)
+    second = PlanBlock((PlanStep(other_sum, "u"), PlanStep(other_difference, "v")), is_cyclic=True)
+    finish = PlanBlock((PlanStep(combine, "result"),))
+    request = EvaluationRequest(output="result", input_domains=dict.fromkeys(("count", "other_count"), domain()))
+    plan = AnalysisPlan(request, (first, second, finish))
+    with EvaluationContext():
+        original = realize_generated_plan(plan, PYTHON_BACKEND, lambda _: _independent_strategy)
+        reordered = realize_generated_plan(
+            dataclasses.replace(plan, blocks=(second, rematched, finish)),
+            PYTHON_BACKEND,
+            lambda _: _independent_strategy,
+        )
+        assert isinstance(original, GeneratedPlan)
+        assert isinstance(reordered, GeneratedPlan)
+        assert original.generated_axes == tuple(reversed(reordered.generated_axes))
+        assert len(set(original.generated_axes)) == 2  # noqa: PLR2004
+
+    for candidate in (original, reordered):
+        with EvaluationContext() as evaluation, evaluation.generated_execution_scope(candidate.generated_axes):
+            actual = PYTHON_BACKEND.chain_case(candidate.case).evaluate({"count": 3, "other_count": 2})
+            assert isinstance(actual, np.ndarray)
+            expected = 2 * (np.arange(3)[:, None] + np.arange(2)[None, :])
+            np.testing.assert_allclose(actual, expected if candidate is original else expected.T)
+
+
+def test_generated_axis_identity_is_shared_across_output_requests() -> None:
+    time = axis("time")
+    plan = _plan(time)
+    with EvaluationContext():
+        first = realize_generated_plan(
+            AnalysisPlan(EvaluationRequest(output="x", input_domains={"count": domain()}), plan.blocks[:1]),
+            PYTHON_BACKEND,
+            lambda _: _synthetic_strategy,
+        )
+        second = realize_generated_plan(
+            AnalysisPlan(EvaluationRequest(output="y", input_domains={"count": domain()}), plan.blocks[:1]),
+            PYTHON_BACKEND,
+            lambda _: _synthetic_strategy,
+        )
+        assert isinstance(first, GeneratedPlan)
+        assert isinstance(second, GeneratedPlan)
+        assert first.generated_axes == second.generated_axes
+        generated = first.generated_axes[0]
+        assert isinstance(generated, GeneratedAxis)
+        assert generated.provenance.unknowns == ("x", "y")
+        assert generated != axis(generated.name)
+
+
+def test_subsystem_planning_paths_distinguish_cached_child_axes(monkeypatch: pytest.MonkeyPatch) -> None:
+    implementation = Implementation(GeneratedMasses, [mass_pair, mass_difference, mass_downstream])
+    analyser = implementation.analyser_for(PYTHON_BACKEND)
+    request = EvaluationRequest(output="x", input_domains={"count": domain()})
+
+    def analyse(request: EvaluationRequest) -> BackendCase:
+        plan = AnalysisPlan(
+            request, (PlanBlock((PlanStep(mass_pair, "x"), PlanStep(mass_difference, "y")), is_cyclic=True),)
+        )
+        planned = realize_generated_plan(plan, PYTHON_BACKEND, lambda _: _synthetic_strategy)
+        assert isinstance(planned, GeneratedPlan)
+        return planned.case
+
+    monkeypatch.setattr(analyser, "analyse", analyse)
+    with EvaluationContext() as evaluation, evaluation.planning_scope("parent"):
+        with evaluation.planning_scope("left"):
+            left = implementation.get_evaluation(request, PYTHON_BACKEND)
+        with evaluation.planning_scope("right"):
+            right = implementation.get_evaluation(request, PYTHON_BACKEND)
+        with evaluation.planning_scope("left"):
+            assert implementation.get_evaluation(request, PYTHON_BACKEND) is left
+        assert evaluation.planning_path == ("parent",)
+        assert left.generated_axes != right.generated_axes
+        left_axis, right_axis = left.generated_axes[0], right.generated_axes[0]
+        assert isinstance(left_axis, GeneratedAxis)
+        assert isinstance(right_axis, GeneratedAxis)
+        assert left_axis.provenance.path == ("parent", "left")
+        assert right_axis.provenance.path == ("parent", "right")

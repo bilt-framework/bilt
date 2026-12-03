@@ -335,10 +335,11 @@ def _sub_system_to_callable(
     )
 
     try:
-        child_callable = sub_system.implementation.get_evaluation(
-            child_request,
-            backend,
-        )
+        with current_evaluation().planning_scope(sub_system.__bilt_name__):
+            child_callable = sub_system.implementation.get_evaluation(
+                child_request,
+                backend,
+            )
     except BiltAnalysisError as error:
         return RealizationFailure(
             failed_plan_step=plan_step,

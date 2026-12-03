@@ -5,6 +5,7 @@ __all__ = ["Implementation"]
 
 import contextlib
 import dataclasses
+import itertools
 import types
 import typing
 
@@ -41,6 +42,9 @@ if typing.TYPE_CHECKING:
     from bilt.symbolic._axes import Axis, Coordinate
 
 
+_implementation_namespaces = itertools.count()
+
+
 @dataclasses.dataclass(frozen=True)
 class _CompilationRequest:
     output: str
@@ -57,6 +61,7 @@ class _CompilationContext:
         tuple[Axis, tuple[Coordinate, ...]],
         ...,
     ]
+    planning_path: tuple[str, ...] = ()
 
 
 class Implementation:
@@ -70,6 +75,7 @@ class Implementation:
         internal_implementations: collections.abc.Mapping[str, Implementation] | None = None,
     ) -> None:
         self._system: Interface = system
+        self._axis_namespace = f"{system.__bilt_name__}:{next(_implementation_namespaces)}"
         named_components = {component.__bilt_name__: component for component in components}
 
         internal = internal_implementations or {}
@@ -240,6 +246,7 @@ class Implementation:
             context = _CompilationContext(
                 canonical_order=evaluation.canonical_order,
                 coordinate_signature=evaluation.domains.coordinate_signature(),
+                planning_path=evaluation.planning_path,
             )
             key = (missing, frozenset(request.input_domains.items()), backend, context)
             plan = self._multi_plan_cache.get(key)
@@ -248,7 +255,7 @@ class Implementation:
                 if isinstance(analyser, CausalizationStructuralAnalyzer) and hasattr(analyser, "analyse_many"):
                     # An incompatible joint matching can still have valid
                     # independent routes; the existing cache provides fallback.
-                    with contextlib.suppress(BiltExecutionPlanError):
+                    with contextlib.suppress(BiltExecutionPlanError), self._planning_scope():
                         plan = analyser.analyse_many(request, missing)
                 if plan is None:
                     return self._fallback_multi_targets(inputs, missing, backend, cached=cached)
@@ -292,6 +299,12 @@ class Implementation:
             discovered.update(step)
         return computed
 
+    def _planning_scope(self) -> contextlib.AbstractContextManager[None]:
+        evaluation = current_evaluation()
+        if evaluation.planning_path:
+            return contextlib.nullcontext()
+        return evaluation.planning_scope(self._axis_namespace)
+
     def get_evaluation(
         self,
         request: EvaluationRequest,
@@ -304,11 +317,13 @@ class Implementation:
         compilation_context = _CompilationContext(
             canonical_order=evaluation.canonical_order,
             coordinate_signature=evaluation.domains.coordinate_signature(),
+            planning_path=evaluation.planning_path,
         )
         plan_key = (request.output, frozenset(request.input_domains.items()), backend, compilation_context)
         planned_case = self._plan_cache.get(plan_key)
         if planned_case is None:
-            planned_case = self.analyser_for(backend).analyse(request)
+            with self._planning_scope():
+                planned_case = self.analyser_for(backend).analyse(request)
             self._plan_cache[plan_key] = planned_case
 
         case = reuse_plan_outputs(planned_case, available_intermediates) if expose_intermediates else planned_case
