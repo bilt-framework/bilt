@@ -139,6 +139,7 @@ def _check(  # noqa: PLR0913
         invariant, result.status, result.terms, result.residual, result.relative_error, result.sources, result.reason
     )
 
+
 def assess_homogeneous_invariants(
     implementation: Implementation,
     inputs: Mapping[str, object],

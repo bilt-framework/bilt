@@ -167,7 +167,6 @@ def test_available_values_are_not_evidence_of_a_selected_equation() -> None:
     assert report.checks[0].proof == "not_established"
 
 
-
 def test_audit_extends_only_missing_balance_quantities() -> None:
     model = Implementation(Converter, [electric, thermal])
     inputs = {"power_in": 100.0 * watt, "efficiency": 0.8 * fraction}

@@ -363,7 +363,6 @@ def test_inspects_motor_power_certificate_across_acausal_plans() -> None:
     assert checks[0].proof == "not_established"
 
 
-
 def test_audit_motor_reports_unavailable_balance_without_changing_result() -> None:
     model = Implementation(Motor, [back_emf, motor_torque])
     inputs = {"motor_constant": 2.0 * (volt * second), "current": 3.0 * ampere}
