@@ -271,9 +271,7 @@ def _literal_selector(coordinate: Coordinate | Tensor) -> CoordinateSelector:
         if not all(isinstance(label, (str, int, float, dt.date)) for label in labels):
             message = "Selector tensor values must be supported coordinate labels."
             raise BiltSymbolicConversionError(message)
-        return CoordinateSelection(
-            coordinate.domain.axes[0], labels, next(iter(coordinate.coordinate_axes), None)
-        )
+        return CoordinateSelection(coordinate.domain.axes[0], labels, next(iter(coordinate.coordinate_axes), None))
     if isinstance(coordinate, (str, int, float, dt.date)):
         return coordinate
     message = "sel requires a literal coordinate or captured coordinate-valued tensor."

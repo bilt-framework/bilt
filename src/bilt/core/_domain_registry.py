@@ -108,7 +108,11 @@ class DomainRegistry:
         """Return source positions in the evaluation's established label order."""
         target = self.axis(axis.axis)
         positions = {label: index for index, label in enumerate(axis.coordinates)}
-        if len(positions) != len(axis) or len(set(target.coordinates)) != len(target) or positions.keys() != set(target.coordinates):
+        if (
+            len(positions) != len(axis)
+            or len(set(target.coordinates)) != len(target)
+            or positions.keys() != set(target.coordinates)
+        ):
             message = f"Axis {axis.axis!s} has incompatible coordinate labels."
             raise BiltDomainBindingError(message)
         return tuple(positions[label] for label in target.coordinates)
@@ -116,7 +120,8 @@ class DomainRegistry:
     def coordinate_axes(self, domain: Domain) -> tuple[CoordinateAxis, ...]:
         """Return the labelled bindings belonging to a tensor domain."""
         return tuple(
-            binding for named_axis in domain.axes
+            binding
+            for named_axis in domain.axes
             if isinstance(binding := self._bindings.get(named_axis), CoordinateAxis)
         )
 

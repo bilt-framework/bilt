@@ -8,6 +8,7 @@ CELL = axis("cell")
 FACE = axis("face")
 upstream = tensor({"cell_1": "inlet", "cell_2": "junction_1", "cell_3": "junction_2"}, over=CELL)
 
+
 @equation
 def selection(temperature: Tensor, temperature_in: Tensor) -> bool:
     return temperature_in == temperature.sel(FACE, upstream)

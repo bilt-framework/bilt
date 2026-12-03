@@ -45,7 +45,11 @@ class Pipe(metaclass=Interface):
 
 @equation
 def pipe_connectivity(
-    temperature_in: CellValues, temperature_out: OutValues, predecessor: MapValues, boundary_mask: CellValues, inlet: float
+    temperature_in: CellValues,
+    temperature_out: OutValues,
+    predecessor: MapValues,
+    boundary_mask: CellValues,
+    inlet: float,
 ) -> bool:
     return temperature_in == (predecessor * temperature_out).sum(OUT) + boundary_mask * inlet
 

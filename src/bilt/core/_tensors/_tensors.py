@@ -411,7 +411,11 @@ def tensor(
         raise BiltTensorDomainError(message)
 
     if isinstance(values, collections.abc.Mapping):
-        return _named_tensor(values, domain if domain is not None else _domain_from_over(over) if over is not None else Domain.scalar(), unit)
+        return _named_tensor(
+            values,
+            domain if domain is not None else _domain_from_over(over) if over is not None else Domain.scalar(),
+            unit,
+        )
 
     array = np.asarray(values)
 
