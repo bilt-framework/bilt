@@ -6,13 +6,9 @@ import typing
 from fractions import Fraction
 
 from bilt._backend._python import PYTHON_BACKEND
-from bilt.core._dimensional_analysis import dimensionality_of
-from bilt.core._equation import BasicEquation
-from bilt.symbolic._algebra._expr_ops import make_sub
-from bilt.symbolic._algebra._polynomial import PolynomialAnalysisError, as_polynomial
-from bilt.symbolic._expressions import Expr
 
 from ._invariants import discover_linear_invariants
+from ._model_residuals import scalar_polynomial_residuals
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -71,27 +67,8 @@ def _candidate_dimension(implementation: Implementation, candidate: LinearInvari
 
 def _residuals(implementation: Implementation, dimension: Dimension) -> dict[str, dict[Monomial, Fraction]]:
     """Use direct, relative, scalar-compatible equations of the target dimension."""
-    declarations = implementation._port_declarations  # noqa: SLF001
-    dimensions = {port: declaration.dimensionality for port, declaration in declarations.items()}
-    residuals: dict[str, dict[Monomial, Fraction]] = {}
-    for component in implementation._components.values():  # noqa: SLF001
-        if not isinstance(component, BasicEquation) or component.__bilt_sub_systems__:
-            continue
-        tree = component.__bilt_equation_tree__
-        if not tree.is_equality or any(
-            port not in declarations or declarations[port].absolute or declarations[port].over_a_domain
-            for port in component.__bilt_parameters__
-        ):
-            continue
-        residual = make_sub(Expr(tree.left), Expr(tree.right)).tree
-        try:
-            if dimensionality_of(residual, dimensions) != dimension:
-                continue
-            polynomial = as_polynomial(residual)
-        except PolynomialAnalysisError:
-            continue
-        residuals[component.__bilt_name__] = dict(polynomial.coefficients)
-    return residuals
+    groups, _ = scalar_polynomial_residuals(implementation, dimension=dimension)
+    return {name: dict(poly.coefficients) for name, poly in groups.get(dimension, [])}
 
 
 def _subtract_multiple[K](target: dict[K, Fraction], source: Mapping[K, Fraction], factor: Fraction) -> None:

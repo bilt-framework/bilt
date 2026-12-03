@@ -4,7 +4,7 @@ Find constant-coefficient combinations of equations whose residuals involve
 only selected boundary ports. This is not complete polynomial ideal elimination.
 """
 
-__all__ = ["DiscoveredInvariant", "discover_boundary_invariants"]
+__all__ = ["DiscoveredInvariant", "discover_boundary_invariants", "discover_polynomial_invariants"]
 
 import dataclasses
 import math
@@ -77,7 +77,7 @@ def _nullspace(matrix: list[list[Fraction]], columns: int) -> tuple[tuple[Fracti
     )
 
 
-def discover_boundary_invariants(  # noqa: C901
+def discover_boundary_invariants(
     equations: Sequence[tuple[str, Tree]],
     boundary_ports: frozenset[str],
     *,
@@ -107,10 +107,35 @@ def discover_boundary_invariants(  # noqa: C901
             raise ValueError(message)
         residuals.append(as_polynomial(subtract(tree.left, tree.right), max_degree=max_degree, max_terms=max_terms))
 
-    def allowed(monomial: Monomial) -> bool:
-        return len(monomial) == 1 and monomial[0] in boundary_ports
+    allowed = frozenset(
+        key for poly in residuals for key in poly.coefficients if len(key) == 1 and key[0] in boundary_ports
+    )
+    return discover_polynomial_invariants(
+        tuple((name, poly) for (name, _), poly in zip(equations, residuals, strict=True)),
+        allowed,
+        max_equations=max_equations,
+    )
 
-    unwanted = sorted({key for poly in residuals for key in poly.coefficients if not allowed(key)})
+
+def discover_polynomial_invariants(
+    equations: Sequence[tuple[str, Polynomial]],
+    allowed_monomials: frozenset[Monomial],
+    *,
+    max_equations: int = 32,
+) -> tuple[DiscoveredInvariant, ...]:
+    """Eliminate all terms outside the specified monomials, retaining exact provenance.
+
+    The caller supplies compatible residuals and determines which monomials
+    are admissible. This is the same elimination used for linear boundaries.
+    """
+    if len(equations) > max_equations:
+        message = f"Too many equations for exact elimination (limit {max_equations})."
+        raise ValueError(message)
+    if len({name for name, _ in equations}) != len(equations):
+        message = "Equation labels must be unique."
+        raise ValueError(message)
+    residuals = [poly for _, poly in equations]
+    unwanted = sorted({key for poly in residuals for key in poly.coefficients if key not in allowed_monomials})
     elimination = [[poly.coefficients.get(monomial, Fraction()) for poly in residuals] for monomial in unwanted]
     candidates: list[DiscoveredInvariant] = []
     seen: set[tuple[tuple[Monomial, Fraction], ...]] = set()
@@ -122,7 +147,7 @@ def discover_boundary_invariants(  # noqa: C901
             for monomial, coefficient in polynomial.coefficients.items():
                 terms[monomial] = terms.get(monomial, Fraction()) + weight * coefficient
         result = Polynomial(terms)
-        if result.is_zero or any(not allowed(monomial) for monomial in result.coefficients):
+        if result.is_zero or any(monomial not in allowed_monomials for monomial in result.coefficients):
             continue
         key = tuple(sorted(result.coefficients.items()))
         if key in seen:
@@ -132,7 +157,7 @@ def discover_boundary_invariants(  # noqa: C901
             DiscoveredInvariant(
                 residual=result,
                 source_coefficients={
-                    label: weight for (label, _tree), weight in zip(equations, weights, strict=True) if weight
+                    label: weight for (label, _poly), weight in zip(equations, weights, strict=True) if weight
                 },
             )
         )
