@@ -2,6 +2,12 @@
 
 from ._bond_elements import BondElementCandidate, BondElementDiscovery, discover_bond_elements
 from ._conservation_audit import ConservationAuditCheck, ConservationAuditReport, audit_plan_conservation
+from ._constrained_planning import (
+    ConservationPlanningReport,
+    ConservationPlanTrial,
+    DerivedRouteCandidate,
+    compare_conservation_plans,
+)
 from ._equation_audit import AuditReport, EquationCheck, audit_equations
 from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant, discover_homogeneous_invariants
 from ._invariant_evaluation import (
@@ -29,6 +35,9 @@ __all__ = [
     "BondElementDiscovery",
     "ConservationAuditCheck",
     "ConservationAuditReport",
+    "ConservationPlanTrial",
+    "ConservationPlanningReport",
+    "DerivedRouteCandidate",
     "EquationCheck",
     "HomogeneousDiscovery",
     "HomogeneousInvariant",
@@ -48,6 +57,7 @@ __all__ = [
     "assess_power_ports",
     "audit_equations",
     "audit_plan_conservation",
+    "compare_conservation_plans",
     "discover_bond_elements",
     "discover_homogeneous_invariants",
     "discover_linear_invariants",

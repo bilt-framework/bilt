@@ -241,21 +241,32 @@ class Implementation:
                 callable_ = backend.chain_case(dataclasses.replace(case, expose_intermediates=True))
                 self._multi_callable_cache[compile_key] = callable_
 
-            parameters = set(callable_.parameters)
-            required_inputs = {name: value for name, value in inputs.items() if mangle_name(name) in parameters} | {
-                name: value for name, value in (cached or {}).items() if mangle_name(name) in parameters
-            }
-            lowered = lower_inputs(required_inputs)
-            aligned = backend.apply_alignment(lowered, generate_alignment_plan(required_inputs))
-            raw_outputs = callable_.evaluate_outputs(mangle_inputs(aligned))
-            domains = {item.port: item.domain for item in callable_.outputs or ()}
-            computed = {
-                name: lift_output(value, generate_lifting_plan(domains[name], self._port_declarations.get(name)))
-                for name, value in raw_outputs.items()
-            }
-            validate_inputs(self._system.__bilt_name__, self._port_declarations, computed)
-            evaluation.domains.bind_all(computed.values())
-            return computed
+            return self._execute_exposed_callable(inputs, backend, callable_, cached=cached)
+
+    def _execute_exposed_callable(
+        self,
+        inputs: dict[str, object],
+        backend: Backend,
+        callable_: BackendCallable,
+        *,
+        cached: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Execute an already compiled exposed case in the active evaluation context."""
+        parameters = set(callable_.parameters)
+        required_inputs = {name: value for name, value in inputs.items() if mangle_name(name) in parameters} | {
+            name: value for name, value in (cached or {}).items() if mangle_name(name) in parameters
+        }
+        lowered = lower_inputs(required_inputs)
+        aligned = backend.apply_alignment(lowered, generate_alignment_plan(required_inputs))
+        raw_outputs = callable_.evaluate_outputs(mangle_inputs(aligned))
+        domains = {item.port: item.domain for item in callable_.outputs or ()}
+        computed = {
+            name: lift_output(value, generate_lifting_plan(domains[name], self._port_declarations.get(name)))
+            for name, value in raw_outputs.items()
+        }
+        validate_inputs(self._system.__bilt_name__, self._port_declarations, computed)
+        current_evaluation().domains.bind_all(computed.values())
+        return computed
 
     def _fallback_multi_targets(
         self,
