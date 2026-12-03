@@ -141,8 +141,10 @@ def assess_homogeneous_invariants(
     values = dict(original)
     errors = retrieve_missing(implementation, original, values, targets, backend)
     sources: dict[str, ValueSource] = dict.fromkeys(values, "computed")
-    sources.update(dict.fromkeys(original, "input"))
-    sources.update(dict.fromkeys(observed, "observation"))
+    for port in original:
+        sources[port] = "input"
+    for port in observed:
+        sources[port] = "observation"
     present = values | original | observed
     checks = tuple(
         _check(implementation, invariant, present, sources, errors, rtol=rtol) for invariant in discovery.identities
