@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-import operator
 import typing
 
 from bilt._backend._python import PYTHON_BACKEND
@@ -45,37 +44,72 @@ class AuditReport:
     checks: tuple[EquationCheck, ...]
 
 
-def _evaluate_leaf(tree: Tree, values: Mapping[str, object]) -> object:
+type _Scalar = int | float | _Quantity
+
+
+def _as_scalar(value: object) -> _Scalar:
+    if isinstance(value, (int, float, _Quantity)):
+        return value
+    message = "Only scalar numbers or quantities are supported."
+    raise ValueError(message)
+
+
+def _evaluate_leaf(tree: Tree, values: Mapping[str, object]) -> _Scalar:
     if tree.head.atom_type is SymbolType:
-        return values[str(tree.head.value)]
+        return _as_scalar(values[str(tree.head.value)])
     if tree.head.atom_type in (IntType, FloatType):
-        return tree.head.value
+        return _as_scalar(tree.head.value)
     message = f"Unsupported literal {tree.head!r}."
     raise ValueError(message)
 
 
-def _evaluate_expr(tree: Tree, values: Mapping[str, object]) -> object:
+def _add(left: _Scalar, right: _Scalar) -> _Scalar:
+    if isinstance(left, _Quantity) and isinstance(right, _Quantity):
+        return left + right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return left + right
+    message = "Cannot add a scalar number and a quantity."
+    raise ValueError(message)
+
+
+def _multiply(left: _Scalar, right: _Scalar) -> _Scalar:
+    if isinstance(left, _Quantity):
+        return left * (right if isinstance(right, _Quantity) else float(right))
+    if isinstance(right, _Quantity):
+        return right * float(left)
+    return left * right
+
+
+def _power(left: _Scalar, right: _Scalar) -> _Scalar:
+    if isinstance(left, _Quantity):
+        return left**right
+    if isinstance(right, _Quantity):
+        return float(left) ** right
+    return _as_scalar(left**right)
+
+
+def _evaluate_expr(tree: Tree, values: Mapping[str, object]) -> _Scalar:
     """Evaluate the supported scalar arithmetic subset of a Bilt expression tree."""
     if tree.is_leaf:
         return _evaluate_leaf(tree, values)
 
     args = tuple(_evaluate_expr(child, values) for child in tree.args)
     if tree.head is ADD:
-        result: object = args[0]
+        result = args[0]
         for value in args[1:]:
-            result = operator.add(result, value)
+            result = _add(result, value)
         return result
     if tree.head is MUL:
-        result: object = args[0]
+        result = args[0]
         for value in args[1:]:
-            result = operator.mul(result, value)
+            result = _multiply(result, value)
         return result
     if tree.head is NEG:
-        return operator.neg(args[0])
+        return -args[0]
     if tree.head is INV:
-        return operator.truediv(1, args[0])
+        return 1.0 / args[0]
     if tree.head is POW:
-        return operator.pow(args[0], args[1])
+        return _power(args[0], args[1])
     message = f"Unsupported expression operator {tree.head!r}."
     raise ValueError(message)
 

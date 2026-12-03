@@ -4,6 +4,8 @@ import pytest
 
 from bilt import Implementation, Interface, equation, field, system
 from bilt.experimental import audit_equations
+from bilt.units import kilowatt, watt
+from bilt.units.dimensions import Power
 
 
 @system
@@ -83,3 +85,23 @@ def test_unavailable_terms_are_reported() -> None:
     report = audit_equations(model, {"a": 3.0}, "b")
     assert report.output == pytest.approx(6)
     assert next(item for item in report.checks if item.name == "unattainable").status == "unavailable"
+
+
+
+def test_scalar_quantity_audit() -> None:
+    @system
+    class Demo(metaclass=Interface):
+        source: Power = field()
+        result: Power = field()
+
+    @equation
+    def balance(source: Power, result: Power) -> bool:
+        return result == 2 * source
+
+    model = Implementation(Demo, [balance])
+    report = audit_equations(model, {"source": 1.0 * kilowatt}, "result", observations={"result": 1900.0 * watt})
+    assert report.output == 2.0 * kilowatt
+    check = report.checks[0]
+    assert check.status == "violated"
+    assert check.independent
+    assert check.residual == pytest.approx(-100.0)
