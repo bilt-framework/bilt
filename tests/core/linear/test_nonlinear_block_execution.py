@@ -54,3 +54,21 @@ def test_no_real_root_is_runtime_failure_and_does_not_poison_later_evaluations()
 def test_downstream_output_requires_only_one_joint_solution() -> None:
     with PYTHON_BACKEND, Implementation(Pair, [cubic, difference, answer]):
         assert Pair(p=12.0, q=2.0).answer == pytest.approx(8.0)
+
+
+def test_constant_block_without_supplied_inputs() -> None:
+    @system
+    class ConstantPair(metaclass=Interface):
+        x: float = field()
+        y: float = field()
+
+    @equation
+    def first(x: float, y: float) -> bool:
+        return x * x * x + y == 10.0
+
+    @equation
+    def second(x: float, y: float) -> bool:
+        return y == x
+
+    with PYTHON_BACKEND, Implementation(ConstantPair, [first, second]):
+        assert ConstantPair().x == pytest.approx(2.0)
