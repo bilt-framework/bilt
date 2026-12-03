@@ -243,7 +243,13 @@ class CausalizationStructuralAnalyzer:
             graph, self._failures, output=None if request.output in available else request.output
         )
 
-    def analyse_many(self, request: EvaluationRequest, outputs: tuple[str, ...]) -> BackendCase:
+    def analyse_many(
+        self,
+        request: EvaluationRequest,
+        outputs: tuple[str, ...],
+        *,
+        score: typing.Callable[[BackendCase], tuple[int, ...]] | None = None,
+    ) -> BackendCase:
         """Choose one matching and realise the union of target dependencies.
 
         Each target is validated against the *original* supplied-input boundary.
@@ -254,7 +260,7 @@ class CausalizationStructuralAnalyzer:
         if not targets or request.output not in targets:
             msg = "Multi-output planning requires a nonempty target set containing the primary output."
             raise ValueError(msg)
-        if len(targets) == 1:
+        if len(targets) == 1 and score is None:
             return self.analyse(request)
         with structural_cache_scope(), route_cache_scope():
             available = set(request.input_domains)
@@ -266,39 +272,62 @@ class CausalizationStructuralAnalyzer:
                     msg = f"Multi-output planning cannot jointly plan the coupled target {target!r}."
                     raise BiltExecutionPlanError(msg)
 
-            graph = build_matching_graph(self.full_incidence_graph, available)
-            self._prefer_child_producers(graph, available, targets[0])
-            block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
-            last_error: Exception | None = None
-            # Bound candidate exploration; the existing single-output route
-            # remains the correctness-preserving fallback for unsupported sets.
-            for index, assignments in enumerate(search.candidate_assignments(graph, self._failures, output=None)):
-                if index >= 24:  # noqa: PLR2004 - bound joint matching search
-                    break
-                try:
-                    blocks = planning.plan_blocks_many(assignments, available, targets, backend=self.backend)
-                except BiltAnalysisError as error:
-                    last_error = error
-                    continue
-                result = realize_plan(
-                    AnalysisPlan(request=request, blocks=blocks),
-                    self.backend,
-                    block_failures=block_failures,
-                )
-                if isinstance(result, (RealizationFailure, BlockRealizationFailure)):
-                    last_error = result.cause
-                    invalidate_route_cache()
-                    # A joint formulation can fail even when individual routes work.
-                    # Do not blacklist its constituents for later requests.
-                    continue
-                produced = {item.port for item in result.outputs}
-                if not set(targets) <= (produced | available):
-                    last_error = BiltExecutionPlanError("Joint plan omitted a requested output.")
-                    continue
-                return result
+            cases = self._joint_cases(request, targets, available, maximum_only=score is not None)
+            if score is None:
+                return next(cases)
+            return min(cases, key=score)
 
-            msg = f"Cannot jointly plan {targets!r} from supplied inputs {sorted(available)}."
-            raise BiltExecutionPlanError(msg) from last_error
+    def _joint_cases(
+        self,
+        request: EvaluationRequest,
+        targets: tuple[str, ...],
+        available: set[str],
+        *,
+        maximum_only: bool,
+    ) -> typing.Iterator[BackendCase]:
+        """Yield realised joint candidates within the existing bounded search.
+
+        The opt-in scoring path retains the first matching's cardinality.
+        Normal first-success planning still permits the original retries.
+        """
+        graph = build_matching_graph(self.full_incidence_graph, available)
+        self._prefer_child_producers(graph, available, targets[0])
+        block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
+        last_error: Exception | None = None
+        yielded = False
+        # Bound candidate exploration; the existing single-output route
+        # remains the correctness-preserving fallback for unsupported sets.
+        candidates = search.candidate_assignments(graph, self._failures, output=None, preserve_cardinality=maximum_only)
+        for index, assignments in enumerate(candidates):
+            if index >= 24:  # noqa: PLR2004 - bound joint matching search
+                break
+            try:
+                blocks = planning.plan_blocks_many(assignments, available, targets, backend=self.backend)
+            except BiltAnalysisError as error:
+                last_error = error
+                continue
+            result = realize_plan(
+                AnalysisPlan(request=request, blocks=blocks),
+                self.backend,
+                block_failures=block_failures,
+            )
+            if isinstance(result, (RealizationFailure, BlockRealizationFailure)):
+                last_error = result.cause
+                invalidate_route_cache()
+                # A joint formulation can fail even when individual routes work.
+                # Do not blacklist its constituents for later requests.
+                continue
+            produced = {item.port for item in result.outputs}
+            if not set(targets) <= (produced | available):
+                last_error = BiltExecutionPlanError("Joint plan omitted a requested output.")
+                continue
+            yielded = True
+            yield result
+
+        if yielded:
+            return
+        msg = f"Cannot jointly plan {targets!r} from supplied inputs {sorted(available)}."
+        raise BiltExecutionPlanError(msg) from last_error
 
     def _preflight(self, request: EvaluationRequest, structure: ValidatedStructure | None) -> BackendCase | None:
         """Keep local requests on their existing path; expand execution only for cross-boundary coupling."""

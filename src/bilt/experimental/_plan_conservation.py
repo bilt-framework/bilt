@@ -22,7 +22,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Collection, Mapping
     from fractions import Fraction
 
-    from bilt._backend import Backend
+    from bilt._backend import Backend, BackendCase
     from bilt.core._system._implementation import Implementation
     from bilt.symbolic._algebra._polynomial import Monomial, Polynomial
     from bilt.units import Dimension
@@ -140,12 +140,14 @@ def _coverage(
     )
 
 
-def _local_plan(
+def _local_case(
     implementation: Implementation,
     input_ports: Collection[str],
     targets: tuple[str, ...],
     backend: Backend,
-) -> AnalysisPlan:
+    *,
+    score: typing.Callable[[BackendCase], tuple[int, ...]] | None = None,
+) -> tuple[AnalysisPlan, BackendCase | None]:
     declarations = implementation._port_declarations  # noqa: SLF001
     names = set(input_ports) | set(targets)
     if unknown := names - declarations.keys():
@@ -159,16 +161,20 @@ def _local_plan(
         output=missing[0] if missing else targets[0], input_domains=dict.fromkeys(input_ports, Domain.scalar())
     )
     if not missing:
-        return AnalysisPlan(request, ())
+        return AnalysisPlan(request, ()), None
     # Use a fresh instance of the normal analyser so the diagnostic does not
     # change its matching history or the implementation's root plan cache.
     analyser = CausalizationStructuralAnalyzer(tuple(implementation._components.values()), backend)  # noqa: SLF001
     with EvaluationContext(), retain_analysis_plan():
-        case = analyser.analyse(request) if len(missing) == 1 else analyser.analyse_many(request, missing)
+        case = (
+            analyser.analyse(request)
+            if len(missing) == 1 and score is None
+            else analyser.analyse_many(request, missing, score=score)
+        )
     if case.analysis_plan is None:
         message = "Qualified cross-boundary plans are not yet supported by conservation inspection."
         raise NotImplementedError(message)
-    return case.analysis_plan
+    return case.analysis_plan, case
 
 
 def inspect_plan_conservation(
@@ -192,14 +198,24 @@ def inspect_plan_conservation(
     if not targets:
         message = "Specify at least one requested output."
         raise ValueError(message)
-    plan = _local_plan(implementation, input_ports, targets, backend)
+    plan, _ = _local_case(implementation, input_ports, targets, backend)
+    references, skipped = _references(implementation)
+    return _inspect_plan(implementation, plan, targets, references, skipped)
+
+
+def _inspect_plan(
+    implementation: Implementation,
+    plan: AnalysisPlan,
+    targets: tuple[str, ...],
+    references: tuple[_Reference, ...],
+    skipped: dict[str, str],
+) -> PlanConservationReport:
     available = plan.inputs | frozenset(step.output for step in plan.steps)
     selected = frozenset(
         step.operation.__bilt_name__
         for step in plan.steps
         if isinstance(step.operation, BasicEquation) and not step.operation.__bilt_sub_systems__
     )
-    references, skipped = _references(implementation)
     residuals = _selected_residuals(implementation, selected)
     checks = tuple(_coverage(reference, available, selected, residuals) for reference in references)
     return PlanConservationReport(plan, targets, selected, checks, skipped)

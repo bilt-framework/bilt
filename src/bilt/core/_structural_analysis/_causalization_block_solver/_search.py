@@ -101,6 +101,7 @@ def candidate_assignments(
     failures: collections.abc.Mapping[PlanStep, RealizationFailure],
     *,
     output: str | None,
+    preserve_cardinality: bool = False,
 ) -> collections.abc.Iterator[dict[str, BiltModelConstituent]]:
     """Try matchings while excluding failed or unsuccessful choices.
 
@@ -108,6 +109,7 @@ def candidate_assignments(
     candidates branch by removing selected matching edges. An unavailable
     output must retain a producer edge; supplied outputs pass output=None.
     """
+    initial_cardinality: int | None = None
     output_node = (
         next((node for node in graph.node_indices() if isinstance(graph[node], str) and graph[node] == output), None)
         if output is not None
@@ -138,6 +140,11 @@ def candidate_assignments(
         visited.add(signature)
 
         assignments = find_matching(candidate_graph)
+        if initial_cardinality is None:
+            initial_cardinality = len(assignments)
+        if preserve_cardinality and len(assignments) < initial_cardinality:
+            # Descendants only delete edges and cannot recover cardinality.
+            continue
         yield assignments
 
         # Realisation may have added failures while the generator yielded.
