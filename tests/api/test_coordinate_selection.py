@@ -77,3 +77,38 @@ def test_large_selector_has_linear_storage() -> None:
         assert tuple(semantics.dependencies((size - 2,), evaluation.domains)) == (
             SymbolCoordinate("temperature", (size - 2,)),
         )
+
+
+@system
+class GroupedSum(metaclass=Interface):
+    values: Tensor = field()
+    grouped: Tensor = field()
+
+
+@equation
+def grouped_sum(values: Tensor, grouped: Tensor) -> bool:
+    return grouped == values.sum(CELL, group_by=UPSTREAM, into=FACE)
+
+
+@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
+def test_grouped_sum_preserves_other_axes_and_empty_groups(backend: Backend) -> None:
+    with EvaluationContext() as evaluation, backend, Implementation(GroupedSum, [grouped_sum]):
+        evaluation.domains.bind(coordinate_axis(FACE, ("inlet", "middle", "outlet")))
+        result = GroupedSum(values=tensor([[2.0, 3.0, 5.0], [7.0, 11.0, 13.0]], over=(CASE, CELL))).grouped
+    assert set(result.domain.axes) == {CASE, FACE}
+    expected = np.array([[7.0, 3.0, 0.0], [20.0, 11.0, 0.0]])
+    np.testing.assert_allclose(result.values, expected if result.domain == domain(CASE, FACE) else expected.T)
+
+
+def test_grouped_sum_dependencies_are_coordinate_specific() -> None:
+    expression = tensor_symbol_expr("values").sum(CELL, group_by=UPSTREAM, into=FACE)
+    semantics = describe_expression(expression.tree, {"values": domain(CELL)})
+    with EvaluationContext() as evaluation:
+        evaluation.domains.bind(coordinate_axis(FACE, ("inlet", "middle", "outlet")))
+        evaluation.domains.bind(coordinate_axis(CELL, ("first", "second", "third")))
+        assert semantics.domain == domain(FACE)
+        assert tuple(semantics.dependencies((0,), evaluation.domains)) == (
+            SymbolCoordinate("values", (0,)),
+            SymbolCoordinate("values", (2,)),
+        )
+        assert tuple(semantics.dependencies((2,), evaluation.domains)) == ()
