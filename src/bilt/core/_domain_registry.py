@@ -28,15 +28,26 @@ class _DomainValue(typing.Protocol):
 
 
 class DomainRegistry:
-    """Concrete axis bindings for one evaluation.
+    """Symbolic axis identities and concrete bindings for one evaluation.
 
-    Each named axis has one extent and may optionally have a
-    coordinate axis.
+    Each named axis may be reserved before its extent or coordinates are known.
     """
 
     def __init__(self) -> None:
-        self._bindings: dict[Axis, int | CoordinateAxis] = {}
+        self._bindings: dict[Axis, int | CoordinateAxis | None] = {}
         self._locked_against_new_axes = False
+
+    def reserve_axis(self, named_axis: Axis) -> None:
+        """Register an axis identity without committing to an extent.
+
+        The existing lock freezes the set and order of axes, not the initial
+        binding of a reserved axis.
+        """
+        if named_axis in self._bindings:
+            return
+        if self._locked_against_new_axes:
+            raise BiltDomainRegistryLockedError
+        self._bindings[named_axis] = None
 
     def bind(self, value: object) -> None:
         """Bind any domain information exposed by a value."""
@@ -71,7 +82,7 @@ class DomainRegistry:
         existing = self._bindings.get(axis.axis)
 
         if existing is None:
-            if self._locked_against_new_axes:
+            if self._locked_against_new_axes and axis.axis not in self._bindings:
                 raise BiltDomainRegistryLockedError
 
             self._bindings[axis.axis] = axis
@@ -147,7 +158,7 @@ class DomainRegistry:
         existing = self._bindings.get(named_axis)
 
         if existing is None:
-            if self._locked_against_new_axes:
+            if self._locked_against_new_axes and named_axis not in self._bindings:
                 raise BiltDomainRegistryLockedError
 
             self._bindings[named_axis] = size
@@ -161,7 +172,11 @@ class DomainRegistry:
 
     def _binding(self, named_axis: Axis) -> int | CoordinateAxis:
         try:
-            return self._bindings[named_axis]
+            binding = self._bindings[named_axis]
         except KeyError:
             message = f"Axis {named_axis!s} is not bound."
             raise BiltDomainBindingError(message) from None
+        if binding is None:
+            message = f"Axis {named_axis!s} is reserved but not yet bound."
+            raise BiltDomainBindingError(message)
+        return binding
