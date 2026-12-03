@@ -39,7 +39,7 @@ _retain_analysis_plan = contextvars.ContextVar("retain_analysis_plan", default=F
 
 
 @contextlib.contextmanager
-def retain_analysis_plan() -> collections.abc.Iterator[None]:
+def retain_analysis_plan() -> collections.abc.Generator[None]:
     """Retain accepted local plans in backend cases for opt-in diagnostics."""
     token = _retain_analysis_plan.set(True)
     try:
