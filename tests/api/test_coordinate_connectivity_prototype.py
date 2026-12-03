@@ -10,8 +10,22 @@ import typing
 import numpy as np
 import pytest
 
-from bilt import CoordinateAxis, Implementation, Interface, Tensor, axis, coordinate_axis, domain, equation, field, system, tensor
-from bilt.symbolic._axes import Coordinate
+from bilt import (
+    CoordinateAxis,
+    Implementation,
+    Interface,
+    Tensor,
+    axis,
+    coordinate_axis,
+    domain,
+    equation,
+    field,
+    system,
+    tensor,
+)
+
+if typing.TYPE_CHECKING:
+    from bilt.symbolic._axes import Coordinate
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -35,7 +49,7 @@ class CoordinateMap:
             raise ValueError(msg)
 
     @classmethod
-    def offset(cls, source: CoordinateAxis, target: CoordinateAxis, offset: int) -> "CoordinateMap":
+    def offset(cls, source: CoordinateAxis, target: CoordinateAxis, offset: int) -> CoordinateMap:
         if len(source) != len(target):
             msg = "Offset requires equally sized axes."
             raise ValueError(msg)
@@ -132,7 +146,7 @@ def test_offset_topology_without_dense_materialisation() -> None:
     outlets = coordinate_axis(OUT, range(10_000))
     mapping = CoordinateMap.offset(outlets, cells, -1)
     assert mapping.references[0] is None
-    assert mapping.references[-1] == 9998
+    assert mapping.references[-1] == len(cells) - 2
     assert len(mapping.references) == len(cells)
 
 

@@ -76,5 +76,6 @@ tensor-valued selectors or regular offset descriptors). The old matrix
 examples remain as numerical references. Joint inverse execution can still
 use the existing dense linear block machinery; efficient coordinate-level
 causalisation, grouped sum, partial boundary conditions and direct axis inputs
-remain unimplemented. The new tests target forward selection and dependency
-semantics, not a completed acausal pipe solver.
+remain unimplemented. The tests probe forward selection, dependency semantics and forward/inverse
+pipe solving through ordinary equations. Native selection does not imply
+sparse joint solving; the existing linear solver may still allocate dense blocks.

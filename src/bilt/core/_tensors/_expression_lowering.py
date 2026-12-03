@@ -12,7 +12,6 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
 from bilt.symbolic._atoms import (
     ADD,
-    Atom,
     CONDITIONAL,
     INV,
     ISEL,
@@ -24,6 +23,7 @@ from bilt.symbolic._atoms import (
     POW,
     SEL,
     WHERE,
+    Atom,
     AxisType,
     CoordinateType,
     FloatType,
@@ -368,9 +368,7 @@ def _lower_index(
             raise BiltSymbolicLoweringError(message)
 
         if isinstance(selector_tree.head.value, CoordinateMap):
-            return _lower_coordinate_map(
-                tree, value, named_axis, axis, selector_tree.head.value, canonical_order
-            )
+            return _lower_coordinate_map(tree, value, named_axis, selector_tree.head.value, canonical_order)
         position = current_evaluation().domains.position(
             named_axis,
             selector_tree.head.value,
@@ -395,7 +393,6 @@ def _lower_coordinate_map(
     tree: Tree,
     value: LoweredExpression,
     source: Axis,
-    source_position: int,
     mapping: CoordinateMap,
     canonical_order: Domain,
 ) -> LoweredExpression:
@@ -413,6 +410,7 @@ def _lower_coordinate_map(
         positions_by_label[label] if label in positions_by_label else registry.position(source, label)
         for label in mapping.references
     )
+    source_position = canonical_order.axes.index(source)
     target_position = canonical_order.axes.index(mapping.axis)
     # A compact, positional selector is metadata, not a numerical matrix.
     selector = Tree(Atom(CoordinateType, (positions, target_position)))
