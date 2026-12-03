@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 
 from bilt._backend._base_backend import ActivatableBackendMixin
-from bilt._backend._errors import BiltLinearSolveError
+from bilt._backend._errors import BiltBackendError, BiltLinearSolveError
 from bilt._backend._in_process_python_mixin import InProcessPythonMixin, PythonIntrinsicBindings
 from bilt._backend._jax._ast import JAXASTTransformer
 from bilt._backend._jax._supports import _validate
@@ -102,6 +102,9 @@ class JAXBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignment
         return super().transpile(function_definition)
 
     def chain_case(self, case: BackendCase) -> BackendCallable:
+        if case.generated_axes:
+            message = "The JAX backend does not yet support dynamically generated axes."
+            raise BiltBackendError(message)
         new_namespace: dict[str, typing.Any] = {}
         chained_callable_as_string = f"def {case.name}_({', '.join(f'{x}' for x in case.parameters)}):\n"
         case_parameters = set(case.parameters)

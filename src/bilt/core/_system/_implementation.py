@@ -9,6 +9,7 @@ import types
 import typing
 
 from bilt.core._equation import BasicEquation
+from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import mangle_inputs, mangle_name
@@ -148,45 +149,64 @@ class Implementation:
         with EvaluationContext() as evaluation:
             evaluation.domains.bind_all(inputs.values())
             if output in inputs:
-                outputs = {output: inputs[output]}
+                return {output: inputs[output]}
+            request = EvaluationRequest(
+                output=output,
+                input_domains={
+                    name: value.domain if isinstance(value, _TensorBase) else Domain.scalar()
+                    for name, value in inputs.items()
+                },
+            )
+            available = frozenset(cached or {}) if expose_intermediates else frozenset()
+            backend_callable = self.get_evaluation(
+                request, backend, expose_intermediates=expose_intermediates, available_intermediates=available
+            )
+            parameters = set(backend_callable.parameters)
+            # Only pass cached ports consumed by the validated, pruned plan.
+            reused = {name: value for name, value in (cached or {}).items() if mangle_name(name) in parameters}
+            required_inputs = {
+                name: value for name, value in inputs.items() if mangle_name(name) in parameters
+            } | reused
+            return self._execute_callable(backend_callable, backend, required_inputs, output=output)
+
+    def _execute_callable(
+        self,
+        compiled: BackendCallable,
+        backend: Backend,
+        required_inputs: dict[str, object],
+        *,
+        output: str,
+    ) -> dict[str, object]:
+        """Align, execute and lift using the same canonical order as the compiled plan."""
+        evaluation = current_evaluation()
+        scope = (
+            evaluation.generated_execution_scope(compiled.generated_axes)
+            if compiled.generated_axes
+            else contextlib.nullcontext(evaluation)
+        )
+        with scope as execution:
+            if any(
+                isinstance(value, _TensorBase) and not set(value.domain.axes).issubset(execution.canonical_order.axes)
+                for value in required_inputs.values()
+            ):
+                message = "Cannot align cached values with axes outside the compiled plan."
+                raise BiltAnalysisError(message)
+            lowered = lower_inputs(required_inputs)
+            aligned = backend.apply_alignment(lowered, generate_alignment_plan(required_inputs))
+            backend_inputs = mangle_inputs(aligned)
+            if compiled.outputs is not None:
+                raw_outputs = compiled.evaluate_outputs(backend_inputs)
+                domains = {item.port: item.domain for item in compiled.outputs}
             else:
-                request = EvaluationRequest(
-                    output=output,
-                    input_domains={
-                        name: value.domain if isinstance(value, _TensorBase) else Domain.scalar()
-                        for name, value in inputs.items()
-                    },
-                )
-                available = frozenset(cached or {}) if expose_intermediates else frozenset()
-                backend_callable = self.get_evaluation(
-                    request, backend, expose_intermediates=expose_intermediates, available_intermediates=available
-                )
-                parameters = set(backend_callable.parameters)
-                # The structural plan was derived from 'inputs' alone. Only pass
-                # cached values the pruned execution pipeline explicitly consumes.
-                reused = {name: value for name, value in (cached or {}).items() if mangle_name(name) in parameters}
-                required_inputs = {
-                    name: value for name, value in inputs.items() if mangle_name(name) in parameters
-                } | reused
-                lowered_inputs = lower_inputs(required_inputs)
-                alignment_plan = generate_alignment_plan(required_inputs)
-                aligned_inputs = backend.apply_alignment(lowered_inputs, alignment_plan)
-                backend_inputs = mangle_inputs(aligned_inputs)
-                if backend_callable.outputs is not None:
-                    raw_outputs = backend_callable.evaluate_outputs(backend_inputs)
-                    output_domains = {item.port: item.domain for item in backend_callable.outputs or ()}
-                else:
-                    raw_outputs = {output: backend_callable.evaluate(backend_inputs)}
-                    output_domains = {output: typing.cast("Domain", backend_callable.output_domain)}
-                outputs = {
-                    name: lift_output(
-                        value, generate_lifting_plan(output_domains[name], self._port_declarations.get(name))
-                    )
-                    for name, value in raw_outputs.items()
-                }
-            validate_inputs(self._system.__bilt_name__, self._port_declarations, outputs)
-            evaluation.domains.bind_all(outputs.values())
-        return outputs
+                raw_outputs = {output: compiled.evaluate(backend_inputs)}
+                domains = {output: typing.cast("Domain", compiled.output_domain)}
+            computed = {
+                name: lift_output(value, generate_lifting_plan(domains[name], self._port_declarations.get(name)))
+                for name, value in raw_outputs.items()
+            }
+            validate_inputs(self._system.__bilt_name__, self._port_declarations, computed)
+            execution.domains.bind_all(computed.values())
+            return computed
 
     def _evaluate_many_with_intermediates(
         self,
@@ -245,17 +265,7 @@ class Implementation:
             required_inputs = {name: value for name, value in inputs.items() if mangle_name(name) in parameters} | {
                 name: value for name, value in (cached or {}).items() if mangle_name(name) in parameters
             }
-            lowered = lower_inputs(required_inputs)
-            aligned = backend.apply_alignment(lowered, generate_alignment_plan(required_inputs))
-            raw_outputs = callable_.evaluate_outputs(mangle_inputs(aligned))
-            domains = {item.port: item.domain for item in callable_.outputs or ()}
-            computed = {
-                name: lift_output(value, generate_lifting_plan(domains[name], self._port_declarations.get(name)))
-                for name, value in raw_outputs.items()
-            }
-            validate_inputs(self._system.__bilt_name__, self._port_declarations, computed)
-            evaluation.domains.bind_all(computed.values())
-            return computed
+            return self._execute_callable(callable_, backend, required_inputs, output=missing[0])
 
     def _fallback_multi_targets(
         self,

@@ -4,6 +4,7 @@ import typing
 if typing.TYPE_CHECKING:
     import collections.abc
 
+    from bilt.symbolic._axes import Axis
     from bilt.symbolic._domains import Domain
 
 
@@ -23,6 +24,7 @@ class BackendCallable:
     callable: collections.abc.Callable
     output_domain: Domain | None = None
     outputs: tuple[BackendOutput, ...] | None = None
+    generated_axes: tuple[Axis, ...] = ()
 
     def evaluate(
         self,

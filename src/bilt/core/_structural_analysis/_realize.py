@@ -345,6 +345,10 @@ def _sub_system_to_callable(
             cause=error,
         )
 
+    if child_callable.generated_axes:
+        message = "Generated axes across subsystem boundaries are not yet supported."
+        return RealizationFailure(failed_plan_step=plan_step, cause=BiltAnalysisError(message))
+
     parent_to_child = {mangle_name(sub_system.qualify(port)): mangle_name(port) for port in child_input_domains}
 
     def evaluate_child(*args: object, **kwargs: object) -> object:
