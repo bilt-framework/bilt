@@ -6,8 +6,8 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import discover_homogeneous_invariants
-from bilt.units import fraction, watt
+from bilt.experimental import assess_homogeneous_invariants, discover_homogeneous_invariants
+from bilt.units import ampere, fraction, kilogram, kilojoule, second, volt, watt
 from bilt.units.dimensions import CURRENT, DIMENSIONLESS, ENERGY, MASS, POWER, TIME, VOLTAGE
 
 Voltage = Annotated[Quantity, VOLTAGE]
@@ -106,3 +106,69 @@ def test_invalid_boundary_field_is_rejected() -> None:
     model = Implementation(Heater, [heating, loss])
     with pytest.raises(ValueError, match="interface fields"):
         discover_homogeneous_invariants(model, boundary_ports=frozenset({"unknown"}))
+
+
+def _operating_point() -> dict[str, object]:
+    return {
+        "voltage": 100.0 * volt,
+        "current": 10.0 * ampere,
+        "mass_flow": 0.1 * (kilogram / second),
+        "enthalpy_in": 100.0 * (kilojoule / kilogram),
+        "enthalpy_out": 108.0 * (kilojoule / kilogram),
+        "efficiency": 0.8 * fraction,
+        "mass_in": 5.0 * kilogram,
+    }
+
+
+def test_auto_assesses_all_dimensions_and_derived_quantities() -> None:
+    model = Implementation(Heater, [heating, loss, mass_balance])
+    report = assess_homogeneous_invariants(model, _operating_point())
+    checks = {check.invariant.dimension: check for check in report.checks}
+    assert set(checks) == {MASS, POWER}
+    power = checks[POWER]
+    assert power.status == "satisfied"
+    assert power.residual is not None
+    assert power.residual.convert_to(watt).value == pytest.approx(0.0, abs=1e-8)
+    terms = {term.factors: term.value.convert_to(watt).value for term in power.terms}
+    assert terms == pytest.approx(
+        {
+            ("current", "voltage"): 1000.0,
+            ("enthalpy_in", "mass_flow"): 10000.0,
+            ("enthalpy_out", "mass_flow"): 10800.0,
+            ("heat_loss",): 200.0,
+        }
+    )
+    assert power.sources["heat_loss"] == "computed"
+    assert not power.all_supplied
+    mass = checks[MASS]
+    assert mass.status == "satisfied"
+    assert mass.sources["mass_out"] == "computed"
+
+
+def test_observation_checks_derived_balance_without_feeding_solver() -> None:
+    model = Implementation(Heater, [heating, loss, mass_balance])
+    report = assess_homogeneous_invariants(model, _operating_point(), observations={"heat_loss": 150.0 * watt})
+    checks = {check.invariant.dimension: check for check in report.checks}
+    power = checks[POWER]
+    assert power.status == "violated"
+    assert power.residual is not None
+    assert power.residual.convert_to(watt).value == pytest.approx(-50.0)
+    assert power.sources["heat_loss"] == "observation"
+    assert power.all_supplied
+    assert checks[MASS].status == "satisfied"
+    assert checks[MASS].sources["mass_out"] == "computed"
+
+
+def test_unavailable_values_do_not_hide_other_dimensional_checks() -> None:
+    model = Implementation(Heater, [heating, loss, mass_balance])
+    report = assess_homogeneous_invariants(model, {"mass_in": 5.0 * kilogram})
+    checks = {check.invariant.dimension: check for check in report.checks}
+    assert checks[MASS].status == "satisfied"
+    assert checks[POWER].status == "unavailable"
+    assert checks[POWER].reason
+
+
+def test_observations_cannot_duplicate_inputs() -> None:
+    model = Implementation(Heater, [heating, loss])
+    with pytest.raises(ValueError, match="duplicate solver inputs"):
+        assess_homogeneous_invariants(model, _operating_point(), observations={"voltage": 99.0 * volt})
