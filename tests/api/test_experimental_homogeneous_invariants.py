@@ -1,0 +1,108 @@
+"""Discover a coupled electrothermal energy balance without sampling."""
+
+from fractions import Fraction
+from typing import Annotated
+
+import pytest
+
+from bilt import Implementation, Interface, Quantity, equation, field, system
+from bilt.experimental import discover_homogeneous_invariants
+from bilt.units import fraction, watt
+from bilt.units.dimensions import CURRENT, DIMENSIONLESS, ENERGY, MASS, POWER, TIME, VOLTAGE
+
+Voltage = Annotated[Quantity, VOLTAGE]
+Current = Annotated[Quantity, CURRENT]
+MassFlow = Annotated[Quantity, MASS / TIME]
+SpecificEnthalpy = Annotated[Quantity, ENERGY / MASS]
+Power = Annotated[Quantity, POWER]
+Efficiency = Annotated[Quantity, DIMENSIONLESS]
+Mass = Annotated[Quantity, MASS]
+
+
+@system
+class Heater(metaclass=Interface):
+    voltage: Voltage = field()
+    current: Current = field()
+    mass_flow: MassFlow = field()
+    enthalpy_in: SpecificEnthalpy = field()
+    enthalpy_out: SpecificEnthalpy = field()
+    heat_loss: Power = field()
+    efficiency: Efficiency = field()
+    mass_in: Mass = field()
+    mass_out: Mass = field()
+
+
+@equation
+def heating(  # noqa: PLR0913, PLR0917
+    voltage: Voltage,
+    current: Current,
+    mass_flow: MassFlow,
+    enthalpy_in: SpecificEnthalpy,
+    enthalpy_out: SpecificEnthalpy,
+    efficiency: Efficiency,
+) -> bool:
+    return mass_flow * (enthalpy_out - enthalpy_in) == efficiency * voltage * current
+
+
+@equation
+def loss(voltage: Voltage, current: Current, heat_loss: Power, efficiency: Efficiency) -> bool:
+    return heat_loss == (1.0 * fraction - efficiency) * voltage * current
+
+
+@equation
+def mass_balance(mass_in: Mass, mass_out: Mass) -> bool:
+    return mass_out == mass_in
+
+
+@equation
+def constant_loss(heat_loss: Power) -> bool:
+    return heat_loss == 2.0 * watt
+
+
+def test_discovers_energy_balance_from_complementary_dimensions() -> None:
+    model = Implementation(Heater, [heating, loss])
+    report = discover_homogeneous_invariants(model, dimension=POWER)
+    assert len(report.identities) == 1
+    result = report.identities[0]
+    assert result.dimension == POWER
+    assert result.identity.residual.coefficients == {
+        ("current", "voltage"): Fraction(-1),
+        ("enthalpy_in", "mass_flow"): Fraction(-1),
+        ("enthalpy_out", "mass_flow"): Fraction(1),
+        ("heat_loss",): Fraction(1),
+    }
+    assert result.identity.source_coefficients == {"heating": Fraction(1), "loss": Fraction(1)}
+    assert "efficiency" not in report.boundary_ports
+    assert not report.skipped_equations
+
+
+def test_separates_unrelated_physical_dimensions() -> None:
+    model = Implementation(Heater, [heating, loss, mass_balance])
+    report = discover_homogeneous_invariants(model)
+    assert {identity.dimension for identity in report.identities} == {POWER, MASS}
+    assert len(discover_homogeneous_invariants(model, dimension=POWER).identities) == 1
+    assert discover_homogeneous_invariants(model, dimension=VOLTAGE).identities == ()
+
+
+def test_missing_heat_equation_does_not_imply_energy_balance() -> None:
+    model = Implementation(Heater, [heating])
+    assert discover_homogeneous_invariants(model, dimension=POWER).identities == ()
+
+
+def test_excluded_boundary_flow_must_cancel() -> None:
+    model = Implementation(Heater, [heating, loss])
+    boundary = frozenset({"voltage", "current", "mass_flow", "enthalpy_in", "enthalpy_out"})
+    assert discover_homogeneous_invariants(model, dimension=POWER, boundary_ports=boundary).identities == ()
+
+
+def test_dimensionful_constant_is_reported_as_unsupported() -> None:
+    model = Implementation(Heater, [heating, constant_loss])
+    report = discover_homogeneous_invariants(model, dimension=POWER)
+    assert report.identities == ()
+    assert "dimensionful coefficients" in report.skipped_equations["constant_loss"]
+
+
+def test_invalid_boundary_field_is_rejected() -> None:
+    model = Implementation(Heater, [heating, loss])
+    with pytest.raises(ValueError, match="interface fields"):
+        discover_homogeneous_invariants(model, boundary_ports=frozenset({"unknown"}))
