@@ -4,6 +4,14 @@ from ._equation_audit import AuditReport, EquationCheck, audit_equations
 from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant, discover_homogeneous_invariants
 from ._invariant_evaluation import InvariantAssessment, InvariantCheck, InvariantTerm, assess_homogeneous_invariants
 from ._invariants import LinearInvariant, discover_linear_invariants
+from ._power_ports import (
+    PowerPortAssessment,
+    PowerPortCandidate,
+    PowerPortDiscovery,
+    PowerPortValue,
+    assess_power_ports,
+    discover_power_ports,
+)
 from ._symbolic_invariants import InvariantVerification, discover_verified_invariants, verify_linear_invariant
 
 __all__ = [
@@ -16,10 +24,16 @@ __all__ = [
     "InvariantTerm",
     "InvariantVerification",
     "LinearInvariant",
+    "PowerPortAssessment",
+    "PowerPortCandidate",
+    "PowerPortDiscovery",
+    "PowerPortValue",
     "assess_homogeneous_invariants",
+    "assess_power_ports",
     "audit_equations",
     "discover_homogeneous_invariants",
     "discover_linear_invariants",
+    "discover_power_ports",
     "discover_verified_invariants",
     "verify_linear_invariant",
 ]

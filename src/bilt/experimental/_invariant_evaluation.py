@@ -8,7 +8,7 @@ from bilt._backend._python import PYTHON_BACKEND
 from bilt._base_error import BiltError
 from bilt.units._units import BASE_UNIT_SYSTEM
 
-from ._evaluation import lower_scalar_values, retrieve_missing
+from ._evaluation import collect_operating_values, evaluate_scalar_product, lower_scalar_values
 from ._homogeneous_invariants import discover_homogeneous_invariants
 
 if typing.TYPE_CHECKING:
@@ -20,9 +20,8 @@ if typing.TYPE_CHECKING:
     from bilt.symbolic._algebra._polynomial import Monomial
     from bilt.units import Quantity
 
+    from ._evaluation import ValueSource
     from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant
-
-type ValueSource = typing.Literal["input", "observation", "computed"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -72,7 +71,7 @@ def _evaluate_terms(
     terms: list[InvariantTerm] = []
     contributions: list[float] = []
     for factors, coefficient in sorted(invariant.identity.residual.coefficients.items()):
-        value = math.prod(values[port] for port in factors)
+        value = evaluate_scalar_product(factors, values)
         contribution = float(coefficient) * value
         if not math.isfinite(value) or not math.isfinite(contribution):
             message = "Non-finite invariant term."
@@ -130,22 +129,9 @@ def assess_homogeneous_invariants(
     if not math.isfinite(rtol) or rtol < 0:
         message = "Relative tolerance must be finite and nonnegative."
         raise ValueError(message)
-    original = dict(inputs)
-    observed = dict(observations or {})
-    if overlap := original.keys() & observed.keys():
-        message = f"Observations duplicate solver inputs: {sorted(overlap)}."
-        raise ValueError(message)
     discovery = discover_homogeneous_invariants(implementation)
     required = {port for invariant in discovery.identities for port in _required(invariant)}
-    targets = tuple(sorted(required - original.keys() - observed.keys()))
-    values = dict(original)
-    errors = retrieve_missing(implementation, original, values, targets, backend)
-    sources: dict[str, ValueSource] = dict.fromkeys(values, "computed")
-    for port in original:
-        sources[port] = "input"
-    for port in observed:
-        sources[port] = "observation"
-    present = values | original | observed
+    present, sources, errors = collect_operating_values(implementation, inputs, required, observations, backend)
     checks = tuple(
         _check(implementation, invariant, present, sources, errors, rtol=rtol) for invariant in discovery.identities
     )

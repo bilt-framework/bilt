@@ -6,7 +6,7 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import assess_homogeneous_invariants, discover_homogeneous_invariants
+from bilt.experimental import assess_homogeneous_invariants, discover_homogeneous_invariants, discover_power_ports
 from bilt.units import ampere, fraction, kilogram, kilojoule, second, volt, watt
 from bilt.units.dimensions import CURRENT, DIMENSIONLESS, ENERGY, MASS, POWER, TIME, VOLTAGE
 
@@ -172,3 +172,15 @@ def test_observations_cannot_duplicate_inputs() -> None:
     model = Implementation(Heater, [heating, loss])
     with pytest.raises(ValueError, match="duplicate solver inputs"):
         assess_homogeneous_invariants(model, _operating_point(), observations={"voltage": 99.0 * volt})
+
+
+def test_enthalpy_transport_is_not_assigned_classical_bond_roles() -> None:
+    model = Implementation(Heater, [heating, loss])
+    candidates = {candidate.factors: candidate for candidate in discover_power_ports(model).candidates}
+    assert candidates["current", "voltage"].domain == "electrical"
+    for pair in (("enthalpy_in", "mass_flow"), ("enthalpy_out", "mass_flow")):
+        candidate = candidates[pair]
+        assert candidate.domain is None
+        assert candidate.effort is None
+        assert candidate.flow is None
+        assert candidate.evidence == "derived_identity"
