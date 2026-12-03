@@ -37,6 +37,12 @@ class DomainRegistry:
         self._bindings: dict[Axis, int | CoordinateAxis | None] = {}
         self._locked_against_new_axes = False
 
+    def fork_for_planning(self) -> DomainRegistry:
+        """Copy the bindings without inheriting the parent's axis lock."""
+        registry = DomainRegistry()
+        registry._bindings = self._bindings.copy()
+        return registry
+
     def reserve_axis(self, named_axis: Axis) -> None:
         """Register an axis identity without committing to an extent.
 
