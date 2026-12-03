@@ -249,7 +249,9 @@ def test_generated_axis_identity_is_independent_of_matching_and_plan_order() -> 
     with EvaluationContext():
         original = realize_generated_plan(plan, PYTHON_BACKEND, lambda _: _independent_strategy)
         reordered = realize_generated_plan(
-            dataclasses.replace(plan, blocks=(second, rematched, finish)), PYTHON_BACKEND, lambda _: _independent_strategy
+            dataclasses.replace(plan, blocks=(second, rematched, finish)),
+            PYTHON_BACKEND,
+            lambda _: _independent_strategy,
         )
         assert isinstance(original, GeneratedPlan)
         assert isinstance(reordered, GeneratedPlan)
