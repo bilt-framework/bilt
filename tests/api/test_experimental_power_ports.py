@@ -8,6 +8,7 @@ import pytest
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.experimental import (
     assess_power_ports,
+    audit_plan_conservation,
     discover_bond_elements,
     discover_power_ports,
     inspect_plan_conservation,
@@ -360,3 +361,33 @@ def test_inspects_motor_power_certificate_across_acausal_plans() -> None:
     assert checks[0].coverage == "partial"
     assert checks[0].missing_ports == frozenset({"torque"})
     assert checks[0].proof == "not_established"
+
+
+
+def test_audit_motor_reports_unavailable_balance_without_changing_result() -> None:
+    model = Implementation(Motor, [back_emf, motor_torque])
+    inputs = {"motor_constant": 2.0 * (volt * second), "current": 3.0 * ampere}
+    report = audit_plan_conservation(model, inputs, "torque")
+    assert report.result == 6.0 * (newton * meter)
+    assert report.audit_targets == ("angular_velocity", "voltage")
+    checks = tuple(check for check in report.checks if check.origin == "GY")
+    assert len(checks) == 1
+    assert checks[0].assessment.status == "unavailable"
+    assert checks[0].assessment.reason
+    assert set(report.unavailable) == {"angular_velocity", "voltage"}
+
+
+def test_audit_motor_evaluates_missing_conjugate_quantity() -> None:
+    model = Implementation(Motor, [back_emf, motor_torque])
+    inputs = {
+        "motor_constant": 2.0 * (volt * second),
+        "current": 3.0 * ampere,
+        "angular_velocity": 4.0 * (fraction / second),
+    }
+    report = audit_plan_conservation(model, inputs, "torque")
+    assert report.result == 6.0 * (newton * meter)
+    assert report.audit_targets == ("voltage",)
+    checks = tuple(check for check in report.checks if check.origin == "GY")
+    assert len(checks) == 1
+    assert checks[0].assessment.status == "satisfied"
+    assert checks[0].assessment.relative_error == pytest.approx(0.0, abs=1e-12)

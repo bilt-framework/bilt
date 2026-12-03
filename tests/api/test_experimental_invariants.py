@@ -7,7 +7,9 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
+from bilt._backend._python import PYTHON_BACKEND
 from bilt.experimental import (
+    audit_plan_conservation,
     discover_linear_invariants,
     discover_verified_invariants,
     inspect_plan_conservation,
@@ -163,3 +165,52 @@ def test_available_values_are_not_evidence_of_a_selected_equation() -> None:
     assert not report.selected_equations
     assert report.checks[0].coverage == "complete"
     assert report.checks[0].proof == "not_established"
+
+
+
+def test_audit_extends_only_missing_balance_quantities() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    inputs = {"power_in": 100.0 * watt, "efficiency": 0.8 * fraction}
+    report = audit_plan_conservation(model, inputs, "power_out")
+    assert report.result == model.evaluate(inputs, "power_out", PYTHON_BACKEND)
+    assert report.original_values.keys() == {"power_out"}
+    assert report.audit_targets == ("heat",)
+    assert report.additional_values.keys() == {"heat"}
+    assert len(report.checks) == 1
+    check = report.checks[0]
+    assert check.original_missing_ports == frozenset({"heat"})
+    assert check.assessment.status == "satisfied"
+    assert check.assessment.relative_error == pytest.approx(0.0, abs=1e-12)
+    assert check.assessment.sources == {"power_in": "input", "power_out": "computed", "heat": "computed"}
+
+
+def test_audit_does_not_solve_when_all_balance_values_are_supplied() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    inputs = {"power_in": 100.0 * watt, "power_out": 80.0 * watt, "heat": 15.0 * watt}
+    report = audit_plan_conservation(model, inputs, "power_out")
+    assert report.result == inputs["power_out"]
+    assert report.audit_targets == ()
+    assert not report.additional_values
+    check = report.checks[0]
+    assert check.assessment.status == "violated"
+    assert set(check.assessment.sources.values()) == {"input"}
+
+
+def test_audit_keeps_observations_out_of_the_solver() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    inputs = {"power_in": 100.0 * watt, "efficiency": 0.8 * fraction}
+    report = audit_plan_conservation(model, inputs, "power_out", observations={"heat": 15.0 * watt})
+    assert report.result == model.evaluate(inputs, "power_out", PYTHON_BACKEND)
+    assert report.audit_targets == ()
+    assert not report.additional_values
+    assert report.checks[0].assessment.status == "violated"
+    assert report.checks[0].assessment.sources["heat"] == "observation"
+
+
+def test_reverse_audit_preserves_requested_efficiency_dependent_power() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    inputs = {"power_out": 80.0 * watt, "efficiency": 0.8 * fraction}
+    report = audit_plan_conservation(model, inputs, "power_in")
+    assert report.result == model.evaluate(inputs, "power_in", PYTHON_BACKEND)
+    assert report.audit_targets == ("heat",)
+    assert report.checks[0].assessment.status == "satisfied"
