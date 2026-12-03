@@ -17,7 +17,9 @@ class AlignmentPlan:
 
 def generate_alignment_plan(inputs: dict[str, object]) -> AlignmentPlan:
     tensor_inputs = {
-        input_name: input_value.domain for input_name, input_value in inputs.items() if isinstance(input_value, _TensorBase)
+        input_name: input_value.domain
+        for input_name, input_value in inputs.items()
+        if isinstance(input_value, _TensorBase)
     }
 
     return generate_domain_alignment_plan(tensor_inputs, current_evaluation().canonical_order)
@@ -25,7 +27,6 @@ def generate_alignment_plan(inputs: dict[str, object]) -> AlignmentPlan:
 
 def generate_domain_alignment_plan(domains: Mapping[str, Domain], canonical_order: Domain) -> AlignmentPlan:
     """Plan positional alignment from symbolic domains alone, without concrete extents."""
-
     target_to_source_dim_mappings: dict[str, tuple[int | None, ...]] = {}
 
     for tensor_name, domain in domains.items():

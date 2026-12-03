@@ -7,12 +7,12 @@ import typing
 import numpy as np
 
 from bilt.core._errors import BiltDomainBindingError, BiltDomainRegistryLockedError
-from bilt.symbolic._axes import CoordinateAxis
+from bilt.symbolic._axes import Axis, CoordinateAxis
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Coordinate
     from bilt.symbolic._domains import Domain
 
 
