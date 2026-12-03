@@ -29,7 +29,9 @@ def answer(x: float, y: float) -> float:
     return x * y
 
 
-@pytest.mark.parametrize("p,q,x,y", ((10.0, 0.0, 2.0, 2.0), (-30.0, 0.0, -3.0, -3.0), (12.0, 2.0, 2.0, 4.0)))
+@pytest.mark.parametrize(
+    ("p", "q", "x", "y"), ((10.0, 0.0, 2.0, 2.0), (-30.0, 0.0, -3.0, -3.0), (12.0, 2.0, 2.0, 4.0))
+)
 def test_automatic_nonlinear_solve(p: float, q: float, x: float, y: float) -> None:
     with PYTHON_BACKEND, Implementation(Pair, [cubic, difference, answer]):
         model = Pair(p=p, q=q)
@@ -62,9 +64,11 @@ def test_constant_block_without_supplied_inputs() -> None:
         x: float = field()
         y: float = field()
 
+    supplied_total = 10.0
+
     @equation
     def first(x: float, y: float) -> bool:
-        return x * x * x + y == 10.0
+        return x * x * x + y == supplied_total
 
     @equation
     def second(x: float, y: float) -> bool:
