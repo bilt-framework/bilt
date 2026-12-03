@@ -294,17 +294,15 @@ class CausalizationStructuralAnalyzer:
         self._prefer_child_producers(graph, available, targets[0])
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
         last_error: Exception | None = None
-        initial_cardinality: int | None = None
         yielded = False
         # Bound candidate exploration; the existing single-output route
         # remains the correctness-preserving fallback for unsupported sets.
-        for index, assignments in enumerate(search.candidate_assignments(graph, self._failures, output=None)):
+        candidates = search.candidate_assignments(
+            graph, self._failures, output=None, preserve_cardinality=maximum_only
+        )
+        for index, assignments in enumerate(candidates):
             if index >= 24:  # noqa: PLR2004 - bound joint matching search
                 break
-            if initial_cardinality is None:
-                initial_cardinality = len(assignments)
-            if maximum_only and len(assignments) != initial_cardinality:
-                continue
             try:
                 blocks = planning.plan_blocks_many(assignments, available, targets, backend=self.backend)
             except BiltAnalysisError as error:

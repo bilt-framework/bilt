@@ -252,3 +252,24 @@ def test_constrained_planning_exposes_exact_derived_shortcut_without_using_it() 
     assert route.weights == {"electric": Fraction(1), "thermal": Fraction(1)}
     assert route.dependencies == frozenset({"power_in", "heat"})
     assert route.potentially_omitted_ports == frozenset({"efficiency"})
+
+
+@equation
+def balance(power_in: Power, power_out: Power, heat: Power) -> bool:
+    return power_in == power_out + heat
+
+
+@equation
+def proportional_loss(power_out: Power, heat: Power, efficiency: Efficiency) -> bool:
+    return heat == power_out * efficiency
+
+
+def test_constrained_planning_examines_alternative_maximum_matchings() -> None:
+    model = Implementation(Converter, [balance, proportional_loss])
+    inputs: dict[str, object] = {"power_in": 100.0 * watt, "efficiency": 0.25 * fraction}
+    report = compare_conservation_plans(model, inputs, "power_out")
+    assert report.scored_candidates >= 2
+    assert report.minimal.computed_ports == report.scored.computed_ports == 2
+    assert report.scored.cyclic_blocks == 1
+    assert report.scored.established
+    assert report.require_result() == model.evaluate(inputs, "power_out", PYTHON_BACKEND)
