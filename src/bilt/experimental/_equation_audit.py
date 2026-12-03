@@ -112,10 +112,9 @@ def _check_equation(  # noqa: PLR0913
         return EquationCheck(name, "unavailable", None, independent, reason)
 
     values = {port: present[port] for port in equation.__bilt_parameters__}
+    if not all(isinstance(value, (int, float, _Quantity)) for value in values.values()):
+        return EquationCheck(name, "unavailable", None, independent, "Only scalar numbers or quantities are supported.")
     try:
-        if not all(isinstance(value, (int, float, _Quantity)) for value in values.values()):
-            message = "Only scalar numbers or quantities are supported."
-            raise ValueError(message)
         validate_inputs(name, implementation._port_declarations, values)  # noqa: SLF001
         lowered = lower_inputs(values)
         left = _evaluate_side(tree.left, lowered, backend)
