@@ -42,13 +42,21 @@ type BlockRealizationKey = tuple[
 ]
 
 
+type BlockRealizer = collections.abc.Callable[
+    [PlanBlock, Backend, dict[str, Domain], str, dict[BlockRealizationKey, BlockRealizationFailure] | None],
+    tuple[tuple[BackendCallable, ...], dict[str, Domain]] | BlockRealizationFailure,
+]
+
+
 def realize_plan(
     plan: AnalysisPlan,
     backend: Backend,
     *,
     block_failures: dict[BlockRealizationKey, BlockRealizationFailure] | None = None,
+    block_realizer: BlockRealizer | None = None,
 ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
-    """Realise ordered direct steps and supported linear blocks."""
+    """Realise ordered direct steps and supported coupled blocks."""
+    realize_block = block_realizer or _realize_cyclic_with_domains
     symbol_domains = plan.request.input_domains.copy()
     intermediates = []
     outputs: list[BackendOutput] = []
@@ -58,7 +66,7 @@ def realize_plan(
             names = {mangle_name(step.output) for step in plan.steps} | set(map(mangle_name, plan.inputs))
             while name in names:
                 name += "_"
-            realized = _realize_cyclic_with_domains(block, backend, symbol_domains, name, block_failures)
+            realized = realize_block(block, backend, symbol_domains, name, block_failures)
             if isinstance(realized, BlockRealizationFailure):
                 return realized
             callables, resolved = realized
