@@ -102,25 +102,28 @@ def _plan_settled_blocks(
 
     blocks = ordered_blocks(graph)
     for block in blocks:
-        if not block.is_cyclic:
-            continue
-        try:
-            extract_supported_linear_block(block)
-        except BiltLinearBlockError as error:
-            if allow_nonlinear:
-                try:
-                    extract_nonlinear_block(block)
-                except (BiltNonlinearBlockError, BiltLinearBlockError):
-                    pass
-                else:
-                    continue
-            if joint:
-                msg = f"Unsupported coupled multi-output block {sorted(block.outputs)!r}: {error}"
-            else:
-                outputs = ", ".join(sorted(block.outputs))
-                msg = (
-                    f"Execution of coupled blocks is not yet supported for this formulation. "
-                    f"Required computations: {outputs}. {error}"
-                )
-            raise BiltExecutionPlanError(msg) from error
+        if block.is_cyclic:
+            _validate_coupled_block(block, joint=joint, allow_nonlinear=allow_nonlinear)
     return blocks
+
+
+def _validate_coupled_block(block: PlanBlock, *, joint: bool, allow_nonlinear: bool) -> None:
+    try:
+        extract_supported_linear_block(block)
+    except BiltLinearBlockError as error:
+        if allow_nonlinear:
+            try:
+                extract_nonlinear_block(block)
+            except (BiltNonlinearBlockError, BiltLinearBlockError):
+                pass
+            else:
+                return
+        if joint:
+            msg = f"Unsupported coupled multi-output block {sorted(block.outputs)!r}: {error}"
+        else:
+            outputs = ", ".join(sorted(block.outputs))
+            msg = (
+                f"Execution of coupled blocks is not yet supported for this formulation. "
+                f"Required computations: {outputs}. {error}"
+            )
+        raise BiltExecutionPlanError(msg) from error
