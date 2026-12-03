@@ -5,7 +5,7 @@ import dataclasses
 import typing
 
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
-from bilt.symbolic._atoms import IndexOpType, NamedAxisType, ReductionOpType, SymbolType
+from bilt.symbolic._atoms import GROUP_SUM, IndexOpType, NamedAxisType, ReductionOpType, SymbolType
 from bilt.symbolic._axes import CoordinateSelection
 from bilt.symbolic._domains import Domain
 
@@ -244,7 +244,9 @@ class _AxisCompiler:
         return result
 
     def _selection_presence(self, tree: Tree, value: _Presence) -> _Presence:
-        if tree.head.atom_type is IndexOpType and isinstance(tree.args[2].head.value, CoordinateSelection):
+        if (tree.head.atom_type is IndexOpType or tree.head is GROUP_SUM) and isinstance(
+            tree.args[2].head.value, CoordinateSelection
+        ):
             selection = tree.args[2].head.value
             if selection.axis not in self.available:
                 message = "Coordinate selection result axis must be present in the block inputs."

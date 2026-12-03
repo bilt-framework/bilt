@@ -59,20 +59,20 @@ def connectivity(
 
 
 @equation
-def cell_physics(temperature_in: CellValues, temperature_out: OutValues, wall: CellValues, eta: float) -> bool:
-    return temperature_out == (temperature_in + eta * (wall - temperature_in)).sel(CELL, IDENTITY)
+def cell_physics(temperature_in: CellValues, temperature_out: OutValues, wall: OutValues, eta: float) -> bool:
+    return temperature_out == temperature_in.sel(CELL, IDENTITY) + eta * (wall - temperature_in.sel(CELL, IDENTITY))
 
 
 @equation
 def heat_transfer(
-    heat: CellValues, temperature_in: CellValues, wall: CellValues, eta: float, capacity_rate: float
+    heat: CellValues, temperature_in: CellValues, wall: OutValues, eta: float, capacity_rate: float
 ) -> bool:
-    return heat == capacity_rate * eta * (wall - temperature_in)
+    return heat == capacity_rate * eta * (wall.sel(OUT, tensor(CELL_LABELS, over=CELL)) - temperature_in)
 
 
 @equation
-def outlet_boundary(outlet: float, temperature_out: OutValues) -> bool:
-    return outlet == temperature_out.isel(OUT, -1)
+def outlet_boundary(outlet: float, inlet: float, heat: CellValues, capacity_rate: float) -> bool:
+    return outlet == inlet + heat.sum(CELL) / capacity_rate
 
 
 class PipeBoundaries(typing.TypedDict, total=False):
@@ -94,7 +94,7 @@ def test_native_pipe(backend: Backend, reverse: bool) -> None:
         boundaries: PipeBoundaries = {"outlet": 348.8} if reverse else {"inlet": 300.0}
         result = Pipe(
             **boundaries,
-            wall=tensor([400.0, 400.0, 400.0], over=CELL),
+            wall=tensor([400.0, 400.0, 400.0], over=OUT),
             interior=tensor([0.0, 1.0, 1.0], over=CELL),
             boundary=tensor([1.0, 0.0, 0.0], over=CELL),
             eta=0.2,
@@ -110,50 +110,105 @@ def test_native_pipe(backend: Backend, reverse: bool) -> None:
 
 NODE = axis("node")
 BRANCH = axis("branch")
-START = tensor({"R1": "supply", "R2": "supply", "R3": "left", "R4": "right", "R5": "left"}, over=BRANCH)
-END = tensor({"R5": "right", "R4": "ground", "R3": "ground", "R2": "right", "R1": "left"}, over=BRANCH)
+NodeValues = typing.Annotated[Tensor, domain(NODE)]
+BranchValues = typing.Annotated[Tensor, domain(BRANCH)]
+
+START = tensor(
+    {
+        "upper_left": "supply",
+        "lower_left": "left_midpoint",
+        "upper_right": "supply",
+        "lower_right": "right_midpoint",
+        "galvanometer": "left_midpoint",
+    },
+    over=BRANCH,
+)
+END = tensor(
+    {
+        "galvanometer": "right_midpoint",
+        "lower_right": "ground",
+        "upper_right": "right_midpoint",
+        "lower_left": "ground",
+        "upper_left": "left_midpoint",
+    },
+    over=BRANCH,
+)
 
 
 @system
-class Network(metaclass=Interface):
+class WheatstoneBridge(metaclass=Interface):
     potential: Tensor = field()
+    injection: Tensor = field()
     voltage: Tensor = field()
     resistance: Tensor = field()
     current: Tensor = field()
+    terminal_mask: Tensor = field()
+    interior_mask: Tensor = field()
+    terminal_potential: Tensor = field()
 
 
 @equation
-def network_voltage(potential: Tensor, voltage: Tensor) -> bool:
+def voltage_difference(potential: NodeValues, voltage: BranchValues) -> bool:
     return voltage == potential.sel(NODE, START) - potential.sel(NODE, END)
 
 
 @equation
-def network_current(voltage: Tensor, resistance: Tensor, current: Tensor) -> bool:
+def ohms_law(voltage: BranchValues, resistance: BranchValues, current: BranchValues) -> bool:
     return voltage == resistance * current
 
 
-@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
-def test_native_arbitrary_network(backend: Backend) -> None:
-    with backend, Implementation(Network, [network_voltage, network_current]):
-        result = Network(
-            potential=tensor({"supply": 10.0, "left": 6.0, "right": 4.0, "ground": 0.0}, over=NODE),
-            resistance=tensor({"R1": 2.0, "R2": 3.0, "R3": 2.0, "R4": 4.0, "R5": 1.0}, over=BRANCH),
-        )
-        current = result.current
-        assert current.coordinate_axes == (coordinate_axis(BRANCH, ("R1", "R2", "R3", "R4", "R5")),)
-        branch_current = dict(zip(current.coordinate_axes[0].coordinates, current.values.tolist(), strict=True))
-        assert branch_current == pytest.approx({"R1": 2.0, "R2": 2.0, "R3": 3.0, "R4": 1.0, "R5": 2.0})
+@equation
+def current_balance(injection: NodeValues, current: BranchValues) -> bool:
+    return injection == current.sum(BRANCH, group_by=START, into=NODE) - current.sum(BRANCH, group_by=END, into=NODE)
 
-        # Independent Kirchhoff current balance: outgoing minus incoming.
-        # Replace with grouped sum in the model once that operation is supported.
-        injection = {
-            "supply": branch_current["R1"] + branch_current["R2"],
-            "left": branch_current["R3"] + branch_current["R5"] - branch_current["R1"],
-            "right": branch_current["R4"] - branch_current["R2"] - branch_current["R5"],
-            "ground": -branch_current["R3"] - branch_current["R4"],
-        }
-        assert injection == pytest.approx({"supply": 4.0, "left": 3.0, "right": -3.0, "ground": -4.0})
-        assert sum(injection.values()) == pytest.approx(0.0)
+
+@equation
+def terminal_conditions(
+    potential: NodeValues,
+    injection: NodeValues,
+    terminal_mask: NodeValues,
+    interior_mask: NodeValues,
+    terminal_potential: NodeValues,
+) -> bool:
+    """At terminals fix potential; at interior nodes impose zero injection."""
+    # Dimensionless numerical example; in a unit-bearing model the voltage
+    # residual must be scaled by a nonzero conductance at the terminals.
+    return terminal_mask * (potential - terminal_potential) + interior_mask * injection == 0.0
+
+
+@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
+@pytest.mark.parametrize("balanced", (False, True), ids=("unbalanced", "balanced"))
+def test_wheatstone_bridge(backend: Backend, balanced: bool) -> None:
+    with backend, Implementation(WheatstoneBridge, [voltage_difference, ohms_law, current_balance, terminal_conditions]):
+        bridge = WheatstoneBridge(
+            resistance=tensor(
+                {
+                    "upper_left": 100.0,
+                    "lower_left": 200.0,
+                    "upper_right": 150.0,
+                    "lower_right": 300.0 if balanced else 250.0,
+                    "galvanometer": 50.0,
+                },
+                over=BRANCH,
+            ),
+            terminal_mask=tensor({"supply": 1.0, "left_midpoint": 0.0, "right_midpoint": 0.0, "ground": 1.0}, over=NODE),
+            interior_mask=tensor({"supply": 0.0, "left_midpoint": 1.0, "right_midpoint": 1.0, "ground": 0.0}, over=NODE),
+            terminal_potential=tensor(
+                {"supply": 10.0, "left_midpoint": 0.0, "right_midpoint": 0.0, "ground": 0.0}, over=NODE
+            ),
+        )
+        if balanced:
+            expected_potential = [10.0, 20 / 3, 20 / 3, 0.0]
+            expected_current = [1 / 30, 1 / 30, 1 / 45, 1 / 45, 0.0]
+            supplied = 1 / 18
+        else:
+            expected_potential = [10.0, 660 / 101, 650 / 101, 0.0]
+            expected_current = [7 / 202, 33 / 1010, 12 / 505, 13 / 505, 1 / 505]
+            supplied = 59 / 1010
+        np.testing.assert_allclose(bridge.potential.values, expected_potential, atol=1e-7)
+        np.testing.assert_allclose(bridge.current.values, expected_current, atol=1e-7)
+        np.testing.assert_allclose(bridge.injection.values, [supplied, 0.0, 0.0, -supplied], atol=1e-7)
+        assert np.sum(bridge.injection.values) == pytest.approx(0.0, abs=1e-7)
 
 
 SPECIES = axis("species")

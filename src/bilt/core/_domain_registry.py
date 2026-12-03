@@ -117,6 +117,22 @@ class DomainRegistry:
             raise BiltDomainBindingError(message)
         return tuple(positions[label] for label in target.coordinates)
 
+    def reference_positions(
+        self, source: Axis, reference_axis: Axis, references: tuple[Coordinate, ...], labels: CoordinateAxis | None
+    ) -> tuple[int, ...]:
+        """Resolve known labels in the reference tensor's evaluation order."""
+        if len(references) != self.size(reference_axis):
+            message = f"Expected one coordinate reference per element of {reference_axis!s}."
+            raise BiltDomainBindingError(message)
+        if labels is not None:
+            references = tuple(references[index] for index in self.alignment_positions(labels))
+        coordinates = self.axis(source).coordinates
+        positions = {label: index for index, label in enumerate(coordinates)}
+        if len(positions) != len(coordinates):
+            message = f"Axis {source!s} has duplicate coordinate labels."
+            raise BiltDomainBindingError(message)
+        return tuple(positions[label] if label in positions else self.position(source, label) for label in references)
+
     def coordinate_axes(self, domain: Domain) -> tuple[CoordinateAxis, ...]:
         """Return the labelled bindings belonging to a tensor domain."""
         return tuple(

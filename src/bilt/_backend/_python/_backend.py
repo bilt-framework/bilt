@@ -25,6 +25,15 @@ def _isel(
     return np.take(value, [index], axis=axis)
 
 
+def _group_sum(
+    value: np.ndarray, positions: tuple[int, ...], *, axis: int, target_axis: int, size: int
+) -> np.ndarray:
+    moved = np.moveaxis(value, axis, 0)
+    result = np.zeros((size, *moved.shape[1:]), dtype=moved.dtype)
+    np.add.at(result, np.asarray(positions, dtype=int), moved)
+    return np.swapaxes(np.moveaxis(result, 0, axis), axis, target_axis)
+
+
 class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignmentMixin):
     """Python backend implementation of the Bilt backend interface."""
 
@@ -35,6 +44,7 @@ class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignm
         }
         self.intrinsic_bindings = PythonIntrinsicBindings(
             isel=_isel,
+            group_sum=_group_sum,
             mean=np.mean,
             sum=np.sum,
             min=np.min,

@@ -3,7 +3,7 @@
 Related: #430, #520, #602. The principle is one way to declare physical
 relationships: ordinary equations. No public map or connector class is needed.
 
-```python
+```python exec="off"
 CELL = axis("cell")
 FACE = axis("face")
 upstream = tensor({"cell_1": "inlet", "cell_2": "junction_1", "cell_3": "junction_2"}, over=CELL)
@@ -26,7 +26,7 @@ It does not support a selector supplied as a system field yet: runtime
 topology needs to be known before planning and included in cache identity.
 The full ordinary tensor constructor is unchanged, including NumPy's usual
 dtype coercion rules. Direct coordinate-axis evaluation (#520), regular
-offset descriptors, general boundary subsets and grouped sum remain open.
+offset descriptors, general boundary subsets remain open.
 Joint inverse execution can still allocate dense linear blocks; this is not
 a sparse solver or a compiler-generated scan.
 
@@ -35,8 +35,7 @@ connections, repeated labels and independent sweep axes. They probe forward
 and inverse pipe solving, and a 10,000-coordinate dependency query.
 Each engineering model is defined once; independent numerical references
 check the expected pipe and circuit results and chemical conservation.
-Grouped circuit conservation remains a reference calculation until grouped
-sum is implemented.
+The Wheatstone bridge now probes grouped current balance and unknown node potentials.
 
 ```sh
 uv run pytest tests/api/test_tensors.py tests/api/test_coordinate_selection.py tests/api/test_connectivity.py -q
@@ -55,3 +54,21 @@ than assumed to have identical insertion order. Unlabelled arrays remain
 positional. Nested dictionaries and partial label sets are not supported
 by this increment. If no model input supplies the result axis, it must
 still be bound explicitly.
+
+
+## Grouped summation
+
+```python exec="off"
+@equation
+def current_balance(injection: Tensor, current: Tensor) -> bool:
+    return injection == (
+        current.sum(BRANCH, group_by=start, into=NODE)
+        - current.sum(BRANCH, group_by=end, into=NODE)
+    )
+```
+
+Group references use the same captured named tensors as selection. The
+destination domain must be bound; unreferenced nodes receive zero. The
+numerical operator is scatter-add, the transpose of gather. The coupled
+linear solver still uses a dense basis; this does not establish sparse
+inverse execution.

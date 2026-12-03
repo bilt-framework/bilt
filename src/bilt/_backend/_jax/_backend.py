@@ -39,6 +39,15 @@ def _isel(
     return jnp.take(value, jnp.asarray(index)[None], axis=axis)
 
 
+def _group_sum(
+    value: jax.Array, positions: tuple[int, ...], *, axis: int, target_axis: int, size: int
+) -> jax.Array:
+    moved = jnp.moveaxis(value, axis, 0)
+    result = jnp.zeros((size, *moved.shape[1:]), dtype=moved.dtype)
+    result = result.at[jnp.asarray(positions, dtype=int)].add(moved)
+    return jnp.swapaxes(jnp.moveaxis(result, 0, axis), axis, target_axis)
+
+
 def _solve_linear(
     matrix: object,
     rhs: object,
@@ -85,6 +94,7 @@ class JAXBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignment
         }
         self.intrinsic_bindings = PythonIntrinsicBindings(
             isel=_isel,
+            group_sum=_group_sum,
             mean=jnp.mean,
             sum=jnp.sum,
             min=jnp.min,

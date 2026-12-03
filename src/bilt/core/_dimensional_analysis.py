@@ -68,7 +68,7 @@ def _dimensionality_at(tree: Tree, operands: list[Dimension | None]) -> Dimensio
             return _shared(operands[1:])
         case ops.ADD | ops.NEG | ops.MEAN | ops.SUM | ops.MIN | ops.MAX:
             return _shared(operands)
-        case ops.ISEL | ops.SEL:
+        case ops.ISEL | ops.SEL | ops.GROUP_SUM:
             return operands[0]
         case ops.PROD:
             return _reduced_product(operands[0])
@@ -176,7 +176,7 @@ def _absoluteness_operation(equation_name: str, tree: Tree, operands: list[froze
             return functools.reduce(functools.partial(_sum_readings, equation_name), operands)
         case ops.MEAN | ops.MIN | ops.MAX | ops.ISEL | ops.SEL:
             return operands[0]
-        case ops.SUM:
+        case ops.SUM | ops.GROUP_SUM:
             return _summed_along_an_axis(equation_name, operands[0])
         case _:
             return _EITHER
