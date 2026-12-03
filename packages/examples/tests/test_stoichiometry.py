@@ -24,7 +24,7 @@ SPECIES_ORDER = ("CH4", "H2", "O2", "N2", "CO2", "H2O")
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 @pytest.mark.parametrize(
     ("hydrogen", "methane_conversion", "hydrogen_conversion"),
-    [(0.0, 1.0, 1.0), (1.0, 1.0, 1.0), (1.0, 0.75, 0.5)],
+    ((0.0, 1.0, 1.0), (1.0, 1.0, 1.0), (1.0, 0.75, 0.5)),
     ids=("methane", "blend", "partial-conversion"),
 )
 def test_combustor(
@@ -77,4 +77,5 @@ def test_combustor(
     }
     for counts in atoms.values():
         assert np.dot(counts, actual) == pytest.approx(np.dot(counts, list(inlet.values())), rel=1e-6)
-    assert np.all(actual >= -1e-6)
+    tolerance = 1e-6
+    assert np.all(actual >= -tolerance)

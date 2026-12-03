@@ -105,3 +105,33 @@ inert; the oxygen feed must be sufficient for the specified conversions.
 The fixed heat capacities are illustrative: no equilibrium, dissociation,
 kinetics, heat loss or oxygen-limited conversion is modelled. Temperature
 is a first-order estimate, not a design-grade flame temperature.
+
+## Further engineering examples
+
+The examples are importable models, not scripts that calculate the answers
+outside Bilt. Each has a NumPy and JAX acceptance test using analytical
+or independent numerical references.
+
+| Module | Capability | Reference |
+| --- | --- | --- |
+| truss.py | Vector gather, dot products, scatter, elastic coupled equilibrium | Three-member pinned/roller truss; forces +3.75, -6.25, -6.25 kN; support reactions 5 kN each |
+| aircraft_mission.py | Acausal sequential state recurrence | 10,000 kg takeoff, 8,464.5 kg landing; forward and inverse |
+| heat_conduction.py | Discretised local flux and interior/terminal constraints | Linear temperature profile and a uniformly heated discrete rod |
+| supply_chain.py | Many-to-many weighted allocations | 160 units delivered; 432 emissions units |
+| gear_train.py | Signed speed and torque relationships and opposite propagation directions | 100, -50, 20 rad/s; 200 W conserved |
+| lifting_line.py | Dense non-local Fourier contraction and coupled solving | Elliptic analytic solution and rectangular-wing collocation residual |
+
+The truss assumes small displacement, pin-jointed axial members and linear
+elasticity. The mission uses prescribed mass fractions, not aerodynamic
+performance. The conduction model uses constant link conductance; the
+supply chain uses prescribed normalised shares, not optimisation. Gears
+are ideal and lossless, and lifting-line assumes inviscid attached flow,
+linear sectional lift and a three-mode discretisation. Numerical values are
+in stated coherent engineering units, without quantity annotations.
+
+The lifting-line equations explicitly relabel one set of collocation
+rows onto the mode axis to match the existing joint solver's domain
+layout requirements. This is a prototype workaround, not a general
+collocation API. Truss, heat and bridge boundary masks similarly expose
+the need for independent coordinate-level constraints. The acceptance
+tests are not yet verified. No solver fallback is used.

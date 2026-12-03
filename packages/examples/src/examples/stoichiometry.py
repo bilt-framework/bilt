@@ -77,7 +77,7 @@ def reaction_heat(heat_release: float, extent: Tensor, heat_of_reaction: Tensor)
 
 
 @equation
-def energy_balance(
+def energy_balance(  # noqa: PLR0913, PLR0917
     inlet: Tensor,
     outlet: Tensor,
     molar_cp: Tensor,
