@@ -87,7 +87,6 @@ def test_unavailable_terms_are_reported() -> None:
     assert next(item for item in report.checks if item.name == "unattainable").status == "unavailable"
 
 
-
 def test_scalar_quantity_audit() -> None:
     @system
     class Demo(metaclass=Interface):
