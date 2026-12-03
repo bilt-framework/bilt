@@ -34,7 +34,6 @@ from bilt.units import (
     second,
 )
 
-
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
 
