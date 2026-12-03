@@ -33,7 +33,7 @@ def realize_nonlinear_block(
     if any(known[name] != scalar for name in nonlinear.inputs):
         message = "Nonlinear prototype requires scalar inputs."
         raise BiltNonlinearBlockError(message)
-    domains = {name: scalar for name in (*nonlinear.unknowns, *nonlinear.inputs)}
+    domains = dict.fromkeys((*nonlinear.unknowns, *nonlinear.inputs), scalar)
     parameters = tuple(map(mangle_name, domains))
 
     class Names(ast.NodeTransformer):
@@ -41,10 +41,10 @@ def realize_nonlinear_block(
             node.id = mangle_name(node.id)
             return node
 
-    rows = []
+    rows: list[typing.Callable[..., object]] = []
     try:
         for index, row in enumerate(nonlinear.rows):
-            expressions = []
+            expressions: list[ast.expr] = []
             for side in row:
                 lowered = lower_expression(
                     Expr(side), symbol_domains=domains, canonical_order=current_evaluation().canonical_order
