@@ -43,15 +43,19 @@ class AuditReport:
     checks: tuple[EquationCheck, ...]
 
 
+def _evaluate_leaf(tree: Tree, values: Mapping[str, object]) -> object:
+    if tree.head.atom_type is SymbolType:
+        return values[str(tree.head.value)]
+    if tree.head.atom_type in (IntType, FloatType):
+        return tree.head.value
+    message = f"Unsupported literal {tree.head!r}."
+    raise ValueError(message)
+
+
 def _evaluate_expr(tree: Tree, values: Mapping[str, object]) -> object:  # noqa: PLR0911
     """Evaluate the supported scalar arithmetic subset of a Bilt expression tree."""
     if tree.is_leaf:
-        if tree.head.atom_type is SymbolType:
-            return values[str(tree.head.value)]
-        if tree.head.atom_type in (IntType, FloatType):
-            return tree.head.value
-        message = f"Unsupported literal {tree.head!r}."
-        raise ValueError(message)
+        return _evaluate_leaf(tree, values)
 
     args = tuple(_evaluate_expr(child, values) for child in tree.args)
     if tree.head is ADD:
