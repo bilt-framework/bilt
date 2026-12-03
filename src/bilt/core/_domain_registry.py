@@ -7,12 +7,12 @@ import typing
 import numpy as np
 
 from bilt.core._errors import BiltDomainBindingError, BiltDomainRegistryLockedError
-from bilt.symbolic._axes import CoordinateAxis
+from bilt.symbolic._axes import Axis, CoordinateAxis
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Coordinate
     from bilt.symbolic._domains import Domain
 
 
@@ -48,6 +48,14 @@ class DomainRegistry:
         if self._locked_against_new_axes:
             raise BiltDomainRegistryLockedError
         self._bindings[named_axis] = None
+
+    def reserve_generated_axis(self) -> Axis:
+        """Allocate a fresh axis in this registry's deterministic reservation order."""
+        index = 0
+        while (named_axis := Axis(f"__bilt_generated_{index}")) in self._bindings:
+            index += 1
+        self.reserve_axis(named_axis)
+        return named_axis
 
     def bind(self, value: object) -> None:
         """Bind any domain information exposed by a value."""
