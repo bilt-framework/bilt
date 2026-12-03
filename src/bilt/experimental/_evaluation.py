@@ -3,6 +3,7 @@
 import math
 from typing import TYPE_CHECKING, Literal
 
+from bilt._base_error import BiltError
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._system._input_validation import validate_inputs
 from bilt.core._system._lowering_and_lifting import lower_inputs
@@ -18,14 +19,17 @@ if TYPE_CHECKING:
 type ValueSource = Literal["input", "observation", "computed"]
 
 
-def retrieve_missing(
+def retrieve_missing(  # noqa: PLR0913
     implementation: Implementation,
     inputs: dict[str, object],
     values: dict[str, object],
     targets: tuple[str, ...],
     backend: Backend,
+    *,
+    recover_execution_errors: bool = False,
 ) -> dict[str, str]:
     """Use joint planning first, then isolate unavailable targets if necessary."""
+    recoverable = (BiltError, ArithmeticError) if recover_execution_errors else (BiltAnalysisError,)
     errors: dict[str, str] = {}
     if not targets:
         return errors
@@ -34,7 +38,7 @@ def retrieve_missing(
         values.update(
             implementation._evaluate_many_with_intermediates(inputs, targets, backend, cached=cached)  # noqa: SLF001
         )
-    except BiltAnalysisError:
+    except recoverable:
         for port in targets:
             if port in values:
                 continue
@@ -44,7 +48,7 @@ def retrieve_missing(
                         inputs, port, backend, cached={key: val for key, val in values.items() if key not in inputs}
                     )
                 )
-            except BiltAnalysisError as exc:
+            except recoverable as exc:
                 errors[port] = str(exc)
     return errors
 

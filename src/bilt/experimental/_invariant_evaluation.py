@@ -17,8 +17,8 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend import Backend
     from bilt.core._system._implementation import Implementation
-    from bilt.symbolic._algebra._polynomial import Monomial
-    from bilt.units import Quantity
+    from bilt.symbolic._algebra._polynomial import Monomial, Polynomial
+    from bilt.units import Dimension, Quantity
 
     from ._evaluation import ValueSource
     from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant
@@ -32,6 +32,18 @@ class InvariantTerm:
     coefficient: Fraction
     value: Quantity
     contribution: Quantity
+
+
+@dataclasses.dataclass(frozen=True)
+class PolynomialAssessment:
+    """Numerical result for an exact homogeneous polynomial."""
+
+    status: typing.Literal["satisfied", "violated", "unavailable"]
+    terms: tuple[InvariantTerm, ...]
+    residual: Quantity | None
+    relative_error: float | None
+    sources: dict[str, ValueSource]
+    reason: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -65,12 +77,12 @@ def _required(invariant: HomogeneousInvariant) -> set[str]:
 
 
 def _evaluate_terms(
-    invariant: HomogeneousInvariant, values: Mapping[str, float]
+    polynomial: Polynomial, dimension: Dimension, values: Mapping[str, float]
 ) -> tuple[tuple[InvariantTerm, ...], Quantity, float]:
-    unit = BASE_UNIT_SYSTEM.coherent_unit(invariant.dimension)
+    unit = BASE_UNIT_SYSTEM.coherent_unit(dimension)
     terms: list[InvariantTerm] = []
     contributions: list[float] = []
-    for factors, coefficient in sorted(invariant.identity.residual.coefficients.items()):
+    for factors, coefficient in sorted(polynomial.coefficients.items()):
         value = evaluate_scalar_product(factors, values)
         contribution = float(coefficient) * value
         if not math.isfinite(value) or not math.isfinite(contribution):
@@ -86,6 +98,31 @@ def _evaluate_terms(
     return tuple(terms), residual * unit, abs(residual) / scale if scale else 0.0
 
 
+def assess_polynomial_values(  # noqa: PLR0913, PLR0917
+    implementation: Implementation,
+    polynomial: Polynomial,
+    dimension: Dimension,
+    values: dict[str, object],
+    sources: dict[str, ValueSource],
+    errors: Mapping[str, str],
+    *,
+    rtol: float,
+) -> PolynomialAssessment:
+    """Assess a polynomial at existing values, without discovering or solving anything."""
+    required = {port for term in polynomial.coefficients for port in term}
+    provenance = {port: sources[port] for port in sorted(required & sources.keys())}
+    if missing := required - values.keys():
+        reason = "; ".join(f"{port}: {errors.get(port, 'Missing value.')}" for port in sorted(missing))
+        return PolynomialAssessment("unavailable", (), None, None, provenance, reason)
+    try:
+        lowered = lower_scalar_values(implementation, "invariant assessment", {port: values[port] for port in required})
+        terms, residual, relative_error = _evaluate_terms(polynomial, dimension, lowered)
+    except (BiltError, ArithmeticError, ValueError, TypeError, KeyError, NotImplementedError) as error:
+        return PolynomialAssessment("unavailable", (), None, None, provenance, str(error))
+    status: typing.Literal["satisfied", "violated"] = "satisfied" if relative_error <= rtol else "violated"
+    return PolynomialAssessment(status, terms, residual, relative_error, provenance)
+
+
 def _check(  # noqa: PLR0913
     implementation: Implementation,
     invariant: HomogeneousInvariant,
@@ -95,18 +132,12 @@ def _check(  # noqa: PLR0913
     *,
     rtol: float,
 ) -> InvariantCheck:
-    required = _required(invariant)
-    provenance = {port: sources[port] for port in sorted(required & sources.keys())}
-    if missing := required - values.keys():
-        reason = "; ".join(f"{port}: {errors.get(port, 'Missing value.')}" for port in sorted(missing))
-        return InvariantCheck(invariant, "unavailable", (), None, None, provenance, reason)
-    try:
-        lowered = lower_scalar_values(implementation, "invariant assessment", {port: values[port] for port in required})
-        terms, residual, relative_error = _evaluate_terms(invariant, lowered)
-    except (BiltError, ArithmeticError, ValueError, TypeError, KeyError, NotImplementedError) as error:
-        return InvariantCheck(invariant, "unavailable", (), None, None, provenance, str(error))
-    status: typing.Literal["satisfied", "violated"] = "satisfied" if relative_error <= rtol else "violated"
-    return InvariantCheck(invariant, status, terms, residual, relative_error, provenance)
+    result = assess_polynomial_values(
+        implementation, invariant.identity.residual, invariant.dimension, values, sources, errors, rtol=rtol
+    )
+    return InvariantCheck(
+        invariant, result.status, result.terms, result.residual, result.relative_error, result.sources, result.reason
+    )
 
 
 def assess_homogeneous_invariants(

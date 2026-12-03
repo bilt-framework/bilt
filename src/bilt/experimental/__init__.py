@@ -1,9 +1,16 @@
 """Experimental diagnostics for Bilt models; API is not yet stable."""
 
 from ._bond_elements import BondElementCandidate, BondElementDiscovery, discover_bond_elements
+from ._conservation_audit import ConservationAuditCheck, ConservationAuditReport, audit_plan_conservation
 from ._equation_audit import AuditReport, EquationCheck, audit_equations
 from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant, discover_homogeneous_invariants
-from ._invariant_evaluation import InvariantAssessment, InvariantCheck, InvariantTerm, assess_homogeneous_invariants
+from ._invariant_evaluation import (
+    InvariantAssessment,
+    InvariantCheck,
+    InvariantTerm,
+    PolynomialAssessment,
+    assess_homogeneous_invariants,
+)
 from ._invariants import LinearInvariant, discover_linear_invariants
 from ._plan_conservation import PlanConservationReport, PlanInvariantCoverage, inspect_plan_conservation
 from ._power_ports import (
@@ -20,6 +27,8 @@ __all__ = [
     "AuditReport",
     "BondElementCandidate",
     "BondElementDiscovery",
+    "ConservationAuditCheck",
+    "ConservationAuditReport",
     "EquationCheck",
     "HomogeneousDiscovery",
     "HomogeneousInvariant",
@@ -30,6 +39,7 @@ __all__ = [
     "LinearInvariant",
     "PlanConservationReport",
     "PlanInvariantCoverage",
+    "PolynomialAssessment",
     "PowerPortAssessment",
     "PowerPortCandidate",
     "PowerPortDiscovery",
@@ -37,6 +47,7 @@ __all__ = [
     "assess_homogeneous_invariants",
     "assess_power_ports",
     "audit_equations",
+    "audit_plan_conservation",
     "discover_bond_elements",
     "discover_homogeneous_invariants",
     "discover_linear_invariants",
