@@ -297,9 +297,7 @@ class CausalizationStructuralAnalyzer:
         yielded = False
         # Bound candidate exploration; the existing single-output route
         # remains the correctness-preserving fallback for unsupported sets.
-        candidates = search.candidate_assignments(
-            graph, self._failures, output=None, preserve_cardinality=maximum_only
-        )
+        candidates = search.candidate_assignments(graph, self._failures, output=None, preserve_cardinality=maximum_only)
         for index, assignments in enumerate(candidates):
             if index >= 24:  # noqa: PLR2004 - bound joint matching search
                 break
