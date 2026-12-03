@@ -93,7 +93,7 @@ def _matrix(
     for known in samples:
         try:
             lowered = lower_scalar_values(implementation, "invariant discovery", {port: known[port] for port in ports})
-        except (BiltError, ValueError, KeyError):
+        except BiltError, ValueError, KeyError:
             return None
         rows.append([lowered[port] for port in ports])
     return np.asarray(rows, dtype=float)
