@@ -7,9 +7,9 @@ import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system, tensor
 from bilt._backend import Backend, BackendCallable, BackendCase
+from bilt._backend._errors import BiltBackendError
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
-from bilt._backend._errors import BiltBackendError
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
