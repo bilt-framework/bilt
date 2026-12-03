@@ -406,9 +406,12 @@ def _lower_coordinate_map(
     if len(positions_by_label) != len(labels):
         message = "Coordinate map source labels must be unique."
         raise BiltTensorDomainError(message)
+    references = mapping.references
+    if mapping.labels is not None:
+        references = tuple(references[index] for index in registry.alignment_positions(mapping.labels))
     positions = tuple(
         positions_by_label[label] if label in positions_by_label else registry.position(source, label)
-        for label in mapping.references
+        for label in references
     )
     source_position = canonical_order.axes.index(source)
     target_position = canonical_order.axes.index(mapping.axis)

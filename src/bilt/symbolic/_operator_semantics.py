@@ -80,6 +80,8 @@ class AxisSelector:
             if result_position is None or len(mapping.references) != bindings.size(mapping.axis):
                 message = "Coordinate map requires one reference per result coordinate."
                 raise BiltOperatorSemanticsError(message)
+            if mapping.labels is not None:
+                result_position = bindings.alignment_positions(mapping.labels)[result_position]
             return bindings.position(self.axis, mapping.references[result_position])
         if self.kind == "label":
             return bindings.position(self.axis, self.value)

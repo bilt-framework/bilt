@@ -6,7 +6,7 @@ relationships: ordinary equations. No public map or connector class is needed.
 ```python
 CELL = axis("cell")
 FACE = axis("face")
-upstream = tensor(["inlet", "junction_1", "junction_2"], over=CELL)
+upstream = tensor({"cell_1": "inlet", "cell_2": "junction_1", "cell_3": "junction_2"}, over=CELL)
 
 @equation
 def selection(temperature: Tensor, temperature_in: Tensor) -> bool:
@@ -39,3 +39,17 @@ conservation checks remain in those reference tests.
 ```sh
 uv run pytest tests/api/test_coordinate_map_selection.py tests/api/test_coordinate_connectivity_prototype.py -q
 ```
+
+
+## Named tensor construction
+
+The ordinary tensor constructor also accepts a one-axis mapping. Dictionary
+keys are coordinate labels and values remain ordinary tensor data. The first
+bound order determines evaluation order; subsequent labelled inputs with the
+same labels are reindexed. Conflicting label sets are rejected. Computed
+tensors and unit conversion preserve the associated coordinate axes.
+Captured selector dictionaries are aligned against the result axis rather
+than assumed to have identical insertion order. Unlabelled arrays remain
+positional. Nested dictionaries and partial label sets are not supported
+by this increment. If no model input supplies the result axis, it must
+still be bound explicitly.

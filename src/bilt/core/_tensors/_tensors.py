@@ -5,12 +5,13 @@ __all__ = [
 
 import collections.abc
 import dataclasses
+import datetime as dt
 import typing
 
 import numpy as np
 
 from bilt.core._tensors._errors import BiltTensorDomainError
-from bilt.symbolic._axes import Axis, Coordinate
+from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis
 from bilt.symbolic._domains import Domain
 from bilt.units._category import UnitCategory
 from bilt.units._conversion import conversion_between
@@ -32,6 +33,7 @@ class _TensorBase:
     values: np.ndarray
     domain: Domain
     unit: Unit | None = None
+    coordinate_axes: tuple[CoordinateAxis, ...] = dataclasses.field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         values = np.asarray(self.values)
@@ -231,7 +233,7 @@ class _TensorBase:
         return dataclasses.replace(self, values=self.values * conversion.scale + conversion.offset, unit=unit)
 
     def _labelled(self, unit: Unit) -> _QuantityTensor:
-        return _QuantityTensor(values=self.values, domain=self.domain, unit=unit)
+        return _QuantityTensor(values=self.values, domain=self.domain, unit=unit, coordinate_axes=self.coordinate_axes)
 
 
 @dataclasses.dataclass(frozen=True, slots=True, repr=False)
@@ -370,7 +372,7 @@ class _QuantityTensor(_TensorBase):
     @property
     def value(self) -> _Tensor:
         """The unitless magnitude, retaining the original tensor domain."""
-        return _Tensor(values=self.values, domain=self.domain)
+        return _Tensor(values=self.values, domain=self.domain, coordinate_axes=self.coordinate_axes)
 
 
 @typing.overload
@@ -402,10 +404,14 @@ def tensor(
 
     Scalars may omit a domain. Non-scalar values must provide either
     ``over`` or ``domain``. A ``unit`` labels every value in the tensor.
+    A mapping supplies coordinate labels for a single named axis.
     """
     if over is not None and domain is not None:
         message = "Pass either over= or domain=, not both."
         raise BiltTensorDomainError(message)
+
+    if isinstance(values, collections.abc.Mapping):
+        return _named_tensor(values, domain if domain is not None else _domain_from_over(over) if over is not None else Domain.scalar(), unit)
 
     array = np.asarray(values)
 
@@ -432,6 +438,26 @@ def tensor(
         if unit is not None
         else _Tensor(values=array, domain=domain)
     )
+
+
+def _named_tensor(
+    values: collections.abc.Mapping[object, object], domain: Domain, unit: Unit | None
+) -> Tensor | QuantityTensor:
+    if len(domain.axes) != 1:
+        message = "Named mapping construction requires exactly one axis."
+        raise BiltTensorDomainError(message)
+    labels = tuple(values)
+    if not all(isinstance(label, (str, int, float, dt.date)) for label in labels):
+        message = "Mapping keys must be supported coordinate labels."
+        raise BiltTensorDomainError(message)
+    coordinates = (CoordinateAxis(domain.axes[0], typing.cast("tuple[Coordinate, ...]", labels)),)
+    array = np.asarray(list(values.values()))
+    if array.ndim != 1 or any(isinstance(value, collections.abc.Mapping) for value in values.values()):
+        message = "Named mapping construction requires scalar values."
+        raise BiltTensorDomainError(message)
+    if unit is not None:
+        return _QuantityTensor(values=array, domain=domain, unit=unit, coordinate_axes=coordinates)
+    return _Tensor(values=array, domain=domain, coordinate_axes=coordinates)
 
 
 def _domain_from_over(over: OverArg) -> Domain:

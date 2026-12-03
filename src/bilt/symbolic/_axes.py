@@ -47,6 +47,7 @@ class CoordinateSelection:
 
     axis: Axis
     references: tuple[Coordinate, ...]
+    labels: CoordinateAxis | None = None
 
 
 type CoordinateSelector = Coordinate | CoordinateSelection

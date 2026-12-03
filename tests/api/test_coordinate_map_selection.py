@@ -158,8 +158,8 @@ def test_large_selector_has_linear_storage() -> None:
 
 NODE = axis("node")
 BRANCH = axis("branch")
-START = tensor(["supply", "supply", "left", "right", "left"], over=BRANCH)
-END = tensor(["left", "right", "ground", "ground", "right"], over=BRANCH)
+START = tensor({"R1": "supply", "R2": "supply", "R3": "left", "R4": "right", "R5": "left"}, over=BRANCH)
+END = tensor({"R5": "right", "R4": "ground", "R3": "ground", "R2": "right", "R1": "left"}, over=BRANCH)
 
 
 @system
@@ -182,11 +182,10 @@ def network_current(voltage: Tensor, resistance: Tensor, current: Tensor) -> boo
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 def test_native_arbitrary_network(backend: Backend) -> None:
-    with EvaluationContext() as evaluation, backend, Implementation(Network, [network_voltage, network_current]):
-        evaluation.domains.bind(coordinate_axis(NODE, ("supply", "left", "right", "ground")))
-        evaluation.domains.bind(coordinate_axis(BRANCH, range(5)))
+    with backend, Implementation(Network, [network_voltage, network_current]):
         result = Network(
-            potential=tensor([10.0, 6.0, 4.0, 0.0], over=NODE),
-            resistance=tensor([2.0, 3.0, 2.0, 4.0, 1.0], over=BRANCH),
+            potential=tensor({"supply": 10.0, "left": 6.0, "right": 4.0, "ground": 0.0}, over=NODE),
+            resistance=tensor({"R1": 2.0, "R2": 3.0, "R3": 2.0, "R4": 4.0, "R5": 1.0}, over=BRANCH),
         )
         np.testing.assert_allclose(result.current.values, [2.0, 2.0, 3.0, 1.0, 2.0])
+        assert result.current.coordinate_axes == (coordinate_axis(BRANCH, ("R1", "R2", "R3", "R4", "R5")),)
