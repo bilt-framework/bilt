@@ -7,17 +7,19 @@ not a general computer algebra system or a source of conservation laws.
 __all__ = ["Monomial", "Polynomial", "PolynomialAnalysisError", "as_polynomial"]
 
 import dataclasses
+import functools
 import math
 import types
 import typing
 from fractions import Fraction
 
-from bilt.symbolic._atoms import ADD, INV, MUL, NEG, POW, FloatType, IntType, SymbolType
+from bilt.symbolic._atoms import ADD, INV, MUL, NEG, POW, FloatType, IntType, QuantityType, SymbolType
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping
 
     from bilt.symbolic._tree import Tree
+    from bilt.units import Dimension
 
 # Sorted symbol names, with repetition representing exponents; () is constant.
 type Monomial = tuple[str, ...]
@@ -61,8 +63,9 @@ def as_polynomial(  # noqa: C901, PLR0915
     nonzero scalar constants. Unsupported operators, degree and size limits
     raise PolynomialAnalysisError; no approximate algebra is attempted.
 
-    This conversion is deliberately independent of quantity dimensionality.
-    Callers must still check homogeneity before interpreting any relationship.
+    Relative quantity literals use their stored coherent magnitude. This
+    conversion is independent of dimensionality; callers must check homogeneity
+    before interpreting any relationship. Absolute quantities are unsupported.
     """
     if max_degree < 0 or max_terms < 1:
         message = "max_degree must be nonnegative and max_terms must be positive."
@@ -112,6 +115,7 @@ def as_polynomial(  # noqa: C901, PLR0915
                 base = multiplication(base, base)
         return result
 
+    @functools.cache
     def convert(node: Tree) -> Polynomial:  # noqa: C901, PLR0911, PLR0912
         head = node.head
         if node.is_leaf:
@@ -119,8 +123,14 @@ def as_polynomial(  # noqa: C901, PLR0915
                 return bounded({(str(head.value),): Fraction(1)})
             if head.atom_type is IntType:
                 return bounded({(): Fraction(typing.cast("int", head.value))})
-            if head.atom_type is FloatType:
-                value = typing.cast("float", head.value)
+            if head.atom_type in (FloatType, QuantityType):
+                if head.atom_type is QuantityType:
+                    value, _, absolute = typing.cast("tuple[float, Dimension, bool]", head.value)
+                    if absolute:
+                        message = "Absolute quantity literals are unsupported."
+                        raise PolynomialAnalysisError(message)
+                else:
+                    value = typing.cast("float", head.value)
                 if not math.isfinite(value):
                     message = "Non-finite polynomial coefficient."
                     raise PolynomialAnalysisError(message)

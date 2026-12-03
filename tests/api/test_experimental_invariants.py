@@ -1,12 +1,13 @@
 """Candidate discovery on independent, reproducible operating-point designs."""
 
+from fractions import Fraction
 from itertools import product
 from typing import Annotated
 
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import discover_linear_invariants
+from bilt.experimental import discover_linear_invariants, discover_verified_invariants, verify_linear_invariant
 from bilt.units import fraction, kilowatt, watt
 from bilt.units.dimensions import DIMENSIONLESS, POWER
 
@@ -104,3 +105,24 @@ def test_unit_conversion_does_not_change_candidate() -> None:
     candidates = discover_linear_invariants(model, converted, validation_scenarios=_validation())
     assert len(candidates) == 1
     assert candidates[0].coefficients == pytest.approx(original[0].coefficients)
+
+
+def test_discovery_returns_exact_equation_certificate() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    results = discover_verified_invariants(model, _scenarios(), validation_scenarios=_validation())
+    assert len(results) == 1
+    result = results[0]
+    assert result.status == "verified"
+    assert result.exact_coefficients == {"heat": Fraction(1), "power_in": Fraction(-1), "power_out": Fraction(1)}
+    assert result.equation_weights == {"electric": Fraction(1), "thermal": Fraction(1)}
+    assert result.candidate.status == "candidate"
+
+
+def test_symbolic_verification_rejects_nonidentity_without_resampling() -> None:
+    correct = Implementation(Converter, [electric, thermal])
+    candidate = discover_linear_invariants(correct, _scenarios(), validation_scenarios=_validation())[0]
+    misleading = Implementation(Converter, [electric, sampled_only])
+    result = verify_linear_invariant(misleading, candidate)
+    assert result.status == "unverified"
+    assert result.equation_weights == {}
+    assert result.exact_coefficients
