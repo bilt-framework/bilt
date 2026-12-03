@@ -238,9 +238,7 @@ class TensorExpr(Expr):
         """Return the symbolic mean over an axis."""
         return TensorExpr(mean_tree(self.tree, axis))
 
-    def sum(
-        self, axis: Axis, *, group_by: Tensor | None = None, into: Axis | None = None
-    ) -> TensorExpr:
+    def sum(self, axis: Axis, *, group_by: Tensor | None = None, into: Axis | None = None) -> TensorExpr:
         """Sum along an axis, optionally grouping by known coordinate references."""
         if group_by is None and into is None:
             return TensorExpr(sum_tree(self.tree, axis))

@@ -25,9 +25,7 @@ def _isel(
     return np.take(value, [index], axis=axis)
 
 
-def _group_sum(
-    value: np.ndarray, positions: tuple[int, ...], *, axis: int, target_axis: int, size: int
-) -> np.ndarray:
+def _group_sum(value: np.ndarray, positions: tuple[int, ...], *, axis: int, target_axis: int, size: int) -> np.ndarray:
     moved = np.moveaxis(value, axis, 0)
     result = np.zeros((size, *moved.shape[1:]), dtype=moved.dtype)
     np.add.at(result, np.asarray(positions, dtype=int), moved)

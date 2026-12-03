@@ -61,10 +61,7 @@ still be bound explicitly.
 ```python exec="off"
 @equation
 def current_balance(injection: Tensor, current: Tensor) -> bool:
-    return injection == (
-        current.sum(BRANCH, group_by=start, into=NODE)
-        - current.sum(BRANCH, group_by=end, into=NODE)
-    )
+    return injection == (current.sum(BRANCH, group_by=start, into=NODE) - current.sum(BRANCH, group_by=end, into=NODE))
 ```
 
 Group references use the same captured named tensors as selection. The

@@ -144,7 +144,6 @@ class CoordinateRelation:
                 raise BiltOperatorSemanticsError(message)
         yield from itertools.product(*axes)
 
-
     def _group_inputs(self, positions: dict[Axis, int], bindings: DomainRegistry) -> tuple[int, ...]:
         assert self.grouping is not None  # noqa: S101
         mapping = typing.cast("CoordinateSelection", self.grouping.value)

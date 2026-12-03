@@ -171,9 +171,7 @@ def ohms_law(
 
 
 @equation
-def adjustable_branch(
-    lower_right_voltage: Scalar, lower_right_resistance: Scalar, lower_right_current: Scalar
-) -> bool:
+def adjustable_branch(lower_right_voltage: Scalar, lower_right_resistance: Scalar, lower_right_current: Scalar) -> bool:
     return lower_right_voltage == lower_right_resistance * lower_right_current
 
 
@@ -256,8 +254,12 @@ def test_wheatstone_bridge(backend: Backend, mode: str) -> None:
                 },
                 over=BRANCH,
             ),
-            terminal_mask=tensor({"supply": 1.0, "left_midpoint": 0.0, "right_midpoint": 0.0, "ground": 1.0}, over=NODE),
-            interior_mask=tensor({"supply": 0.0, "left_midpoint": 1.0, "right_midpoint": 1.0, "ground": 0.0}, over=NODE),
+            terminal_mask=tensor(
+                {"supply": 1.0, "left_midpoint": 0.0, "right_midpoint": 0.0, "ground": 1.0}, over=NODE
+            ),
+            interior_mask=tensor(
+                {"supply": 0.0, "left_midpoint": 1.0, "right_midpoint": 1.0, "ground": 0.0}, over=NODE
+            ),
             terminal_potential=tensor(
                 {"supply": 10.0, "left_midpoint": 0.0, "right_midpoint": 0.0, "ground": 0.0}, over=NODE
             ),
