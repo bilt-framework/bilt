@@ -7,38 +7,40 @@ import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.experimental import discover_linear_invariants
-from bilt.units import kilowatt, watt
-from bilt.units.dimensions import POWER
+from bilt.units import fraction, kilowatt, watt
+from bilt.units.dimensions import DIMENSIONLESS, POWER
 
 Power = Annotated[Quantity, POWER]
+Efficiency = Annotated[Quantity, DIMENSIONLESS]
 
 
 @system
 class Converter(metaclass=Interface):
     power_in: Power = field()
-    efficiency: float = field()
+    efficiency: Efficiency = field()
     power_out: Power = field()
     heat: Power = field()
 
 
 @equation
-def electric(power_in: Power, efficiency: float, power_out: Power) -> bool:
+def electric(power_in: Power, efficiency: Efficiency, power_out: Power) -> bool:
     return power_out == power_in * efficiency
 
 
 @equation
-def thermal(power_in: Power, efficiency: float, heat: Power) -> bool:
-    return heat == power_in * (1 - efficiency)
+def thermal(power_in: Power, efficiency: Efficiency, heat: Power) -> bool:
+    return heat == power_in * (1.0 * fraction - efficiency)
 
 
 @equation
-def sampled_only(power_in: Power, efficiency: float, heat: Power) -> bool:
+def sampled_only(power_in: Power, efficiency: Efficiency, heat: Power) -> bool:
     # This extra term vanishes at all three discovery efficiencies, but not between them.
-    return heat == power_in * (1 - efficiency + (efficiency - 0.2) * (efficiency - 0.5) * (efficiency - 0.8))
+    perturbation = (efficiency - 0.2 * fraction) * (efficiency - 0.5 * fraction) * (efficiency - 0.8 * fraction)
+    return heat == power_in * (1.0 * fraction - efficiency + perturbation)
 
 
 def _grid(powers: tuple[float, ...], efficiencies: tuple[float, ...]) -> list[dict[str, object]]:
-    return [{"power_in": power * watt, "efficiency": eta} for power, eta in product(powers, efficiencies)]
+    return [{"power_in": power * watt, "efficiency": eta * fraction} for power, eta in product(powers, efficiencies)]
 
 
 def _scenarios() -> list[dict[str, object]]:
@@ -95,7 +97,7 @@ def test_fixed_efficiency_does_not_identify_unique_conservation_relationship() -
 def test_unit_conversion_does_not_change_candidate() -> None:
     model = Implementation(Converter, [electric, thermal])
     converted = [
-        {"power_in": (power / 1000) * kilowatt, "efficiency": eta}
+        {"power_in": (power / 1000) * kilowatt, "efficiency": eta * fraction}
         for power, eta in product((50.0, 100.0, 150.0), (0.2, 0.5, 0.8))
     ]
     original = discover_linear_invariants(model, _scenarios(), validation_scenarios=_validation())
