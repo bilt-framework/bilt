@@ -12,6 +12,7 @@ if typing.TYPE_CHECKING:
     from numpy.typing import NDArray
 
     type Vector = NDArray[np.float64]
+    type Evaluate = Callable[[Vector], tuple[Vector, Vector] | None]
 
 _MAX_ITERATIONS = 60
 _MAX_BACKTRACKS = 12
@@ -35,9 +36,7 @@ def _scalar(value: object) -> float:
     return result
 
 
-def solve_nonlinear(
-    rows: tuple[Callable[..., object], ...], inputs: tuple[object, ...], size: int
-) -> tuple[float, ...]:
+def solve_nonlinear(rows: tuple[Callable[..., object], ...], inputs: tuple[object, ...], size: int) -> tuple[float, ...]:
     """Find the first verified root from fixed, input-scaled starting points."""
     values = tuple(_scalar(value) for value in inputs)
 
@@ -65,9 +64,7 @@ def solve_nonlinear(
     raise BiltNonlinearSolveError(message)
 
 
-def _jacobian(
-    evaluate: Callable[[Vector], tuple[Vector, Vector] | None], x: Vector, residual: Vector, scale: Vector
-) -> Vector | None:
+def _jacobian(evaluate: Evaluate, x: Vector, residual: Vector, scale: Vector) -> Vector | None:
     columns = []
     for index in range(x.size):
         step = _DIFFERENCE_STEP * max(1.0, abs(float(x[index])))
@@ -85,9 +82,7 @@ def _jacobian(
     return matrix if np.all(np.isfinite(matrix)) else None
 
 
-def _newton(
-    evaluate: Callable[[Vector], tuple[Vector, Vector] | None], x: Vector
-) -> Vector | None:
+def _newton(evaluate: Evaluate, x: Vector) -> Vector | None:
     initial = evaluate(x)
     if initial is None:
         return None
@@ -95,20 +90,20 @@ def _newton(
     for _ in range(_MAX_ITERATIONS):
         current = evaluate(x)
         if current is None:
-            return None
+            break
         residual, local_scale = current
         jacobian = _jacobian(evaluate, x, residual, scale)
         if jacobian is None:
-            return None
+            break
         try:
             if np.max(np.abs(residual / local_scale)) <= _TOLERANCE:
                 # Do not accept an obviously rank-deficient stationary point.
                 return x if np.linalg.matrix_rank(jacobian) == x.size else None
             direction = np.linalg.solve(jacobian, -residual / scale)
         except np.linalg.LinAlgError:
-            return None
+            break
         if not np.all(np.isfinite(direction)):
-            return None
+            break
         norm = np.max(np.abs(residual / scale))
         for backtrack in range(_MAX_BACKTRACKS):
             trial = x + direction * (0.5**backtrack)
@@ -117,5 +112,5 @@ def _newton(
                 x = trial
                 break
         else:
-            return None
+            break
     return None
