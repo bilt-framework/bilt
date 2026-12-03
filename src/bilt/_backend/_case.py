@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from bilt._backend import BackendCallable
     from bilt._backend._callable import BackendOutput
+    from bilt.core._structural_analysis._plan import AnalysisPlan
 
 
 @dataclasses.dataclass
@@ -16,3 +17,4 @@ class BackendCase:
     return_name: str
     outputs: tuple[BackendOutput, ...] = ()
     expose_intermediates: bool = False
+    analysis_plan: AnalysisPlan | None = dataclasses.field(default=None, repr=False, compare=False)

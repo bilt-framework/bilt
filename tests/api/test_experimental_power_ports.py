@@ -6,7 +6,7 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import assess_power_ports, discover_bond_elements, discover_power_ports
+from bilt.experimental import assess_power_ports, discover_bond_elements, discover_power_ports, inspect_plan_conservation
 from bilt.units import ampere, fraction, meter, newton, pascal, second, volt, watt
 from bilt.units.dimensions import (
     CURRENT,
@@ -336,3 +336,22 @@ def test_shared_current_junction_has_exact_power_certificate() -> None:
 def test_unrelated_resistor_equations_do_not_imply_junction_or_conversion() -> None:
     model = Implementation(TwoResistors, [ohm1, ohm2])
     assert discover_bond_elements(model).elements == ()
+
+
+def test_inspects_motor_power_certificate_across_acausal_plans() -> None:
+    model = Implementation(Motor, [back_emf, motor_torque])
+    for inputs, outputs in (
+        (("motor_constant", "current", "angular_velocity"), ("voltage", "torque")),
+        (("motor_constant", "voltage", "torque"), ("current", "angular_velocity")),
+    ):
+        report = inspect_plan_conservation(model, inputs, outputs)
+        checks = tuple(check for check in report.checks if check.origin == "GY")
+        assert len(checks) == 1
+        assert checks[0].proof == "source_certificate_covered"
+        assert checks[0].coverage == "complete"
+    partial = inspect_plan_conservation(model, ("motor_constant", "current", "angular_velocity"), ("voltage",))
+    checks = tuple(check for check in partial.checks if check.origin == "GY")
+    assert len(checks) == 1
+    assert checks[0].coverage == "partial"
+    assert checks[0].missing_ports == frozenset({"torque"})
+    assert checks[0].proof == "not_established"

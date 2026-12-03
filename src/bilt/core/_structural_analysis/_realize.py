@@ -1,6 +1,8 @@
 __all__ = ["BlockRealizationFailure", "BlockRealizationKey", "RealizationFailure", "realize_plan"]
 
 import ast
+import contextlib
+import contextvars
 import copy
 import dataclasses
 import typing
@@ -31,6 +33,19 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend._base_backend import Backend
     from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
+
+
+_retain_analysis_plan = contextvars.ContextVar("retain_analysis_plan", default=False)
+
+
+@contextlib.contextmanager
+def retain_analysis_plan() -> collections.abc.Iterator[None]:
+    """Retain accepted local plans in backend cases for opt-in diagnostics."""
+    token = _retain_analysis_plan.set(True)
+    try:
+        yield
+    finally:
+        _retain_analysis_plan.reset(token)
 
 
 type BlockRealizationKey = tuple[
@@ -97,6 +112,7 @@ def realize_plan(
         intermediates=intermediates,
         return_name=output,
         outputs=tuple(outputs),
+        analysis_plan=plan if _retain_analysis_plan.get() else None,
     )
 
 

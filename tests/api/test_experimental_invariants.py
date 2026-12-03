@@ -7,7 +7,12 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import discover_linear_invariants, discover_verified_invariants, verify_linear_invariant
+from bilt.experimental import (
+    discover_linear_invariants,
+    discover_verified_invariants,
+    inspect_plan_conservation,
+    verify_linear_invariant,
+)
 from bilt.units import fraction, kilowatt, watt
 from bilt.units.dimensions import DIMENSIONLESS, POWER
 
@@ -126,3 +131,35 @@ def test_symbolic_verification_rejects_nonidentity_without_resampling() -> None:
     assert result.status == "unverified"
     assert result.equation_weights == {}
     assert result.exact_coefficients
+
+
+def test_minimal_plan_has_partial_conservation_coverage() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    report = inspect_plan_conservation(model, ("power_in", "efficiency"), ("power_out",))
+    assert report.selected_equations == frozenset({"electric"})
+    assert len(report.checks) == 1
+    check = report.checks[0]
+    assert check.coverage == "partial"
+    assert check.missing_ports == frozenset({"heat"})
+    assert check.missing_source_equations == frozenset({"thermal"})
+    assert check.proof == "not_established"
+
+
+def test_joint_plan_covers_conservation_certificate() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    report = inspect_plan_conservation(model, ("power_in", "efficiency"), ("power_out", "heat"))
+    assert report.selected_equations == frozenset({"electric", "thermal"})
+    assert len(report.checks) == 1
+    check = report.checks[0]
+    assert check.coverage == "complete"
+    assert check.proof == "source_certificate_covered"
+    assert not check.missing_ports
+    assert not check.missing_source_equations
+
+
+def test_available_values_are_not_evidence_of_a_selected_equation() -> None:
+    model = Implementation(Converter, [electric, thermal])
+    report = inspect_plan_conservation(model, ("power_in", "power_out", "heat"), ("power_out",))
+    assert not report.selected_equations
+    assert report.checks[0].coverage == "complete"
+    assert report.checks[0].proof == "not_established"
