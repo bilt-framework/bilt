@@ -632,3 +632,20 @@ checks against the selected identities. CI runs a small sample and makes
 no wall-clock speed assertion. For performance conclusions use multiple
 rounds and hash seeds in a controlled environment. No claim is made that
 an alternative matching necessarily reduces work.
+
+## Experimental conservation elimination within coupled blocks
+
+The experiment in `tests/api/test_experimental_coupled_elimination.py` obtains
+the existing accepted SCC plan, discovers exact local singleton balances,
+and substitutes one constant-pivot unknown. For the two-stream exchange
+with gain k, this replaces a 2-by-2 solve with a 1-by-1 solve plus
+reconstruction; the three-stream case reduces 3-by-3 to 2-by-2. The same
+original rows and reduced rows can be evaluated with the same numerical
+linear intrinsic and residual validation, isolating the cost of algebraic
+reformulation. The original production evaluation is checked separately.
+Structural coefficient counts are reported before/after substitution;
+they are not numerical sparsity measurements or predictions of solver cost.
+The prototype deliberately does not install the alternative into the compiler
+and does not claim a speedup. Singular consistent and inconsistent cases
+must remain rejected. No tensor, nonlinear or cross-boundary elimination
+is attempted.
