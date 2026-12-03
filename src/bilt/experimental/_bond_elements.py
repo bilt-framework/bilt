@@ -137,9 +137,7 @@ def _junction_candidates(
     for kind in ("0", "1"):
         groups: dict[str, list[PowerPortCandidate]] = {}
         for candidate in candidates:
-            common, other = (
-                (candidate.effort, candidate.flow) if kind == "0" else (candidate.flow, candidate.effort)
-            )
+            common, other = (candidate.effort, candidate.flow) if kind == "0" else (candidate.flow, candidate.effort)
             if common is not None and other in fields and (candidate.product_equations or candidate.identity_equations):
                 groups.setdefault(common, []).append(candidate)
         for common, group in sorted(groups.items()):
