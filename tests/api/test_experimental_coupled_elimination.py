@@ -15,6 +15,8 @@ from bilt.units.dimensions import DIMENSIONLESS, POWER
 Power = Annotated[Quantity, POWER]
 Ratio = Annotated[Quantity, DIMENSIONLESS]
 
+_RESIDUAL_TOLERANCE = 1e-9
+
 
 @system
 class Exchange(metaclass=Interface):
@@ -56,7 +58,7 @@ def test_conservation_reduces_coupled_exchange(gain: float, output: str) -> None
         assert lower_scalar_values(model, "control", control.values) == pytest.approx(expected)
         result = candidate.evaluate(inputs)
         assert lower_scalar_values(model, "reduced", result.values) == pytest.approx(expected)
-        assert max(result.relative_errors.values()) <= 1e-9
+        assert max(result.relative_errors.values()) <= _RESIDUAL_TOLERANCE
         original = {name: model.evaluate(inputs, name, PYTHON_BACKEND) for name in expected}
         assert lower_scalar_values(model, "original", original) == pytest.approx(expected)
 
@@ -119,7 +121,7 @@ def test_three_stream_block_reduces_dimension_and_reconstructs_all_unknowns() ->
         assert len(candidate.reduced_rows) == len(candidate.unknowns) - 1
         result = candidate.evaluate(inputs)
         assert lower_scalar_values(model, "reduced", result.values) == pytest.approx({"p": 80.0, "q": 60.0, "r": 40.0})
-        assert max(result.relative_errors.values()) <= 1e-9
+        assert max(result.relative_errors.values()) <= _RESIDUAL_TOLERANCE
 
 
 @equation
