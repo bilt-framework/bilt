@@ -8,7 +8,7 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._generated_axis import AxisProvenance, generated_axis
 from bilt.core._structural_analysis._realize import (
     BlockRealizationFailure,
-    GeneratedAxesRequired,
+    GeneratedAxesRequiredError,
     RealizationFailure,
     _check_equation_domains,
     _output_domain,
@@ -51,7 +51,7 @@ def realize_generated_plan(
     while True:
         try:
             return _realize_candidate(plan, backend, select, discovered)
-        except GeneratedAxesRequired as required:
+        except GeneratedAxesRequiredError as required:
             additional = tuple(axis for axis in required.axes if axis not in discovered)
             if not additional:
                 message = "Generated-axis discovery failed to make progress."

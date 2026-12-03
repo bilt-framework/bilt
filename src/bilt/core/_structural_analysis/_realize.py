@@ -49,7 +49,7 @@ type BlockRealizer = collections.abc.Callable[
 ]
 
 
-class GeneratedAxesRequired(Exception):
+class GeneratedAxesRequiredError(Exception):
     """Internal discovery signal; not a rejected structural route."""
 
     def __init__(self, axes: tuple[Axis, ...]) -> None:
@@ -101,11 +101,10 @@ def realize_plan(
         )
         if isinstance(result, RealizationFailure):
             return result
-        if result.generated_axes:
-            if set(child_axes).intersection(result.generated_axes):
-                message = "Separate child calls cannot share generated axes without branch provenance."
-                return RealizationFailure(failed_plan_step=step, cause=BiltAnalysisError(message))
-            child_axes.extend(result.generated_axes)
+        if set(child_axes).intersection(result.generated_axes):
+            message = "Separate child calls cannot share generated axes without branch provenance."
+            return RealizationFailure(failed_plan_step=step, cause=BiltAnalysisError(message))
+        child_axes.extend(result.generated_axes)
         intermediates.append(result)
 
         candidate_domain = _output_domain(result, step.output)
@@ -369,7 +368,7 @@ def _sub_system_to_callable(
             return RealizationFailure(failed_plan_step=plan_step, cause=BiltAnalysisError(message))
         missing = tuple(axis for axis in child_callable.generated_axes if axis not in evaluation.canonical_order.axes)
         if missing:
-            raise GeneratedAxesRequired(missing)
+            raise GeneratedAxesRequiredError(missing)
 
     parent_to_child = {mangle_name(sub_system.qualify(port)): mangle_name(port) for port in child_input_domains}
 
