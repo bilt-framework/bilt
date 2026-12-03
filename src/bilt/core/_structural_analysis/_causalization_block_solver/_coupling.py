@@ -2,6 +2,7 @@
 
 __all__ = ["unavoidable_coupled_outputs"]
 
+import dataclasses
 import typing
 
 import rustworkx as rx
@@ -22,6 +23,13 @@ if typing.TYPE_CHECKING:
         ExpandedConstraint,
         ExpansionSnapshot,
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class _CouplingCapabilities:
+    local_linear: bool
+    cross_boundary_linear: bool
+    local_nonlinear: bool
 
 
 def unavoidable_coupled_outputs(
@@ -88,9 +96,7 @@ def unavoidable_coupled_outputs(
         dependencies,
         assigned,
         required,
-        allow_local_linear=allow_local_linear,
-        allow_cross_boundary_linear=allow_cross_boundary_linear,
-        allow_local_nonlinear=allow_local_nonlinear,
+        _CouplingCapabilities(allow_local_linear, allow_cross_boundary_linear, allow_local_nonlinear),
     )
 
 
@@ -98,19 +104,16 @@ def _unsupported_outputs(
     dependencies: rx.PyDiGraph,
     assigned: dict[str, ExpandedConstraint],
     required: set[int],
-    *,
-    allow_local_linear: bool,
-    allow_cross_boundary_linear: bool,
-    allow_local_nonlinear: bool,
+    capabilities: _CouplingCapabilities,
 ) -> frozenset[str]:
     unsupported: set[str] = set()
     for component in rx.strongly_connected_components(dependencies):
         if len(component) <= 1 or not required.intersection(component):
             continue
         outputs = sorted(typing.cast("str", dependencies[node]) for node in component)
-        if allow_local_linear and _locally_supported(outputs, assigned, allow_nonlinear=allow_local_nonlinear):
+        if capabilities.local_linear and _locally_supported(outputs, assigned, allow_nonlinear=capabilities.local_nonlinear):
             continue
-        if allow_cross_boundary_linear and _qualified_supported(outputs, assigned):
+        if capabilities.cross_boundary_linear and _qualified_supported(outputs, assigned):
             continue
         unsupported.update(outputs)
     return frozenset(unsupported)
