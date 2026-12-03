@@ -3,7 +3,7 @@ import pytest
 
 from bilt.core._domain_registry import DomainRegistry
 from bilt.core._tensors._tensors import tensor
-from bilt.errors import BiltDomainRegistryError
+from bilt.errors import BiltDomainRegistryError, BiltDomainRegistryLockedError
 from bilt.symbolic._axes import axis as make_axis
 from bilt.symbolic._axes import coordinate_axis
 
@@ -175,3 +175,62 @@ def test_domain_registry_copes_with_float_coordinates(index: int) -> None:
     expected_value = EXPECTED[index]
 
     assert registry.position(time, expected_value) == index
+
+
+def test_reserved_axis_can_bind_coordinates_after_lock() -> None:
+    root = make_axis("root")
+    registry = DomainRegistry()
+    registry.reserve_axis(root)
+    registry.lock_against_new_axes()
+
+    with pytest.raises(BiltDomainRegistryError, match="reserved but not yet bound"):
+        registry.size(root)
+    with pytest.raises(BiltDomainRegistryError, match="reserved but not yet bound"):
+        registry.axis(root)
+    assert registry.coordinate_signature() == ()
+
+    coordinates = coordinate_axis(root, (0, 1))
+    registry.bind_axis(coordinates)
+    assert registry.axis(root) == coordinates
+    assert registry.coordinate_signature() == ((root, (0, 1)),)
+    registry.bind_value(tensor([1.0, 2.0], over=root))
+    with pytest.raises(BiltDomainRegistryError, match="inconsistent sizes"):
+        registry.bind_value(tensor([1.0], over=root))
+    with pytest.raises(BiltDomainRegistryError, match="conflicting coordinate definitions"):
+        registry.bind_axis(coordinate_axis(root, (1, 2)))
+
+
+def test_reserved_axis_can_bind_extent_after_lock() -> None:
+    root = make_axis("root")
+    registry = DomainRegistry()
+    registry.reserve_axis(root)
+    registry.lock_against_new_axes()
+    registry.reserve_axis(root)
+    registry.bind_value(tensor([1.0], over=root))
+    assert registry.size(root) == 1
+    with pytest.raises(BiltDomainRegistryError, match="has no coordinate axis"):
+        registry.axis(root)
+    with pytest.raises(BiltDomainRegistryLockedError):
+        registry.bind_axis(coordinate_axis(root, (0,)))
+
+
+def test_lock_still_rejects_unreserved_axes() -> None:
+    registry = DomainRegistry()
+    registry.lock_against_new_axes()
+    unknown = make_axis("unknown")
+
+    with pytest.raises(BiltDomainRegistryLockedError):
+        registry.reserve_axis(unknown)
+    with pytest.raises(BiltDomainRegistryLockedError):
+        registry.bind_axis(coordinate_axis(unknown, (0,)))
+    with pytest.raises(BiltDomainRegistryLockedError):
+        registry.bind_value(tensor([1.0], over=unknown))
+
+
+def test_reserving_existing_axis_preserves_binding() -> None:
+    root = make_axis("root")
+    registry = DomainRegistry()
+    coordinates = coordinate_axis(root, (0, 1))
+    registry.bind_axis(coordinates)
+    registry.reserve_axis(root)
+    assert registry.axis(root) == coordinates
