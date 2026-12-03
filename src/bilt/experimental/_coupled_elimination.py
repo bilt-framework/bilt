@@ -121,9 +121,7 @@ class BlockElimination:
             values[self.eliminated] = _evaluate(self.reconstruction, values)
         reconstruction_seconds = time.perf_counter() - start
         start = time.perf_counter()
-        errors = {
-            row.name: _evaluate_terms(row.polynomial, row.dimension, values)[2] for row in self.original_rows
-        }
+        errors = {row.name: _evaluate_terms(row.polynomial, row.dimension, values)[2] for row in self.original_rows}
         if any(error > rtol for error in errors.values()):
             message = "Conservation elimination failed original equation residual validation."
             raise BiltLinearSolveError(message)
