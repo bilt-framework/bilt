@@ -1,11 +1,15 @@
 """Experiments: checking equations without adding them to the solver."""
 
+from typing import Annotated
+
 import pytest
 
 from bilt import Implementation, Interface, equation, field, system
 from bilt.experimental import audit_equations
-from bilt.units import kilowatt, watt
-from bilt.units.dimensions import Power
+from bilt.units import Quantity, kilowatt, watt
+from bilt.units.dimensions import POWER
+
+Power = Annotated[Quantity, POWER]
 
 
 @system
