@@ -130,7 +130,7 @@ def _certificate(
         _reduce(row, weights, basis)
         if row:
             basis[min(row)] = (row, weights)
-    target = {(port,): coefficient for port, coefficient in coefficients.items()}
+    target: dict[Monomial, Fraction] = {(port,): coefficient for port, coefficient in coefficients.items()}
     weights: dict[str, Fraction] = {}
     _reduce(target, weights, basis)
     if target:
