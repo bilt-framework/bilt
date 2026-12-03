@@ -102,10 +102,7 @@ def _two_port_candidates(
     if e1 is None or f1 is None or e2 is None or f2 is None or set(first.factors) & set(second.factors):
         return ()
     excluded = frozenset((*first.factors, *second.factors))
-    if kind == "GY":
-        patterns = ((e1, f2, f1), (e2, f1, f2))
-    else:
-        patterns = ((e1, e2, f1), (f2, f1, e2))
+    patterns = ((e1, f2, f1), (e2, f1, f2)) if kind == "GY" else ((e1, e2, f1), (f2, f1, e2))
     (lhs1, rhs1, mult1), (lhs2, rhs2, mult2) = patterns
     left = _proportionalities(equations, lhs1, rhs1, excluded)
     right = _proportionalities(equations, lhs2, rhs2, excluded)
@@ -121,7 +118,7 @@ def _two_port_candidates(
     return tuple(candidates)
 
 
-def _junction_candidates(  # noqa: C901
+def _junction_candidates(
     equation: Equation,
     candidates: Sequence[PowerPortCandidate],
     dimensions: Mapping[str, Dimension],

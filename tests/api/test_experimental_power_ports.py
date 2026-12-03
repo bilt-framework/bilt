@@ -8,7 +8,18 @@ import pytest
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.experimental import assess_power_ports, discover_bond_elements, discover_power_ports
 from bilt.units import ampere, fraction, meter, newton, pascal, second, volt, watt
-from bilt.units.dimensions import CURRENT, DIMENSIONLESS, FORCE, LENGTH, POWER, PRESSURE, RESISTANCE, TIME, VOLTAGE, VOLUME
+from bilt.units.dimensions import (
+    CURRENT,
+    DIMENSIONLESS,
+    FORCE,
+    LENGTH,
+    POWER,
+    PRESSURE,
+    RESISTANCE,
+    TIME,
+    VOLTAGE,
+    VOLUME,
+)
 
 Voltage = Annotated[Quantity, VOLTAGE]
 Current = Annotated[Quantity, CURRENT]
