@@ -14,7 +14,7 @@ import typing
 from bilt.core._domain_registry import DomainRegistry
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from bilt.symbolic._domains import Domain
 
@@ -34,7 +34,7 @@ class EvaluationContext:
         return _derive_canonical_order(self)
 
     @contextlib.contextmanager
-    def candidate_scope(self) -> Iterator[EvaluationContext]:
+    def candidate_scope(self) -> Generator[EvaluationContext]:
         """Temporarily lower a candidate against a private copy of the bindings."""
         candidate = EvaluationContext()
         candidate.domains = self.domains.fork_for_planning()
