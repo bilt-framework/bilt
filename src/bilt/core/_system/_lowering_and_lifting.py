@@ -2,6 +2,8 @@ import dataclasses
 import functools
 from typing import TYPE_CHECKING, SupportsFloat, cast
 
+import numpy as np
+
 from bilt.core._canonical_ordering import canonicalized
 from bilt.core._evaluation_context import current_evaluation
 from bilt.core._tensors._tensors import _TensorBase, tensor
@@ -31,17 +33,30 @@ def lower_inputs(inputs: dict[str, object]) -> dict[str, object]:
     lowered_inputs: dict[str, object] = {}
     for input_name, input_value in inputs.items():
         if isinstance(input_value, _TensorBase):
+            values = _aligned_values(input_value)
             if input_value.unit is None:
-                lowered_inputs[input_name] = input_value.values
+                lowered_inputs[input_name] = values
             else:
                 lowered_inputs[input_name] = BASE_UNIT_SYSTEM.coherent_value(
-                    _Quantity(cast("float", input_value.values), input_value.unit)
+                    _Quantity(cast("float", values), input_value.unit)
                 )
         elif isinstance(input_value, _Quantity):
             lowered_inputs[input_name] = BASE_UNIT_SYSTEM.coherent_value(input_value)
         else:
             lowered_inputs[input_name] = input_value
     return lowered_inputs
+
+
+def _aligned_values(value: _TensorBase) -> np.ndarray:
+    values = value.values
+    if not value.coordinate_axes:
+        return values
+    registry = current_evaluation().domains
+    for axis in value.coordinate_axes:
+        positions = registry.alignment_positions(axis)
+        if positions != tuple(range(len(axis))):
+            values = np.take(values, positions, axis=value.domain.axes.index(axis.axis))
+    return values
 
 
 def generate_lifting_plan(
@@ -63,10 +78,10 @@ def lift_output(output_value: object, lifting_plan: LiftingPlan) -> _TensorBase 
     if lifting_plan.squeezed_axes:
         output_value = _squeeze_axes(output_value, lifting_plan.squeezed_axes)
     if lifting_plan.should_lift_into_tensor:
-        output_value = tensor(
-            output_value,
-            over=lifting_plan.output_domain.domain.axes,
-            unit=lifting_plan.output_unit,
+        output_domain = lifting_plan.output_domain.domain
+        result = cast("_TensorBase", tensor(output_value, over=output_domain.axes, unit=lifting_plan.output_unit))
+        output_value = dataclasses.replace(
+            result, coordinate_axes=current_evaluation().domains.coordinate_axes(output_domain)
         )
     elif lifting_plan.output_unit is not None:
         output_value = _Quantity(float(cast("SupportsFloat", output_value)), lifting_plan.output_unit)

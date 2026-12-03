@@ -14,11 +14,22 @@ from bilt._backend._ndarray_alignment_mixin import NDArrayAlignmentMixin
 
 def _isel(
     value: np.ndarray,
-    index: int,
+    index: int | tuple[int, ...],
     *,
     axis: int,
+    target_axis: int | None = None,
 ) -> np.ndarray:
+    if target_axis is not None:
+        selected = np.take(value, np.asarray(index, dtype=int), axis=axis)
+        return np.swapaxes(selected, axis, target_axis)
     return np.take(value, [index], axis=axis)
+
+
+def _group_sum(value: np.ndarray, positions: tuple[int, ...], *, axis: int, target_axis: int, size: int) -> np.ndarray:
+    moved = np.moveaxis(value, axis, 0)
+    result = np.zeros((size, *moved.shape[1:]), dtype=moved.dtype)
+    np.add.at(result, np.asarray(positions, dtype=int), moved)
+    return np.swapaxes(np.moveaxis(result, 0, axis), axis, target_axis)
 
 
 class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignmentMixin):
@@ -31,6 +42,7 @@ class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignm
         }
         self.intrinsic_bindings = PythonIntrinsicBindings(
             isel=_isel,
+            group_sum=_group_sum,
             mean=np.mean,
             sum=np.sum,
             min=np.min,
