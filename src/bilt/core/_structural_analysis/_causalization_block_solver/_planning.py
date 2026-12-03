@@ -4,6 +4,7 @@ __all__ = ["plan_blocks", "plan_blocks_many"]
 
 import typing
 
+from bilt._backend._python._backend import PythonBackend
 from bilt.core._structural_analysis._causalization_block_solver._blocks import ordered_blocks
 from bilt.core._structural_analysis._causalization_block_solver._dependency_graph import build_dependency_graph
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
@@ -13,6 +14,7 @@ from bilt.core._structural_analysis._causalization_block_solver._settle_assignme
 )
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._linear_operator import extract_supported_linear_block
+from bilt.core._structural_analysis._nonlinear_block import BiltNonlinearBlockError, extract_nonlinear_block
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -46,7 +48,9 @@ def plan_blocks(
         target=output,
         preferred_boundaries=preferred_boundaries,
     )
-    return _plan_settled_blocks(settled, available, (output,), joint=False)
+    return _plan_settled_blocks(
+        settled, available, (output,), joint=False, allow_nonlinear=isinstance(backend, PythonBackend)
+    )
 
 
 def plan_blocks_many(
@@ -72,6 +76,7 @@ def _plan_settled_blocks(
     targets: tuple[str, ...],
     *,
     joint: bool,
+    allow_nonlinear: bool = False,
 ) -> tuple[PlanBlock, ...]:
     """Select the dependency closure and validate its ordered execution blocks."""
     by_output = {step.output: step for step in settled}
@@ -102,6 +107,13 @@ def _plan_settled_blocks(
         try:
             extract_supported_linear_block(block)
         except BiltLinearBlockError as error:
+            if allow_nonlinear:
+                try:
+                    extract_nonlinear_block(block)
+                except (BiltNonlinearBlockError, BiltLinearBlockError):
+                    pass
+                else:
+                    continue
             if joint:
                 msg = f"Unsupported coupled multi-output block {sorted(block.outputs)!r}: {error}"
             else:

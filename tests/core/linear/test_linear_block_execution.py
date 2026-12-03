@@ -222,7 +222,7 @@ def test_nonlinear_coupling_retains_fast_rejection(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(search, "find_matching", unexpected)
     with pytest.raises(BiltAnalysisError, match="coupled blocks"):
-        _case([nonlinear, difference], dict.fromkeys({"p", "q"}, Domain.scalar()), "x", PYTHON_BACKEND)
+        _case([nonlinear, difference], dict.fromkeys({"p", "q"}, Domain.scalar()), "x", JAX_BACKEND)
 
 
 def test_qualified_outputs_are_mangled_for_backend_execution() -> None:
