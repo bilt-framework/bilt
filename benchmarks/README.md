@@ -632,4 +632,3 @@ checks against the selected identities. CI runs a small sample and makes
 no wall-clock speed assertion. For performance conclusions use multiple
 rounds and hash seeds in a controlled environment. No claim is made that
 an alternative matching necessarily reduces work.
-

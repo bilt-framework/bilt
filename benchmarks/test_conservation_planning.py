@@ -109,10 +109,11 @@ def _comparison(case: ConservationCase, repeats: int) -> dict[str, object]:
     for trial in (report.minimal, report.expanded, report.scored):
         _check_values(case, model, trial.values)
         assert not any(check.status == "violated" for check in trial.assessments)
-    assert report.expanded.established
+    for trial in (report.expanded, report.scored):
+        assert trial.assessments
+        assert all(check.status == "satisfied" for check in trial.assessments)
     assert report.scored.established
     _check_values(case, model, {case.output: report.require_result()})
-    assert report.scored.computed_ports <= report.expanded.computed_ports
     return {
         "minimal_route": _trial(report.minimal),
         "expanded_route": _trial(report.expanded),

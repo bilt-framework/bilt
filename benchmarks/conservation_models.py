@@ -26,6 +26,8 @@ MolarFlow = Annotated[Quantity, AMOUNT / TIME]
 
 @system
 class Converter(metaclass=Interface):
+    """Split input power into useful work and heat."""
+
     power_in: Power = field()
     efficiency: Efficiency = field()
     power_out: Power = field()
@@ -34,16 +36,20 @@ class Converter(metaclass=Interface):
 
 @equation
 def electric(power_in: Power, efficiency: Efficiency, power_out: Power) -> bool:
+    """Calculate useful power from converter efficiency."""
     return power_out == power_in * efficiency
 
 
 @equation
 def thermal(power_in: Power, efficiency: Efficiency, heat: Power) -> bool:
+    """Calculate the remaining power as heat."""
     return heat == power_in * (1.0 * fraction - efficiency)
 
 
 @system
 class Motor(metaclass=Interface):
+    """An ideal electrical-to-rotational gyrator."""
+
     voltage: Voltage = field()
     current: Current = field()
     torque: Torque = field()
@@ -54,16 +60,20 @@ class Motor(metaclass=Interface):
 
 @equation
 def back_emf(voltage: Voltage, motor_constant: MotorConstant, angular_velocity: AngularVelocity) -> bool:
+    """Relate rotational speed to electrical potential."""
     return voltage == motor_constant * angular_velocity
 
 
 @equation
 def motor_torque(torque: Torque, motor_constant: MotorConstant, current: Current) -> bool:
+    """Relate current to torque."""
     return torque == motor_constant * current
 
 
 @system
 class ParallelJunction(metaclass=Interface):
+    """An ideal common-voltage junction with two branches."""
+
     voltage: Voltage = field()
     source_current: Current = field()
     first_current: Current = field()
@@ -75,21 +85,25 @@ class ParallelJunction(metaclass=Interface):
 
 @equation
 def current_balance(source_current: Current, first_current: Current, second_current: Current) -> bool:
+    """Conserve current at the junction."""
     return source_current == first_current + second_current
 
 
 @equation
 def source_power_product(voltage: Voltage, source_current: Current, source_power: Power) -> bool:
+    """Calculate the supplied electrical power."""
     return source_power == voltage * source_current
 
 
 @equation
 def first_power_product(voltage: Voltage, first_current: Current, first_power: Power) -> bool:
+    """Calculate the first branch power."""
     return first_power == voltage * first_current
 
 
 @equation
 def second_power_product(voltage: Voltage, second_current: Current, second_power: Power) -> bool:
+    """Calculate the second branch power."""
     return second_power == voltage * second_current
 
 
@@ -105,11 +119,13 @@ class HeatExchanger(metaclass=Interface):
 
 @equation
 def hot_balance(hot_in: Power, hot_out: Power, transferred: Power) -> bool:
+    """Account for heat removed from the hot stream."""
     return hot_out == hot_in - transferred
 
 
 @equation
 def cold_balance(cold_in: Power, cold_out: Power, transferred: Power) -> bool:
+    """Account for heat added to the cold stream."""
     return cold_out == cold_in + transferred
 
 
@@ -128,21 +144,25 @@ class BranchedFlow(metaclass=Interface):
 
 @equation
 def split_a(inlet: MassFlow, branch_a: MassFlow, split: Efficiency) -> bool:
+    """Allocate the first branch its specified fraction."""
     return branch_a == inlet * split
 
 
 @equation
 def split_b(inlet: MassFlow, branch_b: MassFlow, split: Efficiency) -> bool:
+    """Allocate the remaining flow to the second branch."""
     return branch_b == inlet * (1.0 * fraction - split)
 
 
 @equation
 def leak_rate(branch_b: MassFlow, leak: MassFlow, leak_fraction: Efficiency) -> bool:
+    """Remove a fraction of the second branch flow."""
     return leak == branch_b * leak_fraction
 
 
 @equation
 def recombine(branch_a: MassFlow, branch_b: MassFlow, leak: MassFlow, outlet: MassFlow) -> bool:
+    """Conserve mass through recombination and leakage."""
     return outlet == branch_a + branch_b - leak
 
 
@@ -160,16 +180,19 @@ class WaterReactor(metaclass=Interface):
 
 @equation
 def hydrogen_balance(hydrogen_in: MolarFlow, hydrogen_out: MolarFlow, extent: MolarFlow) -> bool:
+    """Consume two moles of hydrogen per mole of reaction extent."""
     return hydrogen_out == hydrogen_in - 2 * extent
 
 
 @equation
 def oxygen_balance(oxygen_in: MolarFlow, oxygen_out: MolarFlow, extent: MolarFlow) -> bool:
+    """Consume one mole of oxygen per mole of reaction extent."""
     return oxygen_out == oxygen_in - extent
 
 
 @equation
 def water_balance(water_in: MolarFlow, water_out: MolarFlow, extent: MolarFlow) -> bool:
+    """Produce two moles of water per mole of reaction extent."""
     return water_out == water_in + 2 * extent
 
 
@@ -185,6 +208,7 @@ class ConservationCase:
 
     @property
     def inputs(self) -> dict[str, object]:
+        """Select the supplied fields from the independent operating point."""
         return {name: self.reference[name] for name in self.supplied}
 
 
@@ -275,12 +299,20 @@ def conservation_cases() -> tuple[ConservationCase, ...]:
         ConservationCase("converter-reverse", _converter, converter, ("power_out", "efficiency"), "power_in"),
         ConservationCase("motor-forward", _motor, motor, ("motor_constant", "current", "angular_velocity"), "torque"),
         ConservationCase("motor-reverse", _motor, motor, ("motor_constant", "voltage", "torque"), "current"),
-        ConservationCase("junction-forward", _junction, junction, ("voltage", "first_current", "second_current"), "source_current"),
-        ConservationCase("junction-reverse", _junction, junction, ("voltage", "source_current", "first_current"), "second_current"),
+        ConservationCase(
+            "junction-forward", _junction, junction, ("voltage", "first_current", "second_current"), "source_current"
+        ),
+        ConservationCase(
+            "junction-reverse", _junction, junction, ("voltage", "source_current", "first_current"), "second_current"
+        ),
         ConservationCase("exchanger-forward", _exchanger, exchanger, ("hot_in", "cold_in", "transferred"), "hot_out"),
         ConservationCase("exchanger-reverse", _exchanger, exchanger, ("hot_in", "hot_out", "cold_out"), "cold_in"),
         ConservationCase("branch-forward", _branch, branched, ("inlet", "split", "leak_fraction"), "branch_a"),
         ConservationCase("branch-reverse", _branch, branched, ("branch_a", "split", "leak_fraction"), "inlet"),
-        ConservationCase("reactor-forward", _reactor, reactor, ("hydrogen_in", "oxygen_in", "water_in", "extent"), "water_out"),
-        ConservationCase("reactor-reverse", _reactor, reactor, ("hydrogen_in", "oxygen_in", "water_in", "water_out"), "hydrogen_out"),
+        ConservationCase(
+            "reactor-forward", _reactor, reactor, ("hydrogen_in", "oxygen_in", "water_in", "extent"), "water_out"
+        ),
+        ConservationCase(
+            "reactor-reverse", _reactor, reactor, ("hydrogen_in", "oxygen_in", "water_in", "water_out"), "hydrogen_out"
+        ),
     )
