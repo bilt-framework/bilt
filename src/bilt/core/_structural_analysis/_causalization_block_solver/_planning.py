@@ -114,7 +114,7 @@ def _validate_coupled_block(block: PlanBlock, *, joint: bool, allow_nonlinear: b
         if allow_nonlinear:
             try:
                 extract_nonlinear_block(block)
-            except (BiltNonlinearBlockError, BiltLinearBlockError):
+            except BiltNonlinearBlockError, BiltLinearBlockError:
                 pass
             else:
                 return

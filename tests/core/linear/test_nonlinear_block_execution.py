@@ -29,9 +29,7 @@ def answer(x: float, y: float) -> float:
     return x * y
 
 
-@pytest.mark.parametrize(
-    ("p", "q", "x", "y"), ((10.0, 0.0, 2.0, 2.0), (-30.0, 0.0, -3.0, -3.0), (12.0, 2.0, 2.0, 4.0))
-)
+@pytest.mark.parametrize(("p", "q", "x", "y"), ((10.0, 0.0, 2.0, 2.0), (-30.0, 0.0, -3.0, -3.0), (12.0, 2.0, 2.0, 4.0)))
 def test_automatic_nonlinear_solve(p: float, q: float, x: float, y: float) -> None:
     with PYTHON_BACKEND, Implementation(Pair, [cubic, difference, answer]):
         model = Pair(p=p, q=q)

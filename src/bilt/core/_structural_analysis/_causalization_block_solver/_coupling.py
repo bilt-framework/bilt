@@ -111,7 +111,9 @@ def _unsupported_outputs(
         if len(component) <= 1 or not required.intersection(component):
             continue
         outputs = sorted(typing.cast("str", dependencies[node]) for node in component)
-        if capabilities.local_linear and _locally_supported(outputs, assigned, allow_nonlinear=capabilities.local_nonlinear):
+        if capabilities.local_linear and _locally_supported(
+            outputs, assigned, allow_nonlinear=capabilities.local_nonlinear
+        ):
             continue
         if capabilities.cross_boundary_linear and _qualified_supported(outputs, assigned):
             continue
@@ -141,7 +143,7 @@ def _locally_supported(
             return False
         try:
             extract_nonlinear_block(block)
-        except (BiltNonlinearBlockError, BiltLinearBlockError):
+        except BiltNonlinearBlockError, BiltLinearBlockError:
             return False
     return True
 

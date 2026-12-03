@@ -36,7 +36,9 @@ def _scalar(value: object) -> float:
     return result
 
 
-def solve_nonlinear(rows: tuple[Callable[..., object], ...], inputs: tuple[object, ...], size: int) -> tuple[float, ...]:
+def solve_nonlinear(
+    rows: tuple[Callable[..., object], ...], inputs: tuple[object, ...], size: int
+) -> tuple[float, ...]:
     """Find the first verified root from fixed, input-scaled starting points."""
     values = tuple(_scalar(value) for value in inputs)
 
@@ -51,7 +53,7 @@ def solve_nonlinear(rows: tuple[Callable[..., object], ...], inputs: tuple[objec
                 residual = left - right
                 scale = np.maximum(1.0, np.maximum(np.abs(left), np.abs(right)))
                 return residual, scale
-        except (ArithmeticError, ValueError):
+        except ArithmeticError, ValueError:
             return None
 
     magnitude = max((1.0, *(abs(value) for value in values)))
