@@ -140,11 +140,20 @@ def test_native_arbitrary_network(backend: Backend) -> None:
             resistance=tensor({"R1": 2.0, "R2": 3.0, "R3": 2.0, "R4": 4.0, "R5": 1.0}, over=BRANCH),
         )
         current = result.current
-        incidence = np.array([[1, 1, 0, 0, 0], [-1, 0, 1, 0, 1], [0, -1, 0, 1, -1], [0, 0, -1, -1, 0]])
-        np.testing.assert_allclose(current.values, [2.0, 2.0, 3.0, 1.0, 2.0])
-        # Independent numerical reference until grouped sum is available in equations.
-        np.testing.assert_allclose(incidence @ current.values, [4.0, 3.0, -3.0, -4.0])
-        assert result.current.coordinate_axes == (coordinate_axis(BRANCH, ("R1", "R2", "R3", "R4", "R5")),)
+        assert current.coordinate_axes == (coordinate_axis(BRANCH, ("R1", "R2", "R3", "R4", "R5")),)
+        branch_current = dict(zip(current.coordinate_axes[0].coordinates, current.values.tolist(), strict=True))
+        assert branch_current == pytest.approx({"R1": 2.0, "R2": 2.0, "R3": 3.0, "R4": 1.0, "R5": 2.0})
+
+        # Independent Kirchhoff current balance: outgoing minus incoming.
+        # Replace with grouped sum in the model once that operation is supported.
+        injection = {
+            "supply": branch_current["R1"] + branch_current["R2"],
+            "left": branch_current["R3"] + branch_current["R5"] - branch_current["R1"],
+            "right": branch_current["R4"] - branch_current["R2"] - branch_current["R5"],
+            "ground": -branch_current["R3"] - branch_current["R4"],
+        }
+        assert injection == pytest.approx({"supply": 4.0, "left": 3.0, "right": -3.0, "ground": -4.0})
+        assert sum(injection.values()) == pytest.approx(0.0)
 
 
 SPECIES = axis("species")
