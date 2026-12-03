@@ -49,6 +49,14 @@ class DomainRegistry:
             raise BiltDomainRegistryLockedError
         self._bindings[named_axis] = None
 
+    def reserve_generated_axis(self) -> Axis:
+        """Allocate a fresh axis in this registry's deterministic reservation order."""
+        index = 0
+        while (named_axis := Axis(f"__bilt_generated_{index}")) in self._bindings:
+            index += 1
+        self.reserve_axis(named_axis)
+        return named_axis
+
     def bind(self, value: object) -> None:
         """Bind any domain information exposed by a value."""
         if isinstance(value, CoordinateAxis):
