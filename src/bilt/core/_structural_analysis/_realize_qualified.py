@@ -74,6 +74,7 @@ def realize_qualified_plan(
         intermediates=intermediates,
         return_name=mangle_name(plan.request.output),
         outputs=tuple(outputs),
+        analysis_plan=plan,
     )
 
 
