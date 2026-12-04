@@ -6,7 +6,7 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import assess_power_ports, discover_bond_elements, discover_power_ports
+from bilt.experimental import assess_power_ports, discover_bond_elements, discover_power_ports, project_bond_plan
 from bilt.units import ampere, fraction, meter, newton, pascal, second, volt, watt
 from bilt.units.dimensions import (
     CURRENT,
@@ -336,3 +336,87 @@ def test_shared_current_junction_has_exact_power_certificate() -> None:
 def test_unrelated_resistor_equations_do_not_imply_junction_or_conversion() -> None:
     model = Implementation(TwoResistors, [ohm1, ohm2])
     assert discover_bond_elements(model).elements == ()
+
+
+@pytest.mark.parametrize(
+    ("inputs", "outputs", "expected"),
+    [
+        (
+            ("current", "angular_velocity", "motor_constant"),
+            ("voltage", "torque"),
+            {"electrical": "effort_produced", "rotational": "effort_produced"},
+        ),
+        (
+            ("voltage", "torque", "motor_constant"),
+            ("current", "angular_velocity"),
+            {"electrical": "flow_produced", "rotational": "flow_produced"},
+        ),
+        (
+            ("voltage", "current", "motor_constant"),
+            ("angular_velocity", "torque"),
+            {"electrical": "undetermined", "rotational": "undetermined"},
+        ),
+    ],
+)
+def test_motor_projection_tracks_acausal_joint_plan(
+    inputs: tuple[str, ...], outputs: tuple[str, ...], expected: dict[str, str]
+) -> None:
+    model = Implementation(Motor, [back_emf, motor_torque])
+    report = project_bond_plan(model, inputs=inputs, outputs=outputs)
+    assert len(report.elements) == 1
+    element = report.elements[0]
+    assert element.element.kind == "GY"
+    assert element.certificate_available
+    assert element.used_source_equations == {"back_emf", "motor_torque"}
+    assert {port.port.domain: port.causal_hint for port in element.ports} == expected
+    assert {name for block in report.blocks for name in block.outputs} == set(outputs)
+    assert all(not block.is_coupled for block in report.blocks)
+
+
+def test_motor_projection_does_not_expand_a_minimal_target() -> None:
+    model = Implementation(Motor, [back_emf, motor_torque])
+    report = project_bond_plan(model, inputs=("current", "angular_velocity", "motor_constant"), outputs="voltage")
+    element = report.elements[0]
+    assert element.missing_quantities == {"torque"}
+    assert not element.certificate_available
+    assert element.used_source_equations == {"back_emf"}
+    ports = {port.port.domain: port for port in element.ports}
+    assert ports["electrical"].effort.status == "computed"
+    assert ports["rotational"].effort.status == "outside_plan"
+    assert ports["rotational"].causal_hint == "undetermined"
+    assert len(report.blocks) == 1
+    assert report.blocks[0].outputs == {"voltage"}
+
+
+def test_projection_of_supplied_target_does_not_construct_a_plan() -> None:
+    model = Implementation(Motor, [back_emf, motor_torque])
+    report = project_bond_plan(model, inputs=("voltage", "current", "torque", "angular_velocity"), outputs="voltage")
+    assert report.blocks == ()
+    assert report.elements[0].certificate_available
+    assert report.elements[0].used_source_equations == frozenset()
+    assert all(port.causal_hint == "undetermined" for port in report.elements[0].ports)
+
+
+@equation
+def equal_currents(first_current: Current, second_current: Current) -> bool:
+    return first_current == second_current
+
+
+def test_projection_retains_coupled_junction_without_assigning_directions() -> None:
+    model = Implementation(
+        ParallelJunction,
+        [current_balance, equal_currents, source_power_product, first_power_product, second_power_product],
+    )
+    report = project_bond_plan(model, inputs=("source_current", "voltage"), outputs="first_current")
+    element = next(item for item in report.elements if item.element.kind == "0")
+    assert element.certificate_available
+    assert len(report.blocks) == 1
+    block = report.blocks[0]
+    assert block.is_coupled
+    assert block.outputs == {"first_current", "second_current"}
+    assert set(block.equations) == {"current_balance", "equal_currents"}
+    assert element.used_source_equations == {"current_balance"}
+    ports = {port.flow.name: port for port in element.ports}
+    assert ports["first_current"].flow.status == "coupled"
+    assert ports["second_current"].flow.block == block
+    assert all(port.causal_hint == "undetermined" for port in element.ports)
