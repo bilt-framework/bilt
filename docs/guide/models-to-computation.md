@@ -45,6 +45,8 @@ class Demo(metaclass=Interface):
 
 with these transforms:
 
+<!-- model-source: transforms -->
+
 ```python exec="off"
 @transform
 def gamma(alpha: float, beta: float) -> float:
@@ -64,22 +66,16 @@ def epsilon(gamma: float, delta: float) -> float:
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="computation"
-from pathlib import Path
 from runpy import run_path
-from tempfile import TemporaryDirectory
 
-# Execute the displayed transform definitions from a real Python source file.
-guide = Path("docs/guide/models-to-computation.md").read_text(encoding="utf-8")
-source = next(
-    block.split("```", 1)[0] for block in guide.split('```python exec="off"\n')[1:] if block.startswith("@transform\n")
+load_model = run_path("scripts/docs_examples.py")["load_model"]
+model_module = load_model(
+    "docs/guide/models-to-computation.md", blocks=("transforms",), preamble="from bilt import transform\n",
 )
-with TemporaryDirectory() as directory:
-    module = Path(directory) / "computation_transforms.py"
-    module.write_text("from bilt import transform\n\n" + source, encoding="utf-8")
-    definitions = run_path(str(module))
-gamma = definitions["gamma"]
-delta = definitions["delta"]
-epsilon = definitions["epsilon"]
+
+gamma = model_module.gamma
+delta = model_module.delta
+epsilon = model_module.epsilon
 ```
 
 and an implementation:

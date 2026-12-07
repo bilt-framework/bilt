@@ -98,36 +98,17 @@ The remaining model declarations are in [Model source](#model-source) below. The
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="jax-backend"
-import importlib.util
-import sys
-import tempfile
-from pathlib import Path
+from runpy import run_path
 
-guide = Path("docs/worked_examples/compiling-a-bilt-model-with-JAX.md").read_text(encoding="utf-8")
-
-
-def model_block(name: str) -> str:
-    section = guide.split(f"<!-- model-source: {name} -->", 1)[1]
-    return section.split('```python exec="off"\n', 1)[1].split("```", 1)[0]
-
-
-_model_source = "\n\n".join(
-    model_block(name) for name in ("cruise-definitions", "aerodynamic-excerpt", "cruise-implementation", "hybrid")
+load_model = run_path("scripts/docs_examples.py")["load_model"]
+model_module = load_model(
+    "docs/worked_examples/compiling-a-bilt-model-with-JAX.md", blocks=("cruise-definitions", "aerodynamic-excerpt", "cruise-implementation", "hybrid"),
 )
-_example_dir = Path(tempfile.mkdtemp(prefix="bilt_jax_example_"))
-_example_module = _example_dir / "jax_backend_cruise.py"
-_example_module.write_text(_model_source, encoding="utf-8")
 
-_spec = importlib.util.spec_from_file_location("jax_backend_cruise", _example_module)
-assert _spec is not None and _spec.loader is not None
-_module = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = _module
-_spec.loader.exec_module(_module)
-
-CruiseImpact = _module.CruiseImpact
-cruise_impact = _module.cruise_impact
-HybridModel = _module.HybridModel
-hybrid_model = _module.hybrid_model
+CruiseImpact = model_module.CruiseImpact
+cruise_impact = model_module.cruise_impact
+HybridModel = model_module.HybridModel
+hybrid_model = model_module.hybrid_model
 ```
 
 ## Build a large ensemble

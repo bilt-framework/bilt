@@ -184,6 +184,8 @@ This gives callers a clear contract: choose any compatible unit, but say which u
 
 Sometimes another library wants a plain number in a particular unit. This is a useful case for a transform: it makes the boundary between the unit-aware model and the numerical interface explicit.
 
+<!-- model-source: unit-transforms -->
+
 ```python exec="off"
 from typing import Annotated
 
@@ -207,21 +209,15 @@ def distance(distance_km: Number) -> Length:
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="units-models"
-from pathlib import Path
 from runpy import run_path
-from tempfile import TemporaryDirectory
 
-# Execute the displayed transform definitions from a real Python source file.
-guide = Path("docs/guide/units.md").read_text(encoding="utf-8")
-source = next(
-    block.split("```", 1)[0] for block in guide.split('```python exec="off"\n')[1:] if block.startswith("from typing")
+load_model = run_path("scripts/docs_examples.py")["load_model"]
+model_module = load_model(
+    "docs/guide/units.md", blocks=("unit-transforms",),
 )
-with TemporaryDirectory() as directory:
-    module = Path(directory) / "unit_bridge.py"
-    module.write_text(source, encoding="utf-8")
-    definitions = run_path(str(module))
-distance_km = definitions["distance_km"]
-distance = definitions["distance"]
+
+distance_km = model_module.distance_km
+distance = model_module.distance
 ```
 
 The first transform extracts the magnitude in kilometres (a scalar or a unitless tensor). The second interprets a plain number as kilometres. Use the direction appropriate for the surrounding model:

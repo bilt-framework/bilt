@@ -55,10 +55,6 @@ The first requests can be decomposed into independent child-system evaluations a
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="springs"
-from io import StringIO
-import importlib.util
-from pathlib import Path
-import tempfile
 
 import matplotlib
 
@@ -71,11 +67,9 @@ import numpy as np
 from bilt.units import meter, newton
 
 
-def render_plot() -> None:
-    buffer = StringIO()
-    plt.savefig(buffer, format="svg", bbox_inches="tight")
-    plt.close()
-    print(buffer.getvalue())
+from runpy import run_path
+
+render_plot = run_path("scripts/docs_examples.py")["render_plot"]
 ```
 
 ## 1. Start with one spring
@@ -318,22 +312,12 @@ The documentation build loads the displayed definitions directly into a temporar
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="springs"
-guide = Path("docs/worked_examples/two-springs-in-series.md").read_text(encoding="utf-8")
-model_section = guide.split("<!-- model-source: start -->", 1)[1].split("<!-- model-source: end -->", 1)[0]
-model_source = "\n\n".join(block.split("```", 1)[0] for block in model_section.split('```python exec="off"\n')[1:])
+from runpy import run_path
 
-model_path = Path(tempfile.gettempdir()) / "bilt_two_springs.py"
-model_path.write_text(model_source)
-
-spec = importlib.util.spec_from_file_location(
-    "_bilt_two_springs",
-    model_path,
+load_model = run_path("scripts/docs_examples.py")["load_model"]
+model_module = load_model(
+    "docs/worked_examples/two-springs-in-series.md",
 )
-assert spec is not None
-assert spec.loader is not None
-
-model_module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(model_module)
 
 DoubleSpring = model_module.DoubleSpring
 double_spring = model_module.double_spring

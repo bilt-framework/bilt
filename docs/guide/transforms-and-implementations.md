@@ -27,6 +27,8 @@ The system describes the values available at its boundary. It does not yet say h
 
 Suppose we have a simple lookup rule for the drag coefficient based on the lift coefficient. The values below are illustrative, not aircraft performance data.
 
+<!-- model-source: drag-transform -->
+
 ```python exec="off"
 @transform
 def drag_coefficient(lift_coefficient: float) -> float:
@@ -38,19 +40,14 @@ def drag_coefficient(lift_coefficient: float) -> float:
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="drag-model"
-from pathlib import Path
 from runpy import run_path
-from tempfile import TemporaryDirectory
 
-# Execute the displayed transform from a real source file so inspect.getsource works.
-guide = Path("docs/guide/transforms-and-implementations.md").read_text(encoding="utf-8")
-source = next(
-    block.split("```", 1)[0] for block in guide.split('```python exec="off"\n')[1:] if block.startswith("@transform\n")
+load_model = run_path("scripts/docs_examples.py")["load_model"]
+model_module = load_model(
+    "docs/guide/transforms-and-implementations.md", blocks=("drag-transform",), preamble="from bilt import transform\n",
 )
-with TemporaryDirectory() as directory:
-    module = Path(directory) / "drag_lookup.py"
-    module.write_text("from bilt import transform\n\n" + source, encoding="utf-8")
-    drag_coefficient = run_path(str(module))["drag_coefficient"]
+
+drag_coefficient = model_module.drag_coefficient
 ```
 
 The parameter name identifies the required value. The function name identifies the result it provides, and its return annotation declares the result's type.
