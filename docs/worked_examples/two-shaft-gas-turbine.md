@@ -1,15 +1,8 @@
-# A two-shaft gas turbine with useful shaft power: a more complex acausal system of systems
+# Two-shaft gas turbine
 
-This worked example takes the same compositional idea as the [two-spring example](two-springs-in-series.md) and applies it to a more recognisable engineering system: a small two-shaft gas turbine.
-
-You do not need to know gas-turbine design to follow the example.
-
-At a high level, the engine contains two kinds of component:
-
-- a **compressor** squeezes the incoming air and therefore requires mechanical work;
-- a **turbine** extracts energy from the hot gas and turns it into mechanical work.
-
-The engine uses two shafts to transfer that work.
+Reuse a compressor and a turbine model to calculate useful shaft power.
+Then reverse the calculation: find the compressor efficiency required for
+a specified power demand.
 
 ```mermaid
 flowchart TD
@@ -25,73 +18,14 @@ flowchart TD
     lpt -. "useful output" .-> output["Output shaft"]
 ```
 
-**Click a diagram to expand, zoom and pan.**
+The high-pressure (HP) turbine drives the HP compressor; the low-pressure
+(LP) turbine drives the LP compressor and an external load. Shaft power
+is useful specific work (J/kg) multiplied by mass flow (kg/s).
 
-The **HP turbine** drives the HP compressor.
-
-The **LP turbine** must do two jobs:
-
-```text
-LP turbine work
-      =
-LP compressor work
-      +
-useful output work
-```
-
-That useful output is the quantity we ultimately care about.
-
-If the engine drives a generator, propeller, pump, or another mechanical load, this is the work available to that load.
-
-## Why there are two kinds of work quantity
-
-The component equations use **specific work**, measured here in `kJ/kg`.
-
-That means:
-
-> how much mechanical work is transferred for each kilogram of gas flowing through the engine?
-
-To turn that into ordinary shaft power we also need the mass flow rate:
-
-```text
-shaft power
-    =
-specific output work × mass flow
-```
-
-Because:
-
-```text
-kJ/kg × kg/s = kJ/s = kW
-```
-
-So a specific output work of `100 kJ/kg` at a mass flow of `20 kg/s` corresponds to:
-
-```text
-2000 kW = 2 MW
-```
-
-## A simplifying exhaust assumption
-
-This model only describes component temperatures and work; it does not yet include a nozzle or turbine pressure model.
-
-To determine how much work the LP turbine extracts, we therefore specify the **core exit temperature** as an operating boundary condition.
-
-For the baseline example we use:
-
-```text
-core exit temperature = 1000 K
-```
-
-A real engine model would usually determine the turbine expansion from pressures and component efficiencies. Here the fixed exit temperature keeps the physics intentionally low-order while giving the shaft-power calculation a well-defined endpoint.
-
-## How this example is evaluated
-
-The forward and inverse requests in sections 1–13 can be decomposed into ordinary calculations. They work without a simultaneous solve across subsystem boundaries.
-
-[Section 14](#14-close-the-loop-with-recuperation) adds an exhaust heat recuperator. That creates a genuine feedback loop between child systems and uses the default causalization analyser to solve the resulting linear block through the same modelling API.
-
-The gas path still runs physically from compressor to turbine, but those physical arrows do **not** prescribe the direction in which Bilt must use the equations.
+**Assumptions:** constant specific heat and ratio of specific heats, negligible
+fuel mass addition, supplied compressor pressure ratios and efficiencies,
+and supplied shaft efficiencies. There is no turbine pressure or nozzle
+model; core exit temperature is a specified operating boundary.
 
 <!-- markdown-exec: hidden setup -->
 
@@ -115,19 +49,11 @@ load_model = helpers["load_model"]
 render_plot = helpers["render_plot"]
 ```
 
-## 1. Define reusable component systems
+## 1. Define component physics
 
-We start with a compressor. Its system fields use named pointwise quantity
-aliases, allowing scalar or tensor values without fixing array shapes.
-The equations use the same aliases, which Bilt can lift over tensor domains.
-
-Temperatures are absolute readings; subtracting two readings gives a relative
-temperature change. Specific heat multiplies that change to produce specific
-work. Pressure ratios, efficiencies, and the heat-capacity ratio `gamma` are
-dimensionless quantities, supplied using `UNITLESS`.
-
-Port names describe physical quantities. Units are carried by values rather
-than encoded in names such as `_k` or `_kj_per_kg`.
+A compressor uses a pressure ratio and efficiency to relate temperatures;
+a turbine extracts work from the temperature drop. Absolute temperatures
+and temperature differences carry different dimensional annotations.
 
 <!-- model-source: start -->
 
@@ -188,27 +114,8 @@ compressor_model = Implementation(
         compressor_work_relation,
     ],
 )
-```
 
-The compressor temperature relation uses
-`inlet_temperature - (0.0 * absolute_kelvin)` to express the inlet
-temperature relative to absolute zero before multiplying it by a dimensionless
-factor. This preserves the original kelvin-based formula while distinguishing
-absolute readings from relative changes.
 
-These are equations, not transforms.
-
-For example:
-
-```text
-specific work = cp × (outlet temperature - inlet temperature)
-```
-
-does not permanently designate specific work as the output. With a different set of known values, Bilt can use the same relationship in another direction.
-
-The turbine is similarly small:
-
-```python exec="off"
 @system
 class Turbine(metaclass=Interface):
     inlet_temperature: AbsoluteTemperature = field()
@@ -233,9 +140,10 @@ turbine_model = Implementation(
 )
 ```
 
-## 2. Define the two-shaft core
+## 2. Assemble the core
 
-The parent system contains the values needed to connect the four child systems.
+Expose the gas-path temperatures, component work, operating conditions and
+shaft power on the parent interface.
 
 ```python exec="off"
 @system
@@ -274,23 +182,10 @@ class TwoShaftCore(metaclass=Interface):
     shaft_power: Power = field()
 ```
 
-Some of these values exist mainly to provide an explicit hand-off between child systems.
+### Connect compressors
 
-For example:
-
-```text
-LP compressor.outlet
-        ↕
-low_pressure_compressor_exit_temperature
-        ↕
-HP compressor.inlet
-```
-
-The two equations on either side each touch only one child.
-
-## 3. Connect the LP compressor
-
-The parent inlet is connected to the LP compressor inlet:
+The equations connect each compressor's ports to parent values, including the
+LP compressor outlet as the HP compressor inlet.
 
 ```python exec="off"
 @equation
@@ -299,22 +194,16 @@ def low_pressure_compressor_inlet_connection(
     low_pressure_compressor: Compressor,
 ) -> bool:
     return inlet_temperature == low_pressure_compressor.inlet_temperature
-```
 
-The compressor exit is exposed on the parent:
 
-```python exec="off"
 @equation
 def low_pressure_compressor_exit_connection(
     low_pressure_compressor_exit_temperature: AbsoluteTemperature,
     low_pressure_compressor: Compressor,
 ) -> bool:
     return low_pressure_compressor_exit_temperature == low_pressure_compressor.outlet_temperature
-```
 
-and the parent supplies its pressure ratio, efficiency, and fluid properties:
 
-```python exec="off"
 @equation
 def low_pressure_compressor_pressure_ratio_connection(
     low_pressure_compressor_pressure_ratio: Ratio,
@@ -345,35 +234,24 @@ def low_pressure_compressor_specific_heat_connection(
     low_pressure_compressor: Compressor,
 ) -> bool:
     return specific_heat == low_pressure_compressor.specific_heat
-```
 
-Finally, its specific work is copied onto the parent:
 
-```python exec="off"
 @equation
 def low_pressure_compressor_work_connection(
     low_pressure_compressor_work: SpecificWork,
     low_pressure_compressor: Compressor,
 ) -> bool:
     return low_pressure_compressor_work == low_pressure_compressor.specific_work
-```
 
-## 4. Connect the HP compressor
 
-The LP compressor exit temperature now acts as the HP compressor inlet temperature:
-
-```python exec="off"
 @equation
 def high_pressure_compressor_inlet_connection(
     low_pressure_compressor_exit_temperature: AbsoluteTemperature,
     high_pressure_compressor: Compressor,
 ) -> bool:
     return low_pressure_compressor_exit_temperature == high_pressure_compressor.inlet_temperature
-```
 
-The HP compressor is otherwise connected in the same way:
 
-```python exec="off"
 @equation
 def high_pressure_compressor_exit_connection(
     high_pressure_compressor_exit_temperature: AbsoluteTemperature,
@@ -422,13 +300,10 @@ def high_pressure_compressor_work_connection(
     return high_pressure_compressor_work == high_pressure_compressor.specific_work
 ```
 
-Again, no equation directly mentions both compressors.
+### Connect turbines
 
-The shared parent temperature is the hand-off point.
-
-## 5. Connect the turbines
-
-The turbine inlet temperature is connected to the HP turbine:
+The HP turbine outlet feeds the LP turbine. The exit temperature determines
+the remaining expansion in this simplified model.
 
 ```python exec="off"
 @equation
@@ -437,33 +312,24 @@ def high_pressure_turbine_inlet_connection(
     high_pressure_turbine: Turbine,
 ) -> bool:
     return turbine_inlet_temperature == high_pressure_turbine.inlet_temperature
-```
 
-The HP turbine exit is exposed on the parent:
 
-```python exec="off"
 @equation
 def high_pressure_turbine_exit_connection(
     high_pressure_turbine_exit_temperature: AbsoluteTemperature,
     high_pressure_turbine: Turbine,
 ) -> bool:
     return high_pressure_turbine_exit_temperature == high_pressure_turbine.outlet_temperature
-```
 
-and the same parent value independently feeds the LP turbine:
 
-```python exec="off"
 @equation
 def low_pressure_turbine_inlet_connection(
     high_pressure_turbine_exit_temperature: AbsoluteTemperature,
     low_pressure_turbine: Turbine,
 ) -> bool:
     return high_pressure_turbine_exit_temperature == low_pressure_turbine.inlet_temperature
-```
 
-The remaining turbine connections are:
 
-```python exec="off"
 @equation
 def core_exit_connection(
     exit_temperature: AbsoluteTemperature,
@@ -504,37 +370,10 @@ def low_pressure_turbine_work_connection(
     return low_pressure_turbine_work == low_pressure_turbine.specific_work
 ```
 
-## 6. Balance the shafts and expose useful output work
+### Balance the shafts
 
-Once component work has been exposed as ordinary parent values, the shaft balances themselves contain no child-system parameters.
-
-### The HP shaft
-
-The HP turbine exists to drive the HP compressor.
-
-After allowing for shaft efficiency:
-
-```text
-HP compressor work
-    =
-HP shaft efficiency × HP turbine work
-```
-
-In Bilt:
-
-```python exec="off"
-@equation
-def high_pressure_shaft_balance(
-    high_pressure_compressor_work: SpecificWork,
-    high_pressure_turbine_work: SpecificWork,
-    high_pressure_shaft_efficiency: Ratio,
-) -> bool:
-    return high_pressure_compressor_work == high_pressure_shaft_efficiency * high_pressure_turbine_work
-```
-
-### The LP shaft
-
-The LP turbine has an additional job: after driving the LP compressor, any remaining work can leave the engine through the output shaft.
+Useful work is the LP turbine work after shaft losses and compressor demand.
+The HP shaft transfers work only to its compressor.
 
 ```mermaid
 flowchart LR
@@ -544,19 +383,16 @@ flowchart LR
     available --> output["Useful output work"]
 ```
 
-The balance is:
-
-```text
-usable LP turbine work
-    =
-LP compressor work
-    +
-useful output work
-```
-
-or:
-
 ```python exec="off"
+@equation
+def high_pressure_shaft_balance(
+    high_pressure_compressor_work: SpecificWork,
+    high_pressure_turbine_work: SpecificWork,
+    high_pressure_shaft_efficiency: Ratio,
+) -> bool:
+    return high_pressure_compressor_work == high_pressure_shaft_efficiency * high_pressure_turbine_work
+
+
 @equation
 def low_pressure_shaft_balance(
     low_pressure_compressor_work: SpecificWork,
@@ -565,11 +401,8 @@ def low_pressure_shaft_balance(
     shaft_output_work: SpecificWork,
 ) -> bool:
     return low_pressure_shaft_efficiency * low_pressure_turbine_work == low_pressure_compressor_work + shaft_output_work
-```
 
-Finally, mass flow converts specific output work into shaft power:
 
-```python exec="off"
 @equation
 def shaft_power_relation(
     shaft_output_work: SpecificWork,
@@ -579,25 +412,10 @@ def shaft_power_relation(
     return shaft_power == shaft_output_work * mass_flow
 ```
 
-These are all acausal equations.
+### Choose implementations
 
-For example, the last equation can be used either as:
-
-```text
-specific work + mass flow → shaft power
-```
-
-or:
-
-```text
-required shaft power + mass flow → required specific work
-```
-
-That second direction will be useful in the inverse-design example.
-
-## 7. Put the implementation together
-
-The four component occurrences are internal implementations:
+Both compressors reuse the compressor physics; both turbines reuse the turbine
+physics. The connections and shaft balances define the larger system.
 
 ```python exec="off"
 core_model = Implementation(
@@ -638,14 +456,6 @@ core_model = Implementation(
 )
 ```
 
-The hierarchy organises the model. It does not prescribe an execution order.
-
-A child system can support different directions of computation depending on which values are known. Nesting a subsystem does not turn it into a fixed one-way calculation; the applicable equations remain simultaneous constraints.
-
-For the forward and inverse requests below, Bilt can evaluate each child from values already established by the surrounding model. We will keep this implementation unchanged when we add recuperation later.
-
-The documentation build loads the displayed definitions directly into a temporary Python module.
-
 <!-- model-source: end -->
 
 <!-- markdown-exec: hidden setup -->
@@ -659,38 +469,27 @@ TwoShaftCore = model_module.TwoShaftCore
 core_model = model_module.core_model
 ```
 
-## 8. Calculate useful shaft power
+## 3. Calculate shaft power
 
-For the baseline operating point we specify:
-
-```text
-inlet temperature             288 K
-turbine inlet temperature    1450 K
-core exit temperature        1000 K
-mass flow                      20 kg/s
-```
-
-The compressor pressure ratios and efficiencies are also supplied as design assumptions.
-
-Inputs use convenient engineering units. Bilt computes in coherent SI units,
-so calculated specific work is returned in J/kg and shaft power in W. We
-explicitly convert to kJ/kg and MW for the printed results and plots.
+Use a common operating point for the forward and inverse requests. Supply
+HP compressor efficiency for the forward calculation.
 
 ```python exec="on" source="above" session="turbomachinery"
-baseline = TwoShaftCore(
-    inlet_temperature=(288.0 * absolute_kelvin),
-    low_pressure_compressor_pressure_ratio=(2.0 * UNITLESS),
-    high_pressure_compressor_pressure_ratio=(6.0 * UNITLESS),
-    low_pressure_compressor_efficiency=(0.88 * UNITLESS),
-    high_pressure_compressor_efficiency=(0.86 * UNITLESS),
-    turbine_inlet_temperature=(1450.0 * absolute_kelvin),
-    exit_temperature=(1000.0 * absolute_kelvin),
-    low_pressure_shaft_efficiency=(0.99 * UNITLESS),
-    high_pressure_shaft_efficiency=(0.99 * UNITLESS),
-    gamma=(1.4 * UNITLESS),
-    specific_heat=1.005 * kilojoule / (kilogram * kelvin),
-    mass_flow=20.0 * kilogram / second,
-)
+operating_conditions = {
+    "inlet_temperature": 288.0 * absolute_kelvin,
+    "low_pressure_compressor_pressure_ratio": 2.0 * UNITLESS,
+    "high_pressure_compressor_pressure_ratio": 6.0 * UNITLESS,
+    "low_pressure_compressor_efficiency": 0.88 * UNITLESS,
+    "turbine_inlet_temperature": 1450.0 * absolute_kelvin,
+    "exit_temperature": 1000.0 * absolute_kelvin,
+    "low_pressure_shaft_efficiency": 0.99 * UNITLESS,
+    "high_pressure_shaft_efficiency": 0.99 * UNITLESS,
+    "gamma": 1.4 * UNITLESS,
+    "specific_heat": 1.005 * kilojoule / (kilogram * kelvin),
+    "mass_flow": 20.0 * kilogram / second,
+}
+
+baseline = TwoShaftCore(**operating_conditions, high_pressure_compressor_efficiency=0.86 * UNITLESS)
 
 with core_model:
     low_pressure_compressor_exit = baseline.low_pressure_compressor_exit_temperature
@@ -711,17 +510,9 @@ print(f"Useful shaft work:  {shaft_output_work.convert_to(kilojoule / kilogram).
 print(f"Useful shaft power: {shaft_power.convert_to(megawatt).value:.2f} MW")
 ```
 
-For this deliberately simple model, the useful output is approximately:
-
-```text
-94.7 kJ/kg
-
-1.89 MW at 20 kg/s
-```
-
-### Follow the energy through the engine
-
-The station temperatures show where the gas gains and loses energy:
+At 86% HP compressor efficiency, the model produces approximately 94.7 kJ/kg
+of useful work, or 1.89 MW at 20 kg/s. Bilt returns coherent SI units;
+convert to engineering units for presentation.
 
 ```python exec="on" html="on" source="above" session="turbomachinery"
 station_names = [
@@ -760,14 +551,6 @@ plt.title("Temperature through the two-shaft core")
 render_plot()
 ```
 
-The compressors raise the air temperature because mechanical work is being put **into** the gas.
-
-The turbines lower the temperature because energy is being taken **out** of the gas and converted into shaft work.
-
-### Where does the LP turbine work go?
-
-The LP turbine's usable shaft work is divided between the LP compressor and the external load:
-
 ```python exec="on" html="on" source="above" session="turbomachinery"
 usable_low_pressure_turbine_work = baseline.low_pressure_shaft_efficiency * low_pressure_turbine_work
 
@@ -793,104 +576,14 @@ plt.legend()
 render_plot()
 ```
 
-The stacked bar represents:
+## 4. Invert the calculation
 
-```text
-LP compressor requirement
-        +
-useful shaft output
-        =
-usable LP turbine work
-```
-
-This is more informative than simply reporting the final exhaust temperature: it gives the model a useful engineering output.
-
-## 9. Ask a more interesting inverse-design question
-
-The forward calculation answered:
-
-```text
-given component design + operating point
-                ↓
-        useful shaft power
-```
-
-We can now ask a less obvious question in the other direction.
-
-Suppose:
-
-```text
-required shaft power       2.0 MW
-turbine inlet temperature 1450 K
-core exit temperature      1000 K
-HP compressor pressure ratio   6
-mass flow                    20 kg/s
-```
-
-and ask:
-
-> **What HP compressor efficiency is required to make that operating point possible?**
-
-This is a useful preliminary-design question.
-
-The HP compressor pressure ratio tells us how much the compressor must raise the air pressure. Its efficiency determines how much temperature rise — and therefore shaft work — is required to achieve that pressure ratio.
-
-A more efficient compressor needs less shaft work for the same pressure ratio.
-
-### Why this is a better acausal example
-
-The compressor equation is:
-
-```text
-(T_out - T_in) × efficiency
-    =
-T_in × (pressure_ratio^((gamma - 1) / gamma) - 1)
-```
-
-In the forward calculation, Bilt knows:
-
-```text
-pressure ratio
-efficiency
-inlet temperature
-```
-
-and uses the equation to find:
-
-```text
-outlet temperature
-```
-
-In the inverse calculation, the surrounding engine model determines how much HP compressor work is available. That determines the required compressor outlet temperature, and Bilt then uses the **same compressor equation** to solve for:
-
-```text
-efficiency
-```
-
-We are not writing a second, manually rearranged compressor model.
-
-Importantly, the pressure-ratio exponent remains evaluated in its normal direction. The current Bilt isolator does not need to invert the power operation for this query.
-
-## 10. Solve for required HP compressor efficiency
-
-The inverse operating point is:
+Instead of supplying HP compressor efficiency, specify 2 MW of shaft power.
+The same model determines the required efficiency without rearranging its
+equations manually.
 
 ```python exec="on" source="above" session="turbomachinery"
-inverse_case = TwoShaftCore(
-    inlet_temperature=(288.0 * absolute_kelvin),
-    low_pressure_compressor_pressure_ratio=(2.0 * UNITLESS),
-    high_pressure_compressor_pressure_ratio=(6.0 * UNITLESS),
-    low_pressure_compressor_efficiency=(0.88 * UNITLESS),
-    # high_pressure_compressor_efficiency is deliberately omitted
-    turbine_inlet_temperature=(1450.0 * absolute_kelvin),
-    exit_temperature=(1000.0 * absolute_kelvin),
-    low_pressure_shaft_efficiency=(0.99 * UNITLESS),
-    high_pressure_shaft_efficiency=(0.99 * UNITLESS),
-    gamma=(1.4 * UNITLESS),
-    specific_heat=1.005 * kilojoule / (kilogram * kelvin),
-    mass_flow=20.0 * kilogram / second,
-    shaft_power=2000.0 * kilowatt,
-)
+inverse_case = TwoShaftCore(**operating_conditions, shaft_power=2000.0 * kilowatt)
 
 with core_model:
     required_high_pressure_compressor_efficiency = inverse_case.high_pressure_compressor_efficiency
@@ -900,49 +593,9 @@ print(
 )
 ```
 
-The result is approximately:
-
-```text
-0.877
-```
-
-or about:
-
-```text
-87.7%
-```
-
-The baseline case used an HP compressor efficiency of `86%` and produced about `1.89 MW`.
-
-To reach `2 MW` without changing turbine inlet temperature, mass flow, pressure ratio, or exhaust condition, the HP compressor must therefore be slightly more efficient.
-
-### Follow the reverse computation
-
-The requested shaft power first determines how much specific output work is needed:
-
-```text
-shaft power
-    ↓
-specific output work
-```
-
-The LP shaft balance then determines how much work the LP turbine must provide:
-
-```text
-specific output work
-        +
-LP compressor work
-        ↓
-required LP turbine work
-```
-
-Because the core exit temperature is known, the LP turbine equation determines the temperature entering the LP turbine — which is also the HP turbine exit temperature.
-
-The HP turbine equation then determines how much work the HP turbine provides.
-
-That fixes how much work is available to the HP compressor.
-
-Finally, the HP compressor equations determine the efficiency required to achieve the fixed pressure ratio with that amount of work.
+The result is approximately 87.7%. The requested power fixes the required
+specific work; the shaft balances and compressor relationship determine the
+efficiency. The pressure-ratio exponent remains in its normal direction.
 
 ```mermaid
 flowchart TB
@@ -970,31 +623,19 @@ flowchart TB
     compressor --> efficiency["Required HP compressor efficiency"]
 ```
 
-The route crosses most of the engine model, but every step is still decomposable. A long inverse route does not by itself require a simultaneous solve.
+## 5. Sweep the power requirement
 
-## 11. Explore the nonlinear design trade-off
-
-Now repeat the inverse query for several shaft-power requirements while keeping the same pressure ratio and turbine inlet temperature.
+Reuse the same operating conditions to calculate efficiency across a range of
+power demands. The relationship is nonlinear, but each request can be
+decomposed into supported individual calculations; no general nonlinear
+coupled solver is needed.
 
 ```python exec="on" source="above" session="turbomachinery"
 required_powers_mw = np.linspace(0.5, 2.8, 24)
 required_high_pressure_compressor_efficiencies = []
 
 for required_power_mw in required_powers_mw:
-    core = TwoShaftCore(
-        inlet_temperature=(288.0 * absolute_kelvin),
-        low_pressure_compressor_pressure_ratio=(2.0 * UNITLESS),
-        high_pressure_compressor_pressure_ratio=(6.0 * UNITLESS),
-        low_pressure_compressor_efficiency=(0.88 * UNITLESS),
-        turbine_inlet_temperature=(1450.0 * absolute_kelvin),
-        exit_temperature=(1000.0 * absolute_kelvin),
-        low_pressure_shaft_efficiency=(0.99 * UNITLESS),
-        high_pressure_shaft_efficiency=(0.99 * UNITLESS),
-        gamma=(1.4 * UNITLESS),
-        specific_heat=1.005 * kilojoule / (kilogram * kelvin),
-        mass_flow=20.0 * kilogram / second,
-        shaft_power=(float(required_power_mw) * megawatt),
-    )
+    core = TwoShaftCore(**operating_conditions, shaft_power=float(required_power_mw) * megawatt)
 
     with core_model:
         required_high_pressure_compressor_efficiencies.append(
@@ -1020,536 +661,17 @@ plt.legend()
 render_plot()
 ```
 
-Unlike the previous turbine-temperature example, this relationship is not a straight line.
+Points requiring efficiency above 100% are not physically achievable under
+these assumptions. Try changing mass flow, pressure ratio, or the turbine
+inlet temperature to explore the design space.
 
-As shaft-power demand increases, less turbine work is available to drive the HP compressor. The compressor must therefore achieve the same pressure ratio using progressively less work, which requires progressively higher efficiency.
-
-The curve also exposes a useful physical limit.
-
-Once the required efficiency exceeds:
-
-```text
-1.0
-```
-
-the requested operating point is impossible in this model: a compressor cannot be more than 100% efficient.
-
-For these assumptions, that limit occurs at roughly:
-
-```text
-2.68 MW
-```
-
-So the plot is doing more than showing that Bilt can run equations backwards. It turns the same model into a simple **feasibility study**.
-
-## 12. Explore the model yourself
-
-The easiest experiments are changes to the operating assumptions.
-
-For example, change mass flow:
-
-```python exec="off"
-mass_flow = 25.0 * kilogram / second
-```
-
-or change the maximum turbine inlet temperature:
-
-```python exec="off"
-turbine_inlet_temperature = 1500.0 * absolute_kelvin
-```
-
-You can also change the compressor pressure-ratio target:
-
-```python exec="off"
-high_pressure_compressor_pressure_ratio = 7.0 * UNITLESS
-```
-
-and ask again what compressor efficiency is required for a specified shaft power.
-
-Another useful experiment is to change the core exit boundary:
-
-```python exec="off"
-exit_temperature = 950.0 * absolute_kelvin
-```
-
-To explore locally, edit these values while `zensical serve` is running and save the Markdown file. Zensical will rebuild the page and rerun the executable blocks.
-
-The two main forms of the example are now:
-
-```text
-known HP compressor efficiency
-        ↓
-ask for useful shaft power
-```
-
-and:
-
-```text
-known required shaft power
-        ↓
-ask for required HP compressor efficiency
-```
-
-The component equations remain unchanged.
-
-## 13. What this example demonstrates
-
-### Reusable component physics
-
-The compressor and turbine models describe local physical relationships:
-
-```text
-Compressor
-    temperature rise
-    pressure ratio
-    efficiency
-    specific work
-
-Turbine
-    temperature drop
-    specific work
-```
-
-The same compressor implementation is reused for the LP and HP compressors, and the same turbine implementation is reused for both turbines.
-
-### A physical system made from smaller systems
-
-The enclosing implementation describes the engine architecture:
-
-```text
-gas path:
-inlet → LPC → HPC → HPT → LPT → exhaust
-
-HP shaft:
-HPT → HPC
-
-LP shaft:
-LPT → LPC + useful output
-```
-
-The child systems do not need to know what they are connected to.
-
-### A useful engineering output
-
-The forward model ends in:
-
-```text
-shaft power
-```
-
-rather than only an intermediate station temperature.
-
-That makes the systems-of-systems calculation easier to interpret:
-
-> the component relationships collectively determine how much useful mechanical power the engine can deliver.
-
-### A more interesting inverse-design problem
-
-The reverse query is now:
-
-> **What HP compressor efficiency is required to deliver this shaft power while holding pressure ratio and turbine inlet temperature fixed?**
-
-This is more informative than simply asking for turbine inlet temperature because the resulting design relationship is nonlinear and exposes a physical feasibility boundary.
-
-### Acausal evaluation
-
-The forward and inverse calculations use the same compressor equation.
-
-In one direction:
-
-```text
-pressure ratio + efficiency
-        ↓
-compressor temperature rise
-```
-
-In the other:
-
-```text
-available compressor work + pressure ratio
-        ↓
-required compressor efficiency
-```
-
-No manually inverted model is required.
-
-> **Acausal modelling means describing the relationships once, then asking for the quantity you need.**
-
-These forward and inverse requests are decomposable. The next section uses the same core inside a model that does require a coupled solve.
+**Key point:** component equations are reusable in both forward and inverse
+calculations; the supplied inputs determine the direction.
 
 ## 14. Close the loop with recuperation
 
-The original example supplies both turbine inlet and core exit temperature.
-
-Now suppose we know the fuel heat added per kilogram and the required shaft power instead. An exhaust recuperator uses some of the heat leaving the LP turbine to preheat air entering the combustor.
-
-That gives us a different question:
-
-> What turbine inlet and exhaust temperatures satisfy the power demand and heat input when exhaust heat is recovered?
-
-The component models remain the same. We add a recuperator and connect it to the existing two-shaft core.
-
-```mermaid
-
-flowchart TD
-
-    compressor["HP compressor outlet"] --> cold["Recuperator cold side"]
-
-    cold --> combustor["Combustor: supplied heat input"]
-
-    combustor --> turbines["HP and LP turbines"]
-
-    turbines --> hot["Recuperator hot side"]
-
-    hot --> exhaust["Exhaust to atmosphere"]
-
-    hot -. "recovered heat" .-> cold
-
-    turbines -. "required shaft power" .-> load["External load"]
-
-```
-
-### Why this needs a simultaneous solve
-
-The recuperator's cold-side outlet temperature is:
-
-[
-
-T_{preheat}=T_{compressor}+\varepsilon(T_{exhaust}-T_{compressor})
-
-]
-
-The combustor adds a supplied amount of specific heat input:
-
-[
-
-q_{in}=c_p(T_{turbine}-T_{preheat})
-
-]
-
-The turbine and shaft balances determine the temperature drop needed to produce the required power.
-
-But exhaust temperature now affects preheating. Preheating affects turbine inlet temperature. Turbine inlet temperature affects the exhaust again.
-
-We cannot start by evaluating either child independently from supplied temperatures. Bilt must solve the relationships together.
-
-With specific heat, mass flow, pressure ratios, compressor efficiencies, shaft efficiencies and recuperator effectiveness supplied, these remaining temperature and work relationships are linear. Asking for those coefficients as additional unknowns could make the block nonlinear.
-
-### Keep the engineering assumptions explicit
-
-This remains a low-order steady-state model. We assume:
-
-- constant specific heat and the same heat-capacity rate on both recuperator streams;
-
-- supplied recuperator effectiveness of 0.6;
-
-- negligible fuel mass addition and pressure losses;
-
-- a net combustor heat input of 600 kJ/kg of core flow;
-
-- a required shaft output of 2 MW at 20 kg/s.
-
-Here `core.exit_temperature` is the turbine exit **before** exhaust heat recovery. It is not the exhaust temperature after the recuperator. The heat-input value is net heat delivered to the gas, not a model of fuel chemistry or combustion efficiency.
-
-The recuperator equation describes the cold-side temperature rise. Equal stream heat-capacity rates let us recover the hot-side outlet temperature from the same heat transfer; no turbine pressure or nozzle model is added.
-
-### Add the recuperator and its connections
-
-The following code continues the executable session above. `model_module` supplies the component types and unchanged `core_model` already defined in this article.
-
-No solver-selection setup is needed. The default analyser discovers the coupled block; the selected computational backend executes it. The parent interface exposes the known core inputs and the requested temperatures, and equations connect these fields to the child systems.
-
-```python exec="on" source="above" session="turbomachinery"
-from bilt import Implementation, Interface, equation, field, system
-
-TwoShaftCore = model_module.TwoShaftCore
-
-AbsoluteTemperature = model_module.AbsoluteTemperature
-
-Ratio = model_module.Ratio
-
-SpecificWork = model_module.SpecificWork
-
-SpecificHeat = model_module.SpecificHeat
-
-MassFlow = model_module.MassFlow
-
-Power = model_module.Power
-
-
-@system
-class Recuperator(metaclass=Interface):
-    hot_in: AbsoluteTemperature = field()
-
-    cold_in: AbsoluteTemperature = field()
-
-    cold_out: AbsoluteTemperature = field()
-
-    effectiveness: Ratio = field()
-
-
-@equation
-def recovery(
-    hot_in: AbsoluteTemperature, cold_in: AbsoluteTemperature, cold_out: AbsoluteTemperature, effectiveness: Ratio
-) -> bool:
-
-    return cold_out == cold_in + effectiveness * (hot_in - cold_in)
-
-
-@system
-class RecuperatedCore(metaclass=Interface):
-    inlet_temperature: AbsoluteTemperature = field()
-    low_pressure_compressor_pressure_ratio: Ratio = field()
-    high_pressure_compressor_pressure_ratio: Ratio = field()
-    low_pressure_compressor_efficiency: Ratio = field()
-    high_pressure_compressor_efficiency: Ratio = field()
-    low_pressure_shaft_efficiency: Ratio = field()
-    high_pressure_shaft_efficiency: Ratio = field()
-    gamma: Ratio = field()
-    specific_heat: SpecificHeat = field()
-    mass_flow: MassFlow = field()
-
-    preheated_temperature: AbsoluteTemperature = field()
-
-    heat_input: SpecificWork = field()
-
-    effectiveness: Ratio = field()
-
-    shaft_power: Power = field()
-
-    turbine_inlet_temperature: AbsoluteTemperature = field()
-
-    exit_temperature: AbsoluteTemperature = field()
-
-
-@equation
-def core_inlet_temperature(inlet_temperature: AbsoluteTemperature, core: TwoShaftCore) -> bool:
-    return inlet_temperature == core.inlet_temperature
-
-
-@equation
-def core_low_pressure_compressor_pressure_ratio(
-    low_pressure_compressor_pressure_ratio: Ratio, core: TwoShaftCore
-) -> bool:
-    return low_pressure_compressor_pressure_ratio == core.low_pressure_compressor_pressure_ratio
-
-
-@equation
-def core_high_pressure_compressor_pressure_ratio(
-    high_pressure_compressor_pressure_ratio: Ratio, core: TwoShaftCore
-) -> bool:
-    return high_pressure_compressor_pressure_ratio == core.high_pressure_compressor_pressure_ratio
-
-
-@equation
-def core_low_pressure_compressor_efficiency(low_pressure_compressor_efficiency: Ratio, core: TwoShaftCore) -> bool:
-    return low_pressure_compressor_efficiency == core.low_pressure_compressor_efficiency
-
-
-@equation
-def core_high_pressure_compressor_efficiency(high_pressure_compressor_efficiency: Ratio, core: TwoShaftCore) -> bool:
-    return high_pressure_compressor_efficiency == core.high_pressure_compressor_efficiency
-
-
-@equation
-def core_low_pressure_shaft_efficiency(low_pressure_shaft_efficiency: Ratio, core: TwoShaftCore) -> bool:
-    return low_pressure_shaft_efficiency == core.low_pressure_shaft_efficiency
-
-
-@equation
-def core_high_pressure_shaft_efficiency(high_pressure_shaft_efficiency: Ratio, core: TwoShaftCore) -> bool:
-    return high_pressure_shaft_efficiency == core.high_pressure_shaft_efficiency
-
-
-@equation
-def core_gamma(gamma: Ratio, core: TwoShaftCore) -> bool:
-    return gamma == core.gamma
-
-
-@equation
-def core_specific_heat(specific_heat: SpecificHeat, core: TwoShaftCore) -> bool:
-    return specific_heat == core.specific_heat
-
-
-@equation
-def core_mass_flow(mass_flow: MassFlow, core: TwoShaftCore) -> bool:
-    return mass_flow == core.mass_flow
-
-
-@equation
-def preheat_output(preheated_temperature: AbsoluteTemperature, recuperator: Recuperator) -> bool:
-    return preheated_temperature == recuperator.cold_out
-
-
-@equation
-def cold_supply(core: TwoShaftCore, recuperator: Recuperator) -> bool:
-
-    return recuperator.cold_in == core.high_pressure_compressor_exit_temperature
-
-
-@equation
-def hot_supply(core: TwoShaftCore, recuperator: Recuperator) -> bool:
-
-    return recuperator.hot_in == core.exit_temperature
-
-
-@equation
-def effectiveness_supply(effectiveness: Ratio, recuperator: Recuperator) -> bool:
-
-    return recuperator.effectiveness == effectiveness
-
-
-@equation
-def combustion(heat_input: SpecificWork, core: TwoShaftCore, recuperator: Recuperator) -> bool:
-
-    return heat_input == core.specific_heat * (core.turbine_inlet_temperature - recuperator.cold_out)
-
-
-@equation
-def power_supply(shaft_power: Power, core: TwoShaftCore) -> bool:
-
-    return shaft_power == core.shaft_power
-
-
-@equation
-def inlet_output(turbine_inlet_temperature: AbsoluteTemperature, core: TwoShaftCore) -> bool:
-
-    return turbine_inlet_temperature == core.turbine_inlet_temperature
-
-
-@equation
-def exit_output(exit_temperature: AbsoluteTemperature, core: TwoShaftCore) -> bool:
-
-    return exit_temperature == core.exit_temperature
-
-
-recuperated_model = Implementation(
-    RecuperatedCore,
-    [
-        core_inlet_temperature,
-        core_low_pressure_compressor_pressure_ratio,
-        core_high_pressure_compressor_pressure_ratio,
-        core_low_pressure_compressor_efficiency,
-        core_high_pressure_compressor_efficiency,
-        core_low_pressure_shaft_efficiency,
-        core_high_pressure_shaft_efficiency,
-        core_gamma,
-        core_specific_heat,
-        core_mass_flow,
-        preheat_output,
-        cold_supply,
-        hot_supply,
-        effectiveness_supply,
-        combustion,
-        power_supply,
-        inlet_output,
-        exit_output,
-    ],
-    internal_implementations={"core": model_module.core_model, "recuperator": Implementation(Recuperator, [recovery])},
-)
-
-inputs = {
-    "inlet_temperature": (288 * absolute_kelvin),
-    "low_pressure_compressor_pressure_ratio": (2 * UNITLESS),
-    "high_pressure_compressor_pressure_ratio": (6 * UNITLESS),
-    "low_pressure_compressor_efficiency": (0.88 * UNITLESS),
-    "high_pressure_compressor_efficiency": (0.86 * UNITLESS),
-    "low_pressure_shaft_efficiency": (0.99 * UNITLESS),
-    "high_pressure_shaft_efficiency": (0.99 * UNITLESS),
-    "gamma": (1.4 * UNITLESS),
-    "specific_heat": 1.005 * kilojoule / (kilogram * kelvin),
-    "mass_flow": 20.0 * kilogram / second,
-    "heat_input": 600.0 * kilojoule / kilogram,
-    "effectiveness": (0.6 * UNITLESS),
-    "shaft_power": 2.0 * megawatt,
-}
-
-with recuperated_model:
-    recuperated = RecuperatedCore(**inputs)
-    recuperated_results = {
-        "turbine_inlet_temperature": recuperated.turbine_inlet_temperature,
-        "exit_temperature": recuperated.exit_temperature,
-        "preheated_temperature": recuperated.preheated_temperature,
-    }
-
-for name, value in recuperated_results.items():
-    print(f"{name}: {value.convert_to(absolute_kelvin).value:.1f} K")
-```
-
-The calculated temperatures are approximately:
-
-| Value | Temperature |
-| --- | ---: |
-| Turbine inlet | 1448.8 K |
-| Turbine exit, before recovery | 993.5 K |
-| Preheated air entering the combustor | 851.8 K |
-
-Neither turbine temperature was supplied. The core and recuperator constraints determine them together.
-
-### Check the result independently
-
-The supplied compressor assumptions determine the compressor temperature rises first.
-
-Let `drop` be the total turbine temperature drop required by the two shaft balances. The remaining equations can then be reduced by hand to:
-
-\[
-T_{turbine}=T_{compressor}+\frac{q_{in}/c_p-\varepsilon\,drop}{1-\varepsilon}
-\]
-
-and:
-
-\[
-T_{exhaust}=T_{turbine}-drop
-\]
-
-We can use that as a numerical check without calling a linear solver:
-
-```python exec="on" source="above" session="turbomachinery"
-cp = 1005.0  # J/(kg K)
-
-exponent = (1.4 - 1.0) / 1.4
-
-lp_rise = 288.0 * (2.0**exponent - 1.0) / 0.88
-
-hp_inlet = 288.0 + lp_rise
-
-hp_rise = hp_inlet * (6.0**exponent - 1.0) / 0.86
-
-compressor_exit = hp_inlet + hp_rise
-
-drop = hp_rise / 0.99 + lp_rise / 0.99 + 2_000_000.0 / (20.0 * cp * 0.99)
-
-expected_inlet = compressor_exit + (600_000.0 / cp - 0.6 * drop) / (1.0 - 0.6)
-
-expected_exit = expected_inlet - drop
-
-expected_preheat = compressor_exit + 0.6 * (expected_exit - compressor_exit)
-
-np.testing.assert_allclose(
-    [
-        recuperated_results[name].convert_to(absolute_kelvin).value
-        for name in ("turbine_inlet_temperature", "exit_temperature", "preheated_temperature")
-    ],
-    [expected_inlet, expected_exit, expected_preheat],
-    rtol=2e-5,
-    atol=2e-3,
-)
-
-# The supplied heat and turbine work balances must close.
-
-assert np.isclose(cp * (expected_inlet - expected_preheat), 600_000.0)
-
-assert compressor_exit < expected_preheat < expected_exit < expected_inlet
-
-hot_side_exit = expected_exit - (expected_preheat - compressor_exit)
-
-assert hot_side_exit > compressor_exit
-```
-
-This check also confirms that the exhaust is hot enough to preheat the compressed air for this operating point. A numerical solution outside those temperature relationships would need a different physical interpretation or a revised model.
-
-At effectiveness one, this simplified feedback problem loses its temperature anchor: the reduced equation's denominator vanishes. The model therefore needs a sensible effectiveness and boundary assumptions as well as a structurally valid plan. The linear solver is not a substitute for checking them.
-
-The useful change is in how the model can be used. The original core still supports decomposable forward and inverse questions. The recuperated assembly adds a request whose valid computation contains a simultaneous linear block spanning its children.
-
-[Systems of systems](../guide/systems-of-systems.md) · [Coupled systems](../guide/coupled-systems.md) · [Worked examples](../index.md#worked-examples)
+The [recuperated gas turbine](recuperated-gas-turbine.md) extends this same
+core with exhaust heat recovery and demonstrates a genuine coupled linear
+solve across child systems.
+
+[Systems of systems](../guide/systems-of-systems.md) · [Coupled systems](../guide/coupled-systems.md)

@@ -10,6 +10,7 @@ from markdown_exec import formatter, validator
 DOCS = Path("docs")
 VISIBLE_EXAMPLES = {
     "docs/worked_examples/two-springs-in-series.md": ("class DoubleSpring(metaclass=Interface):", "def hookes_law("),
+    "docs/worked_examples/recuperated-gas-turbine.md": ("class Recuperator(metaclass=Interface):", "def combustion("),
     "docs/worked_examples/two-shaft-gas-turbine.md": (
         "class TwoShaftCore(metaclass=Interface):",
         "def low_pressure_shaft_balance(",

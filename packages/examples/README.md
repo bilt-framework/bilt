@@ -51,6 +51,7 @@ The runnable model tutorials live in the documentation, not in this package:
 | Physical dimensions and conversion | [Units](../../docs/guide/units.md) |
 | Coupled linear equations and subsystem composition | [Two springs in series](../../docs/worked_examples/two-springs-in-series.md) |
 | Hierarchical thermodynamic systems | [Two-shaft gas turbine](../../docs/worked_examples/two-shaft-gas-turbine.md) |
+| Coupled thermal feedback | [Recuperated gas turbine](../../docs/worked_examples/recuperated-gas-turbine.md) |
 | Named-axis broadcasting and uncertainty propagation | [Battery-electric mission](../../docs/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md) |
 | Backend compilation and performance | [JAX worked example](../../docs/worked_examples/compiling-a-bilt-model-with-JAX.md) |
 
