@@ -2,6 +2,7 @@ import ast
 import re
 import runpy
 import shlex
+import textwrap
 import tomllib
 import typing
 from pathlib import Path
@@ -26,7 +27,7 @@ EXEC_OPTION = re.compile(r"""\bexec\s*=\s*["']?(on|off|true|false|1|0|yes|no)["'
 
 SOURCE_OPTION = re.compile(r"""\bsource\s*=\s*["']?(above|below|block|tabbed-left|tabbed-right|console)\b""")
 HIDDEN_SETUP = "<!-- markdown-exec: hidden setup -->"
-SESSION_OPTION = re.compile(r"""\bsession\s*=\s*["\']([^"\']+)["\']""")
+SESSION_OPTION = re.compile(r"""\bsession\s*=\s*["']([^"']+)["']""")
 
 
 def python_blocks(path: Path) -> Iterator[tuple[int, str, str]]:
@@ -43,7 +44,7 @@ def python_blocks(path: Path) -> Iterator[tuple[int, str, str]]:
             ):
                 if python_start is not None:
                     start, options = python_start
-                    yield start, options, "\n".join(lines[start : line_number - 1]) + "\n"
+                    yield start, options, textwrap.dedent("\n".join(lines[start : line_number - 1])) + "\n"
                 active_fence = None
                 python_start = None
             continue
@@ -58,6 +59,8 @@ def python_blocks(path: Path) -> Iterator[tuple[int, str, str]]:
         opening = OPENING_FENCE.match(line)
         if opening:
             python_start = (line_number, opening.group(3))
+
+    assert python_start is None, f"{path}: unclosed Python fence"
 
 
 def python_fences(path: Path) -> Iterator[tuple[int, str]]:
@@ -111,14 +114,12 @@ def test_consumer_examples_use_public_api(path: Path) -> None:
         # Executed snippets share earlier imports and bindings in that session.
         prefix = sessions.get(session.group(1), "") if session else ""
         source = prefix + code
-        try:
-            tree = ast.parse(source)
-        except SyntaxError:
-            # The equation guide also illustrates the return annotation alone.
-            assert path == DOCS / "guide/equations-and-acausal-modelling.md" and code.strip() == "-> bool"
-            assert execution is not None and execution.group(1) == "off"
+        # The equation guide also illustrates the return annotation alone.
+        if path == DOCS / "guide/equations-and-acausal-modelling.md" and code.strip() == "-> bool":
+            assert execution is not None
+            assert execution.group(1) == "off"
             continue
-        checked = scan_api(source, tree, str(path.relative_to(ROOT)), "", {})
+        checked = scan_api(source, ast.parse(source), str(path.relative_to(ROOT)), "", {})
         assert not checked.diagnostics, f"{path}:{line}: {checked.diagnostics}"
         assert not checked.warnings, f"{path}:{line}: {checked.warnings}"
         if session and execution and execution.group(1) in {"on", "true", "1", "yes"}:
@@ -150,8 +151,10 @@ def test_wheel_installation_commands(path: Path) -> None:
     wheel_commands = [command for command in commands if command[2].startswith("bilt") and " @ " not in command[2]]
     assert wheel_commands, f"{path}: missing wheel installation example"
     for command in wheel_commands:
-        assert "--index" in command and command[command.index("--index") + 1] == PACKAGE_INDEX
-        assert "--no-build-package" in command and command[command.index("--no-build-package") + 1] == "bilt"
+        assert "--index" in command
+        assert command[command.index("--index") + 1] == PACKAGE_INDEX
+        assert "--no-build-package" in command
+        assert command[command.index("--no-build-package") + 1] == "bilt"
     if path == DOCS / "guide/backends.md":
         assert any(command[2] == "bilt[jax]" for command in wheel_commands)
     else:
