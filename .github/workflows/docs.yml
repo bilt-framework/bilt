@@ -103,8 +103,14 @@ jobs:
 
   verify:
     name: Verify published package installation
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-    needs: deploy
+    # PRs exercise the published index without deploying Pages; release verification
+    # must still run only after a successful deployment.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+          (github.event_name == 'pull_request' ||
+           (github.event_name == 'workflow_dispatch' && inputs.release_tag != '' &&
+            needs.deploy.result == 'success')) }}
+    needs: [build, deploy]
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
@@ -112,7 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/heads/main
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@v10.3.2
@@ -120,12 +126,26 @@ jobs:
           python-version: "3.15"
           enable-cache: false
 
+      - name: Select an existing release for PR installation checks
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq 'map(select(.draft == false and (.assets | map(select(.state == "uploaded" and (.name | endswith(".whl")))) | length) == 4)) | first | .tag_name // empty')
+          test -n "$tag"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
       - name: Verify all published wheel links and hashes
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/release-assets.mjs verify "$RELEASE_TAG"
 
       - name: Verify exact release and default stable resolution
+        env:
+          # Fresh consumer projects must create their own lockfiles.
+          UV_LOCKED: "0"
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
