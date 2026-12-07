@@ -1,54 +1,20 @@
 # Battery-electric mission model with quasi-Monte Carlo broadcasting
 
-This worked example uses independently scrambled Sobol designs to evaluate a small battery-electric mission model over uncertain inputs, routes, and payload cases.
+Evaluate one scalar engineering model over **196,608 mission cases**:
+eight independently scrambled Sobol designs, 1,024 points per design, six
+routes and four payloads. Bilt aligns the named axes and broadcasts the
+calculation; no loop over mission evaluations is needed.
 
-The aircraft model is deliberately simple. The point is to show the separation between:
-
-- **engineering relationships**, written as ordinary scalar Bilt transforms; and
-- **evaluation domains**, carried by the values supplied to the model.
-
-We write one scalar model:
-
-```text
-payload → gross mass → shaft energy → electrical energy → battery mass → margin
-```
-
-and evaluate it over:
-
-```text
-8 scrambles × 1024 samples × 6 routes × 4 payload cases
-```
-
-That is **196,608 mission cases** without loops over samples, routes, or payloads.
-
-The sampling loop creates independent Sobol randomizations; the later plots and stability checks also use loops. There is no loop over mission evaluations.
-
-## The four domains
-
-There are four distinct domains in the calculation:
-
-| Domain | Meaning | Size |
-|---|---|---:|
+| Axis | Meaning | Size |
+| --- | --- | ---: |
 | `scramble` | Independent Sobol randomizations | 8 |
-| `sample` | Points within each scrambled Sobol design | 1024 |
-| `route` | Mission distances | 6 |
-| `payload_case` | Payload alternatives | 4 |
+| `sample` | Points within each design | 1024 |
+| `route` | Mission distance | 6 |
+| `payload_case` | Payload alternative | 4 |
 
-The uncertain inputs vary over:
-
-```text
-(scramble, sample)
-```
-
-Distance varies over `(route)` and payload over `(payload_case)`.
-
-Bilt combines these domains when values meet in a transform. The final battery result therefore lives over:
-
-```text
-(scramble, sample, route, payload_case)
-```
-
-The word **independent** is reserved here for the separate scrambled Sobol replicates. The Sobol points within one design are not independent random samples.
+The aircraft and uncertainty distributions are illustrative, not validated
+performance or uncertainty models. Sobol points within a design are not
+independent random samples.
 
 <!-- markdown-exec: hidden setup -->
 
@@ -77,15 +43,9 @@ render_plot = helpers["render_plot"]
 
 ## 1. Define the engineering model
 
-The Bilt model is written first, before introducing Sobol sampling or array shapes.
-
-Units are declared through dimensions, so callers can choose compatible units. Model port names describe physical quantities; units are attached to values rather than encoded in those names.
-
-Efficiencies, the usable fraction, and the energy multiplier are dimensionless quantities. They use `DIMENSIONLESS` in declarations and `UNITLESS` when values are supplied. The energy intensity has units of energy per distance per mass, such as kWh/(km·t).
-
-The system fields accept scalar or tensor quantities with compatible physical dimensions. The transforms describe scalar calculations that Bilt lifts over named domains. We supply tensors to evaluate this example over named domains; the same model can also accept scalar inputs.
-
-Each transform describes one scalar engineering relationship. Nothing in these functions refers to `scramble`, `sample`, `route`, NumPy axes, or broadcasting.
+Payload and empty mass determine mission energy, required battery mass and
+margin against a battery-mass limit. The transforms use dimensional aliases
+and scalar relationships, with no sampling or broadcasting code.
 
 <!-- model-source: start -->
 
@@ -171,10 +131,6 @@ mission_model = Implementation(
 )
 ```
 
-The same quantity aliases are used in the system and its transforms.
-
-The documentation build loads the displayed definitions directly into a temporary Python module, so the example runs the code shown here.
-
 <!-- model-source: end -->
 
 <!-- markdown-exec: hidden setup -->
@@ -188,19 +144,12 @@ Mission = model_module.Mission
 mission_model = model_module.mission_model
 ```
 
-The important point is that the transforms themselves remain scalar. `battery_mass()` means the same thing whether it is evaluated once or over hundreds of thousands of combinations. Bilt is responsible for aligning the named domains and lifting the calculation.
+## 2. Generate uncertain inputs
 
-## 2. Generate the uncertain inputs
-
-A single scrambled Sobol design gives one randomized quasi-Monte Carlo estimate. To estimate uncertainty in that result, we generate several **independently scrambled designs**.
-
-Each Sobol point has three coordinates, mapped onto:
-
-- battery specific energy;
-- propulsive efficiency;
-- mission energy multiplier.
-
-The distribution choices below are illustrative rather than claims about a validated aircraft uncertainty model.
+Create eight independent scrambled Sobol designs and map their three
+coordinates through inverse CDFs for battery specific energy, propulsive
+efficiency and mission energy multiplier. Each resulting array has shape
+`(8, 1024)`.
 
 ```python exec="on" source="above" session="qmc"
 @dataclass(frozen=True)
@@ -233,25 +182,9 @@ def scrambled_sobol_inputs(
     uniforms = np.clip(uniforms, eps, 1.0 - eps)
 
     return QMCInputs(
-        specific_energy_kwh_per_t=norm.ppf(
-            uniforms[..., 0],
-            loc=450.0,
-            scale=45.0,
-        ),
-        propulsive_efficiency=(
-            0.70
-            + 0.25
-            * beta.ppf(
-                uniforms[..., 1],
-                a=12.0,
-                b=3.0,
-            )
-        ),
-        energy_multiplier=lognorm.ppf(
-            uniforms[..., 2],
-            s=0.08,
-            scale=1.0,
-        ),
+        specific_energy_kwh_per_t=norm.ppf(uniforms[..., 0], loc=450.0, scale=45.0),
+        propulsive_efficiency=0.70 + 0.25 * beta.ppf(uniforms[..., 1], a=12.0, b=3.0),
+        energy_multiplier=lognorm.ppf(uniforms[..., 2], s=0.08, scale=1.0),
     )
 
 
@@ -259,43 +192,24 @@ draws = scrambled_sobol_inputs(scrambles=8, power=10)
 print(draws.specific_energy_kwh_per_t.shape)
 ```
 
-All three uncertain arrays have shape `(8, 1024)`, but that shape alone does not say what either axis means. These are numerical sampling arrays: specific energy is expressed in kWh/t, while efficiency and the multiplier are dimensionless. We attach their units and domains when constructing the tensors below.
-
-### Inspect the input distributions
-
-Before running the mission model, it is useful to inspect the physical distributions produced by the transformed Sobol points.
-
 ```python exec="on" html="on" source="above" session="qmc"
-plt.hist(draws.specific_energy_kwh_per_t.ravel(), bins=40)
-plt.xlabel("Battery specific energy (kWh/t)")
-plt.ylabel("Count")
-plt.title("QMC input: battery specific energy")
+fig, axes = plt.subplots(1, 3, figsize=(12, 3), constrained_layout=True)
+for ax, values, label in zip(
+    axes,
+    (draws.specific_energy_kwh_per_t, draws.propulsive_efficiency, draws.energy_multiplier),
+    ("Battery specific energy (kWh/t)", "Propulsive efficiency", "Mission energy multiplier"),
+    strict=True,
+):
+    ax.hist(values.ravel(), bins=40)
+    ax.set_xlabel(label)
+    ax.set_ylabel("Count")
 render_plot()
 ```
-
-```python exec="on" html="on" source="above" session="qmc"
-plt.hist(draws.propulsive_efficiency.ravel(), bins=40)
-plt.xlabel("Propulsive efficiency")
-plt.ylabel("Count")
-plt.title("QMC input: propulsive efficiency")
-render_plot()
-```
-
-```python exec="on" html="on" source="above" session="qmc"
-plt.hist(draws.energy_multiplier.ravel(), bins=40)
-plt.xlabel("Mission energy multiplier")
-plt.ylabel("Count")
-plt.title("QMC input: mission energy multiplier")
-render_plot()
-```
-
-These plots are primarily a sanity check: the Sobol points are generated in the unit cube and then mapped through inverse CDFs into the physical distributions used by the model.
 
 ## 3. Give the values named domains
 
-This is the key Bilt step.
-
-We create four axes and attach them to the inputs. The engineering transforms do not change; only the values carry information about where they vary.
+The uncertainty arrays share `(scramble, sample)`. Distance and payload
+have their own axes. Scalar aircraft assumptions broadcast over all four.
 
 ```python exec="on" source="above" session="qmc"
 scramble = Axis("scramble")
@@ -307,31 +221,11 @@ distances_km = np.array([150.0, 250.0, 350.0, 450.0, 550.0, 650.0])
 payloads_t = np.array([2.0, 4.0, 6.0, 8.0])
 
 mission = Mission(
-    specific_energy=tensor(
-        draws.specific_energy_kwh_per_t,
-        over=(scramble, sample),
-        unit=kilowatthour / tonne,
-    ),
-    propulsive_efficiency=tensor(
-        draws.propulsive_efficiency,
-        over=(scramble, sample),
-        unit=UNITLESS,
-    ),
-    energy_multiplier=tensor(
-        draws.energy_multiplier,
-        over=(scramble, sample),
-        unit=UNITLESS,
-    ),
-    distance=tensor(
-        distances_km,
-        over=route,
-        unit=kilometer,
-    ),
-    payload=tensor(
-        payloads_t,
-        over=payload_case,
-        unit=tonne,
-    ),
+    specific_energy=tensor(draws.specific_energy_kwh_per_t, over=(scramble, sample), unit=kilowatthour / tonne),
+    propulsive_efficiency=tensor(draws.propulsive_efficiency, over=(scramble, sample), unit=UNITLESS),
+    energy_multiplier=tensor(draws.energy_multiplier, over=(scramble, sample), unit=UNITLESS),
+    distance=tensor(distances_km, over=route, unit=kilometer),
+    payload=tensor(payloads_t, over=payload_case, unit=tonne),
     empty_mass=20.0 * tonne,
     energy_intensity=0.18 * kilowatthour / (kilometer * tonne),
     usable_fraction=(0.85 * UNITLESS),
@@ -339,18 +233,11 @@ mission = Mission(
 )
 ```
 
-The domains now describe the calculation directly:
-
-```text
-specific energy       (scramble, sample)
-propulsive efficiency (scramble, sample)
-energy multiplier     (scramble, sample)
-distance              (route)
-payload               (payload_case)
-configuration         scalar
-```
-
 ## 4. Evaluate the complete domain product
+
+Bilt combines the participating domains into
+`(scramble, sample, route, payload_case)`. The mass results are in coherent
+SI units, so convert explicitly before using tonnes for plots.
 
 ```python exec="on" source="above" session="qmc"
 with mission_model:
@@ -364,44 +251,19 @@ print(battery_mass.values.shape)
 assert battery_mass.unit == kilogram
 assert battery_margin.unit == kilogram
 battery_mass_in_tonnes = battery_mass.convert_to(tonne)
-```
 
-The expected shape is:
-
-```text
-(8, 1024, 6, 4)
-```
-
-corresponding to:
-
-```text
-(scramble, sample, route, payload_case)
-```
-
-There is no loop over those 196,608 cases in the model code.
-
-```python exec="on" source="above" session="qmc"
 assert battery_mass.values.shape == (8, 1024, 6, 4)
 assert battery_margin.values.shape == (8, 1024, 6, 4)
-```
-
-### Current comparison boundary
-
-The model returns a unit-carrying mass margin:
-
-```text
-margin = maximum battery mass - required battery mass
-```
-
-A non-negative margin is feasible. We convert the margin to tonnes before extracting its numerical array, then form the Boolean mask using NumPy. The histogram below also explicitly converts the calculated battery mass to tonnes so that its values match the axis label.
-
-```python exec="on" source="above" session="qmc"
 feasible = battery_margin.convert_to(tonne).values >= 0.0
 ```
 
-## 5. Look at one output distribution
+A non-negative margin means feasible. The comparison and statistical
+reductions below use NumPy arrays outside the Bilt model; concrete tensors
+do not currently support general eager named reductions.
 
-Below is the required battery mass for the 450 km route and 6 t payload case across all scrambles and Sobol samples.
+## 5. Estimate feasibility
+
+For the 450 km route and 6 t payload, inspect the mass distribution:
 
 ```python exec="on" html="on" source="above" session="qmc"
 route_index = 3
@@ -427,11 +289,9 @@ plt.legend()
 render_plot()
 ```
 
-## 6. Reduce the QMC domains in the right order
-
-The individual Sobol points are **not** independent replicate estimates.
-
-First reduce over `sample`, leaving one probability estimate per independently scrambled design, then combine those independent scramble-level estimates.
+First reduce over samples within each scramble, then estimate uncertainty
+from the variation across independent scrambles. The remaining axes are
+`(route, payload_case)`.
 
 ```python exec="on" source="above" session="qmc"
 probability_by_scramble = feasible.mean(axis=1)
@@ -446,23 +306,16 @@ print(
 )
 ```
 
-The remaining shape is `(route, payload_case)`.
-
-## 7. Plot the route and payload sweep
-
 ```python exec="on" html="on" source="above" session="qmc"
+fig, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
 for payload_index, payload_t in enumerate(payloads_t):
-    plt.plot(
-        distances_km,
-        probability[:, payload_index],
-        marker="o",
-        label=f"{payload_t:g} t",
-    )
+    axes[0].plot(distances_km, probability[:, payload_index], marker="o", label=f"{payload_t:g} t")
+    axes[1].plot(distances_km, standard_error[:, payload_index], marker="o", label=f"{payload_t:g} t")
 
-plt.xlabel("Route distance (km)")
-plt.ylabel("Estimated probability of feasibility")
-plt.ylim(0.0, 1.0)
-plt.legend(title="Payload")
+axes[0].set(xlabel="Route distance (km)", ylabel="Probability of feasibility", ylim=(0.0, 1.0))
+axes[1].set(xlabel="Route distance (km)", ylabel="Estimated RQMC standard error")
+for ax in axes:
+    ax.legend(title="Payload")
 render_plot()
 ```
 
@@ -487,24 +340,10 @@ plt.title("Battery-feasibility probability")
 render_plot()
 ```
 
-```python exec="on" html="on" source="above" session="qmc"
-for payload_index, payload_t in enumerate(payloads_t):
-    plt.plot(
-        distances_km,
-        standard_error[:, payload_index],
-        marker="o",
-        label=f"{payload_t:g} t",
-    )
+## 6. Check sampling stability
 
-plt.xlabel("Route distance (km)")
-plt.ylabel("Estimated RQMC standard error")
-plt.legend(title="Payload")
-render_plot()
-```
-
-## 8. Check sampling stability
-
-The independent scrambles let us check whether the selected 450 km / 6 t result is stable as the number of Sobol points increases.
+Use nested prefixes of the same Sobol designs to see whether the selected
+450 km / 6 t estimate stabilises as the sample count increases.
 
 ```python exec="on" source="above" session="qmc"
 route_index = 3
@@ -544,93 +383,16 @@ plt.title("Sampling stability: 450 km route, 6 t payload")
 render_plot()
 ```
 
-The estimate settles close to 0.93 as the Sobol sample count increases. The error bars show approximately ±2 estimated standard errors, using variation between the eight independent scrambles.
-
-This is a **sampling-stability check**, not a runtime benchmark or a claim about a QMC convergence rate. The different sample counts are nested prefixes of the same Sobol designs, and the final feasibility indicator is discontinuous.
-
-## 9. Explore the model
-
-The easiest way to explore the model is to change the inputs and rerun the page.
-
-To explore the model locally, change the inputs below and save the page while zensical serve is running. Zensical will rebuild the page and rerun the executable blocks automatically.
-
-For example, change the route or payload grids:
-
-```python exec="off"
-distances_km = np.array([100.0, 200.0, 300.0, 400.0, 500.0, 600.0])
-payloads_t = np.array([2.0, 4.0, 6.0, 8.0])
-```
-
-or change the scalar aircraft assumptions when constructing `Mission`:
-
-```python exec="off"
-mission = Mission(
-    # ... other inputs ...
-    empty_mass=20.0 * tonne,
-    energy_intensity=0.18 * kilowatthour / (kilometer * tonne),
-    usable_fraction=(0.85 * UNITLESS),
-    max_battery_mass=7.5 * tonne,
-)
-```
-
-You can also change the uncertainty assumptions in `scrambled_sobol_inputs()`, for example the mean and spread of battery specific energy:
-
-```python exec="off"
-specific_energy_kwh_per_t = norm.ppf(
-    uniforms[..., 0],
-    loc=450.0,
-    scale=45.0,
-)
-```
-
-The important point is that changing the number of route cases, payload cases, or Sobol samples does **not** require changing the scalar Bilt transforms. The values and their named domains determine how broadly the model is evaluated.
-
-## 10. What this example demonstrates
-
-The central separation is:
-
-**The transform describes the engineering relationship; Bilt handles how that relationship is lifted over the participating domains.**
-
-The model remains scalar:
-
-```text
-payload
-  ↓
-gross mass
-  ↓
-shaft energy
-  ↓
-electrical energy
-  ↓
-battery mass
-  ↓
-margin
-```
-
-while evaluation carries:
-
-```text
-(scramble, sample, route, payload_case)
-```
-
-and the statistical analysis then reduces `sample` and `scramble` away.
-
-The model does not need to know how the uncertain inputs were generated. The QMC sampler does not need to know how the mission calculation is implemented.
+The probability settles near 0.93. Error bars show approximately ±2
+estimated standard errors across the eight independent scrambles, not
+variation between individual Sobol points. This is a sampling-stability
+check, not a convergence-rate claim or a runtime benchmark; the feasibility
+indicator is discontinuous.
 
 ## Try it yourself
 
-Change one thing at a time:
+Change the route grid, payload cases, sampling power or battery-mass limit.
+The engineering transforms need no changes. Bilt handles named-axis
+broadcasting, while NumPy and SciPy handle sampling and statistical analysis.
 
-- increase `power` to add Sobol samples;
-- change the number of independent scrambles;
-- add route distances;
-- add payload cases;
-- change one of the illustrative uncertainty distributions;
-- change the battery-mass limit;
-- add another uncertain scalar input to the mission model.
-
-None of those changes requires adding a model loop over the new cases.
-
-Bilt supports named reductions inside model relationships, for example `values.mean(sample)` in an equation. Here the feasibility mask and scramble-level uncertainty estimates are calculated outside the model using NumPy. The concrete tensors do not provide general eager named reductions. See the [Tensor API](../api/tensors.md#reductions) for supported operations.
-
-[Axes, domains and tensors](../guide/dimensions-domains-and-tensors.md) · [Worked examples](../index.md#worked-examples)
+[Axes, domains and tensors](../guide/dimensions-domains-and-tensors.md) · [Tensor reductions](../api/tensors.md#reductions) · [Worked examples](../index.md#worked-examples)

@@ -1,15 +1,8 @@
 # Compiling a Bilt model with JAX
 
-This example evaluates the same Bilt model with the Python and JAX backends and
-compares their performance on a large array calculation.
-
-The model represents a simplified cruise-impact calculation. Cruise conditions
-feed atmosphere, aerodynamic, propulsion, emissions, and illustrative
-climate-effect calculations before combining into a final output.
-
-The climate-effect relationships are deliberately illustrative rather than a
-validated aircraft climate model. The point of the example is the shape and
-size of the numerical calculation.
+Run the same engineering model with Python and JAX, then compare cold
+compilation and warm execution. The example uses a simplified cruise model
+with 262,144 operating conditions and several independent calculation branches.
 
 ```mermaid
 flowchart TD
@@ -56,7 +49,8 @@ flowchart TD
 
 ## The model
 
-The full model contains a number of small transforms. For example:
+Each transform describes a small physical relationship. The model is
+independent of the ensemble size and backend.
 
 <!-- model-source: aerodynamic-excerpt -->
 
@@ -76,24 +70,11 @@ def induced_drag(
     return dynamic_pressure * wing_area * induced_drag_factor * lift_coefficient**2
 ```
 
-The system and transforms share quantity aliases such as `Ratio`, which accepts
-scalar or tensor quantities. The temperature transforms that extract a scalar
-number use a separate `ScalarAbsoluteTemperature` annotation.
-The transforms lift over compatible tensor domains, so the model does not
-prescribe the shape of the ensemble. Efficiencies, Mach number, aerodynamic
-coefficients, and emission indices are dimensionless quantities supplied with `UNITLESS`.
-
-The atmosphere uses absolute temperatures and relative temperature offsets.
-Gravity, lapse rate, gas constant, reference pressure, and fuel heating value
-carry units in the full model. Absolute temperatures are explicitly expressed
-in kelvin before their numerical values enter the empirical correlations.
-
-Emission rates and the illustrative weighted-emission score have units of kg/s.
-The score uses arbitrary weights; it is not a validated climate metric or a
-CO2-equivalent emission rate. The soot-dependent factor uses an explicit
-inverse mass-rate coefficient so its correction is dimensionless.
-
-The remaining model declarations are in [Model source](#model-source) below. The documentation build combines the displayed blocks into one Python module, so the backend comparison runs exactly these definitions.
+The full [model source](#model-source) is below. Quantities carry physical
+dimensions; absolute temperatures and temperature offsets are distinct.
+Emission rates and the weighted-emission score have units of kg/s.
+The score and climate-effect weights are illustrative, not a validated
+climate metric or CO₂-equivalent emission rate.
 
 <!-- markdown-exec: hidden setup -->
 
@@ -115,194 +96,22 @@ hybrid_model = model_module.hybrid_model
 
 ## Build a large ensemble
 
-We evaluate the model over 262,144 (`2**18`) cruise conditions.
+Use a named `scenario` axis for the varying inputs. Scalar aircraft
+parameters broadcast across that axis. Reuse the same seeded input factory
+for the later size sweep.
 
-The inputs use Bilt tensors over a named `scenario` axis:
-
-```python exec="on" session="jax-backend" source="above"
+```python exec="on" source="above" session="jax-backend"
 import numpy as np
 
 from bilt import Quantity, axis, tensor
 from bilt.units import UNITLESS, kelvin, kilogram, meter, second
 
 scenario = axis("scenario")
-scenario_count = 2**18
-rng = np.random.default_rng(42)
 
-inputs = {
-    "altitude": tensor(
-        rng.uniform(8_000.0, 12_000.0, scenario_count).astype(np.float32),
-        over=scenario,
-        unit=meter,
-    ),
-    "mach": tensor(
-        rng.uniform(0.70, 0.88, scenario_count).astype(np.float32),
-        over=scenario,
-        unit=UNITLESS,
-    ),
-    "mass": tensor(
-        rng.uniform(50_000.0, 80_000.0, scenario_count).astype(np.float32),
-        over=scenario,
-        unit=kilogram,
-    ),
-    "temperature_offset": tensor(
-        rng.normal(0.0, 8.0, scenario_count).astype(np.float32),
-        over=scenario,
-        unit=kelvin,
-    ),
-    "wing_area": (float(np.float32(122.6)) * meter**2),
-    "zero_lift_drag_coefficient": (float(np.float32(0.021)) * UNITLESS),
-    "induced_drag_factor": (float(np.float32(0.045)) * UNITLESS),
-    "propulsive_efficiency": (float(np.float32(0.38)) * UNITLESS),
-    "nox_emission_index": (float(np.float32(0.015)) * UNITLESS),
-    "soot_emission_index": (float(np.float32(0.00003)) * UNITLESS),
-}
 
-print(f"Scenarios: **{scenario_count:,}**")
-```
-
-The scalar aircraft parameters are broadcast across the `scenario` axis.
-
-## Run with the Python backend
-
-Python is Bilt's default backend, so it does not need to be selected explicitly:
-
-```python exec="on" session="jax-backend" source="above"
-python_model = CruiseImpact(**inputs)
-
-with cruise_impact:
-    python_result = python_model.total_climate_effect
-
-print(f"Output shape: `{python_result.values.shape}`")
-print(f"Output unit: `{python_result.unit}`")
-```
-
-## Run with the JAX backend
-
-The model and inputs do not change. Only the backend selection changes:
-
-```python exec="on" session="jax-backend" source="above"
-from bilt import JAX_BACKEND
-
-jax_model = CruiseImpact(**inputs)
-
-with JAX_BACKEND, cruise_impact:
-    jax_result = jax_model.total_climate_effect
-
-print(f"Output shape: `{jax_result.values.shape}`")
-print(f"Output unit: `{jax_result.unit}`")
-```
-
-Both backends return a unit-carrying tensor. Before comparing performance,
-express both results in kg/s and check their numerical values:
-
-```python exec="on" session="jax-backend" source="above"
-np.testing.assert_allclose(
-    np.asarray(python_result.convert_to(kilogram / second).values),
-    np.asarray(jax_result.convert_to(kilogram / second).values),
-    rtol=1e-4,
-    atol=1e-5,
-)
-
-print("Python and JAX results agree.")
-```
-
-Small floating-point differences are expected because the two backends may
-evaluate equivalent numerical expressions differently.
-
-## Compare Python, cold JAX, and warm JAX
-
-A fair JAX comparison should separate compilation from reuse.
-
-For the cold measurement below, the persistent JAX compilation cache is
-disabled and JAX's in-memory caches are cleared immediately before evaluation.
-The following warm measurements then reuse the compiled calculation.
-
-The benchmark materialises `result.values` as a NumPy array before stopping
-the clock. This ensures the returned result is complete without assuming that
-`Tensor.values` exposes a JAX array. The timed evaluation includes Bilt input
-validation, unit conversion, and output wrapping as well as backend execution.
-
-```python exec="on" session="jax-backend" source="above"
-import statistics
-import time
-
-import jax
-
-from bilt import PYTHON_BACKEND
-
-repeats = 5
-
-python_times = []
-for _ in range(repeats):
-    model = CruiseImpact(**inputs)
-
-    start = time.perf_counter()
-    with PYTHON_BACKEND, cruise_impact:
-        result = model.total_climate_effect
-    np.asarray(result.values)
-    python_times.append(time.perf_counter() - start)
-
-python_seconds = statistics.median(python_times)
-
-persistent_cache_enabled = jax.config.jax_enable_compilation_cache
-jax.config.update("jax_enable_compilation_cache", False)
-
-try:
-    jax.clear_caches()
-
-    model = CruiseImpact(**inputs)
-
-    start = time.perf_counter()
-    with JAX_BACKEND, cruise_impact:
-        result = model.total_climate_effect
-    np.asarray(result.values)
-    jax_cold_seconds = time.perf_counter() - start
-
-    jax_warm_times = []
-    for _ in range(repeats):
-        model = CruiseImpact(**inputs)
-
-        start = time.perf_counter()
-        with JAX_BACKEND, cruise_impact:
-            result = model.total_climate_effect
-        np.asarray(result.values)
-        jax_warm_times.append(time.perf_counter() - start)
-
-    jax_warm_seconds = statistics.median(jax_warm_times)
-finally:
-    jax.config.update(
-        "jax_enable_compilation_cache",
-        persistent_cache_enabled,
-    )
-
-print("| Execution | Time |")
-print("| --- | ---: |")
-print(f"| Python | {python_seconds * 1e3:.2f} ms |")
-print(f"| JAX cold | {jax_cold_seconds * 1e3:.2f} ms |")
-print(f"| JAX warm | {jax_warm_seconds * 1e3:.2f} ms |")
-print()
-print(f"**Warm JAX speed-up: {python_seconds / jax_warm_seconds:.2f}×**")
-```
-
-The exact numbers depend on the machine, JAX version, array size, and available
-hardware. The useful comparison is between the initial cost of compiling the
-calculation and the cost of running it again once compiled.
-
-## Try different ensemble sizes
-
-The point at which JAX becomes worthwhile depends on the size of the
-calculation. The following compares several ensemble sizes.
-
-```python exec="on" session="jax-backend" source="above"
-print("| Scenarios | Python | JAX warm | Speed-up |")
-print("| ---: | ---: | ---: | ---: |")
-
-for exponent in (12, 14, 16, 18):
-    scenario_count = 2**exponent
+def make_inputs(scenario_count: int):
     rng = np.random.default_rng(42)
-
-    size_inputs = {
+    return {
         "altitude": tensor(
             rng.uniform(8_000.0, 12_000.0, scenario_count).astype(np.float32),
             over=scenario,
@@ -331,35 +140,106 @@ for exponent in (12, 14, 16, 18):
         "soot_emission_index": (float(np.float32(0.00003)) * UNITLESS),
     }
 
-    python_times = []
-    for _ in range(3):
-        model = CruiseImpact(**size_inputs)
 
-        start = time.perf_counter()
-        with PYTHON_BACKEND, cruise_impact:
-            result = model.total_climate_effect
-        python_times.append(time.perf_counter() - start)
+scenario_count = 2**18
+inputs = make_inputs(scenario_count)
+print(f"Scenarios: **{scenario_count:,}**")
+```
 
-    python_seconds = statistics.median(python_times)
+## Run with Python and JAX
 
-    jax.clear_caches()
+Only the backend selection changes. Both evaluations use fresh system
+instances and the same implementation and input values. Check numerical
+agreement in kg/s before comparing performance.
 
-    model = CruiseImpact(**size_inputs)
-    with JAX_BACKEND, cruise_impact:
+```python exec="on" source="above" session="jax-backend"
+from bilt import JAX_BACKEND, PYTHON_BACKEND
+
+with PYTHON_BACKEND, cruise_impact:
+    python_result = CruiseImpact(**inputs).total_climate_effect
+
+with JAX_BACKEND, cruise_impact:
+    jax_result = CruiseImpact(**inputs).total_climate_effect
+
+print(f"Output shape: `{python_result.values.shape}`")
+print(f"Output unit: `{python_result.unit}`")
+
+np.testing.assert_allclose(
+    np.asarray(python_result.convert_to(kilogram / second).values),
+    np.asarray(jax_result.convert_to(kilogram / second).values),
+    rtol=1e-4,
+    atol=1e-5,
+)
+
+print("Python and JAX results agree.")
+```
+
+## Compare Python, cold JAX, and warm JAX
+
+Time evaluation of fresh instances, including validation, unit conversion,
+backend execution and output wrapping. Materialise the result before stopping
+the clock. Cold JAX clears in-memory caches and disables persistent compilation
+caching; warm JAX reuses the compiled calculation. Report medians of five
+runs for Python and warm JAX.
+
+```python exec="on" source="above" session="jax-backend"
+import statistics
+import time
+
+import jax
+
+
+def time_evaluation(backend, case_inputs):
+    model = CruiseImpact(**case_inputs)
+    start = time.perf_counter()
+    with backend, cruise_impact:
         result = model.total_climate_effect
     np.asarray(result.values)
+    return time.perf_counter() - start
 
-    jax_times = []
-    for _ in range(3):
-        model = CruiseImpact(**size_inputs)
 
-        start = time.perf_counter()
-        with JAX_BACKEND, cruise_impact:
-            result = model.total_climate_effect
-        np.asarray(result.values)
-        jax_times.append(time.perf_counter() - start)
+def median_time(backend, case_inputs, repeats):
+    return statistics.median(time_evaluation(backend, case_inputs) for _ in range(repeats))
 
-    jax_seconds = statistics.median(jax_times)
+
+python_seconds = median_time(PYTHON_BACKEND, inputs, 5)
+
+persistent_cache_enabled = jax.config.jax_enable_compilation_cache
+jax.config.update("jax_enable_compilation_cache", False)
+
+try:
+    jax.clear_caches()
+    jax_cold_seconds = time_evaluation(JAX_BACKEND, inputs)
+    jax_warm_seconds = median_time(JAX_BACKEND, inputs, 5)
+finally:
+    jax.config.update("jax_enable_compilation_cache", persistent_cache_enabled)
+
+print("| Execution | Time |")
+print("| --- | ---: |")
+print(f"| Python | {python_seconds * 1e3:.2f} ms |")
+print(f"| JAX cold | {jax_cold_seconds * 1e3:.2f} ms |")
+print(f"| JAX warm | {jax_warm_seconds * 1e3:.2f} ms |")
+print()
+print(f"**Warm JAX speed-up: {python_seconds / jax_warm_seconds:.2f}×**")
+```
+
+## Try different ensemble sizes
+
+Compare 4,096 to 262,144 scenarios. Perform an untimed JAX warm-up at each
+size, then report the median of three fresh evaluations for each backend.
+
+```python exec="on" source="above" session="jax-backend"
+print("| Scenarios | Python | JAX warm | Speed-up |")
+print("| ---: | ---: | ---: | ---: |")
+
+for exponent in (12, 14, 16, 18):
+    scenario_count = 2**exponent
+    size_inputs = make_inputs(scenario_count)
+    python_seconds = median_time(PYTHON_BACKEND, size_inputs, 3)
+
+    jax.clear_caches()
+    time_evaluation(JAX_BACKEND, size_inputs)  # Untimed warm-up
+    jax_seconds = median_time(JAX_BACKEND, size_inputs, 3)
 
     print(
         f"| {scenario_count:,} "
@@ -369,21 +249,16 @@ for exponent in (12, 14, 16, 18):
     )
 ```
 
-For small arrays, the Python backend may be entirely adequate. As the numerical
-work grows, reusing a compiled JAX calculation can become increasingly useful.
+Timings depend on the machine, array size and JAX version. Python may be
+preferable for small or one-off calculations; warm JAX can amortise the
+compilation cost for repeated large evaluations.
 
 ## Current workaround: a nested JAX subproblem
 
-The preferred approach is the one used above: run the complete compatible Bilt
-model with the JAX backend. That keeps the full calculation visible to Bilt.
-
-There are cases where part of a model cannot currently run under JAX. As a
-workaround, a Python-backed transform can explicitly evaluate a separate Bilt
-implementation using the JAX backend.
-
-The following handoff demonstration uses plain mathematical values rather
-than physical quantities. Its plain values are separate from the
-unit-aware cruise model above. The JAX-compatible subproblem is an ordinary Bilt model. The following definitions are part of the same source module as the cruise model:
+Prefer selecting one backend around the complete model. When an incompatible
+Python transform must delegate to JAX, a separate implementation can be
+evaluated inside it. The following plain-number model is independent of the
+cruise physics.
 
 <!-- model-source: hybrid -->
 
@@ -428,10 +303,6 @@ hybrid_model = Implementation(
 )
 ```
 
-The outer transform delegates to the JAX subproblem, while the outer model still uses Python.
-
-The caller still evaluates only the outer model:
-
 ```python exec="on" session="jax-backend" source="above"
 from bilt import PYTHON_BACKEND
 
@@ -443,36 +314,15 @@ with PYTHON_BACKEND, hybrid_model:
 print(f"Hybrid result: {result}")
 ```
 
-For `-3.0`, the Python part produces `3.0`, and the nested JAX calculation
-returns `16.0`.
-
-This proves that the handoff is possible, but it comes with an important
-trade-off: the outer Bilt evaluation cannot inspect how the nested JAX result
-was produced. The nested calculation is therefore an opaque boundary in the
-otherwise transparent chain from inputs to outputs.
-
-Use this pattern judiciously. It is best treated as an escape hatch for an
-unavoidable Python/JAX boundary, not as the preferred way to structure a Bilt
-model. Future Bilt support may provide a way to cross backend boundaries while
-preserving transparency across the complete calculation.
-
-## What this example shows
-
-The same Bilt model can be evaluated with Python or JAX without rewriting the
-model.
-
-For small or one-off calculations, Python may be the better choice. For larger
-calculations that are evaluated repeatedly, the cost of JAX compilation can be
-recovered through faster warm execution.
-
-Where possible, select one backend around the complete Bilt model so that the
-full calculation remains visible and explainable. Nested backend evaluation can
-bridge an unavoidable compatibility boundary, but should currently be treated
-as a workaround.
+For input −3, Python takes the absolute value and the JAX subproblem returns
+16. The outer planner cannot inspect the nested computation, so this is an
+opaque compatibility boundary, not the preferred modelling approach.
 
 ## Model source
 
-The remaining definitions for the cruise model follow. The two aerodynamic transforms shown in [The model](#the-model) are included when these definitions are assembled into the executable module.
+The following complete definitions, the aerodynamic excerpt and the hybrid
+example above are loaded into a real Python module. The documentation executes
+the displayed code, not a separate implementation.
 
 <!-- model-source: cruise-definitions -->
 
@@ -751,8 +601,6 @@ def total_climate_effect(
 ) -> MassRate:
     return co2_effect + water_effect + nox_effect + soot_effect + contrail_effect
 ```
-
-The implementation collects the transforms, including the aerodynamic excerpt above:
 
 <!-- model-source: cruise-implementation -->
 
