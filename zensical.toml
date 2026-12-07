@@ -20,7 +20,6 @@ nav = [
 
     { "Get started" = [
         { "Your first Bilt model" = "getting-started/first-model.md" },
-        { "Release notes: 0.5" = "getting-started/release-notes-0.5.md" },
         { "Migrate to Bilt 0.5" = "getting-started/migrate-0.5.md" },
     ] },
 

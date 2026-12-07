@@ -6,7 +6,7 @@ Bilt is a Python framework for scientific and engineering modelling. Define syst
 
 **[Build your first Bilt model](getting-started/first-model.md)** — set up a Python project, define a system and an equation, then answer two different questions with the same model.
 
-**Upgrading an existing project?** Read the [0.5 release notes](getting-started/release-notes-0.5.md) for the changes since 0.4.1 and the [migration guide](getting-started/migrate-0.5.md) for the upgrade procedure.
+**Upgrading an existing project?** See the [Bilt 0.5 migration guide](getting-started/migrate-0.5.md) for breaking API changes, automated migration and validation.
 
 Match the documentation to your installed Bilt version. The root site follows the latest stable release; the preview channel is available for a newer published release candidate; the development channel follows `main`. The site navigation identifies the active channel and links to other available versions. Consult the corresponding Git tag for older pinned versions.
 

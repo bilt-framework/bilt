@@ -105,7 +105,7 @@ Match the documentation to the installed package: [stable](https://bilt-framewor
 - **[Worked examples](https://bilt-framework.github.io/bilt/#worked-examples)** — two springs, a two-shaft gas turbine, mission uncertainty and JAX.
 - **[API reference](https://bilt-framework.github.io/bilt/#api-reference)** — signatures, supported operations and limitations.
 - **[Model checking](https://bilt-framework.github.io/bilt/check/)** — validate model definitions locally or in CI.
-- **[0.5 release notes](docs/getting-started/release-notes-0.5.md)** and **[migration guide](docs/getting-started/migrate-0.5.md)** — changes since 0.4.1 and the upgrade procedure for existing models.
+- **[Migration guide](docs/getting-started/migrate-0.5.md)** — upgrade procedure for existing models.
 - **[Engineering example workspace](packages/examples/README.md)** — repository-based component prototypes and instructions for running example tests.
 
 ## Development and project status
