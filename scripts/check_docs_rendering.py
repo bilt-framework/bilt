@@ -38,7 +38,7 @@ def main() -> int:
         ]
         prose = FENCED_CODE.sub("\n", markdown)
         if BARE_DISPLAY_MATH.search(prose):
-            sys.stderr.write(f"{source}: bare bracket display block; use escaped LaTeX delimiters or $\\n")
+            sys.stderr.write(f"{source}: bare bracket display block; use LaTeX display delimiters\n")
             return 1
         expected = expressions(
             Markdown(
