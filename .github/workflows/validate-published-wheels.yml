@@ -1,0 +1,95 @@
+name: Published wheel validation
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/validate-published-wheels.yml"
+      - ".github/scripts/wheel-*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published candidate version
+        required: true
+        default: "0.5.0rc3"
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BILT_INDEX: https://bilt-framework.github.io/bilt/packages/
+  CANDIDATE: ${{ inputs.version || '0.5.0rc3' }}
+
+jobs:
+  smoke:
+    name: Published wheel (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: "3.15"
+          enable-cache: false
+      - name: Install published candidate without source builds
+        run: |
+          uv venv --python 3.15 .wheel-test
+          uv pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt==$CANDIDATE"
+          uv pip freeze --python .wheel-test
+      - name: Run existing isolated release smoke test
+        run: uv run --no-project --python .wheel-test python -I .github/scripts/wheel-smoke.py.txt "$CANDIDATE" true
+      - name: Check coupled solve and tensor evaluation
+        run: uv run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$CANDIDATE" --smoke
+      - name: Check optional JAX backend on Linux
+        if: runner.os == 'Linux'
+        run: |
+          uv pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt[jax]==$CANDIDATE"
+          uv run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$CANDIDATE" --smoke --jax
+
+  compare:
+    name: Same-runner release comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: "3.15"
+          enable-cache: false
+      - name: Install candidate and record dependencies
+        run: |
+          uv venv --python 3.15 .wheel-test
+          uv pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt==$CANDIDATE"
+          uv pip freeze --python .wheel-test | tee dependencies.txt
+      - name: Compare stable and candidate wheels without changing dependencies
+        run: |
+          mkdir -p wheel-results
+          for round in 1 2 3; do
+            if [[ "$round" == 2 ]]; then
+              versions=("$CANDIDATE" 0.5.0rc2 0.4.1)
+            else
+              versions=(0.4.1 0.5.0rc2 "$CANDIDATE")
+            fi
+            for version in "${versions[@]}"; do
+              uv pip install --python .wheel-test --no-deps --only-binary :all: --index "$BILT_INDEX" "bilt==$version"
+              uv pip check --python .wheel-test
+              uv run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$version" | tee "wheel-results/$version-$round.json"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: published-wheel-comparison
+          path: |
+            dependencies.txt
+            wheel-results/
