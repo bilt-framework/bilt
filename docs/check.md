@@ -37,6 +37,9 @@ The checker inspects all selected Python source files, including files that use 
 | BILT105 | Internal backend method |
 | BILT106 | Obsolete quantity, tensor or number constructor |
 | BILT107 | Obsolete tensor axis API name |
+| BILT108 | Suspicious unresolved `.domain.dims` access (non-fatal warning) |
+
+BILT108 warns about unresolved `.domain.dims` access in a file that imports Bilt. The same finding requires manual review in `bilt migrate`; neither command assumes the receiver is a tensor.
 
 Use `2.0 * meter` rather than `Quantity(2.0, meter)`, and `tensor(value)` rather than `Tensor.scalar(value)`. The public quantity and tensor protocols are annotations, not constructors. Legacy `Quantity | QuantityTensor` annotations remain supported.
 
@@ -97,4 +100,4 @@ Exit status: `0` for success, `1` for model or source errors, `2` for invalid CL
 
 Direct calls to stable, undecorated synchronous module helpers with explicit Bilt return annotations also provide object evidence. Imported helpers with explicit supported return annotations are also recognised through the project index. Generators and ambiguous return types are not inferred by the migration.
 
-`BILT108` is a non-fatal warning for suspicious unresolved `.domain.dims` access in a file that imports Bilt. The same finding requires manual review in `bilt migrate`; neither command assumes the receiver is a tensor. Both commands analyse project dependencies even when a single file is selected, but report findings only for selected sources.
+Both commands analyse project dependencies even when a single file is selected, but report findings only for selected sources.

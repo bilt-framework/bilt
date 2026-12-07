@@ -10,9 +10,11 @@ The editor supplies source spans and nested edit composition. The context reserv
 collision-free import aliases; the engine handles dry runs, file discovery and write mode.
 It does not import or execute the source being migrated. Rewrites are validated with the Python parser.
 
-The framework is internal; the user-facing command and concrete migration rules are
-introduced with the API change that needs them. Tests exercise the engine using
-an illustrative non-Bilt API rename.
+The framework is internal. The public `bilt migrate` command currently applies
+quantity/tensor and axis migration rules for Bilt 0.5; see the
+[upgrade guide](../getting-started/migrate-0.5.md). Tests exercise the generic
+engine independently of these Bilt-specific rules, including an illustrative
+non-Bilt API rename.
 
 Scope resolution is deliberately conservative and is not a complete type checker.
 Rules should require explicit evidence before rewriting expressions and leave

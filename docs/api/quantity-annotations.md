@@ -249,5 +249,5 @@ annotations keep working. Two things changed:
 - Bilt does not ship per-dimension aliases such as `Length`; define the ones a model
   needs.
 
-Use the [Domains and tensors guide](../guide/dimensions-domains-and-tensors.md)
+Use the [Axes, domains and tensors guide](../guide/dimensions-domains-and-tensors.md)
 for broadcasting, axis alignment and examples of domain inference.

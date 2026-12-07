@@ -17,10 +17,10 @@ cd my-bilt-project
 uv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
 ```
 
-The index targets Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. It serves both stable releases and published prereleases. Normal uv resolution prefers stable releases; to test a release candidate, pin its exact version once published (for example, `0.5.0rc1`):
+The index targets Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. It serves both stable releases and published prereleases. Normal uv resolution prefers stable releases; to test a release candidate, pin its exact version once published (for example, `0.5.0rc2`):
 
 ```sh
-uv add "bilt==0.5.0rc1" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
+uv add "bilt==0.5.0rc2" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
 ```
 
 For unreleased changes or an unsupported platform, install from GitHub with a [Rust toolchain](https://www.rust-lang.org/tools/install):
@@ -97,6 +97,8 @@ Supply values over named axes such as samples, scenarios and routes. Bilt aligns
 Bilt also supports directed transforms, conditional equations, Python and JAX execution backends, and a `bilt check .` command for model definitions.
 
 ## Where next?
+
+Match the documentation to the installed package: [stable](https://bilt-framework.github.io/bilt/) follows the latest stable release, [preview](https://bilt-framework.github.io/bilt/preview/) is available when a newer release candidate is published, and [development](https://bilt-framework.github.io/bilt/dev/) follows `main`. For older versions, consult the corresponding Git tag. The README on `main` describes development APIs; they may not yet be available in the stable wheel.
 
 - **[First model](https://bilt-framework.github.io/bilt/getting-started/first-model/)** — a guided introduction, from a system to forward and inverse evaluation.
 - **[User guide](https://bilt-framework.github.io/bilt/)** — systems, equations, units, tensors, backends and model composition.
