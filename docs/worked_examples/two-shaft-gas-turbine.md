@@ -96,11 +96,6 @@ The gas path still runs physically from compressor to turbine, but those physica
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="turbomachinery"
-from io import StringIO
-import importlib.util
-from pathlib import Path
-import tempfile
-
 import matplotlib
 
 # markdown-exec runs code in a worker thread.
@@ -113,11 +108,11 @@ from bilt import Quantity
 from bilt.units import UNITLESS, absolute_kelvin, kelvin, kilogram, kilojoule, kilowatt, megawatt, second
 
 
-def render_plot() -> None:
-    buffer = StringIO()
-    plt.savefig(buffer, format="svg", bbox_inches="tight")
-    plt.close()
-    print(buffer.getvalue())
+from runpy import run_path
+
+helpers = run_path("scripts/docs_examples.py")
+load_model = helpers["load_model"]
+render_plot = helpers["render_plot"]
 ```
 
 ## 1. Define reusable component systems
@@ -656,22 +651,9 @@ The documentation build loads the displayed definitions directly into a temporar
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="turbomachinery"
-guide = Path("docs/worked_examples/two-shaft-gas-turbine.md").read_text(encoding="utf-8")
-model_section = guide.split("<!-- model-source: start -->", 1)[1].split("<!-- model-source: end -->", 1)[0]
-model_source = "\n\n".join(block.split("```", 1)[0] for block in model_section.split('```python exec="off"\n')[1:])
-
-model_path = Path(tempfile.gettempdir()) / "bilt_two_shaft_acausal_uncoupled.py"
-model_path.write_text(model_source)
-
-spec = importlib.util.spec_from_file_location(
-    "_bilt_two_shaft_acausal_uncoupled",
-    model_path,
+model_module = load_model(
+    "docs/worked_examples/two-shaft-gas-turbine.md",
 )
-assert spec is not None
-assert spec.loader is not None
-
-model_module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(model_module)
 
 TwoShaftCore = model_module.TwoShaftCore
 core_model = model_module.core_model

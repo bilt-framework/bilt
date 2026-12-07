@@ -54,10 +54,6 @@ The word **independent** is reserved here for the separate scrambled Sobol repli
 
 ```python exec="on" session="qmc"
 from dataclasses import dataclass
-from io import StringIO
-import importlib.util
-from pathlib import Path
-import tempfile
 
 import matplotlib
 
@@ -72,11 +68,11 @@ from bilt import Axis, Quantity, tensor
 from bilt.units import UNITLESS, kilogram, kilometer, kilowatthour, tonne
 
 
-def render_plot() -> None:
-    buffer = StringIO()
-    plt.savefig(buffer, format="svg", bbox_inches="tight")
-    plt.close()
-    print(buffer.getvalue())
+from runpy import run_path
+
+helpers = run_path("scripts/docs_examples.py")
+load_model = helpers["load_model"]
+render_plot = helpers["render_plot"]
 ```
 
 ## 1. Define the engineering model
@@ -184,21 +180,9 @@ The documentation build loads the displayed definitions directly into a temporar
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="qmc"
-guide = Path("docs/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md").read_text(
-    encoding="utf-8"
+model_module = load_model(
+    "docs/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md",
 )
-model_section = guide.split("<!-- model-source: start -->", 1)[1].split("<!-- model-source: end -->", 1)[0]
-model_source = "\n\n".join(block.split("```", 1)[0] for block in model_section.split('```python exec="off"\n')[1:])
-
-model_path = Path(tempfile.gettempdir()) / "bilt_qmc_docs_model.py"
-model_path.write_text(model_source)
-
-spec = importlib.util.spec_from_file_location("_bilt_qmc_docs_model", model_path)
-assert spec is not None
-assert spec.loader is not None
-
-model_module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(model_module)
 
 Mission = model_module.Mission
 mission_model = model_module.mission_model
