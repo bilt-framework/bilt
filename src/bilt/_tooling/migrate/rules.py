@@ -168,6 +168,7 @@ def _migrate_tensor_runtime_check(node: MigrationNode, context: MigrationContext
             return
     context.note(node, _tensor_runtime_review(node, context))
 
+
 QUANTITY_RULES: tuple[MigrationRule, ...] = (
     _migrate_constructor,
     _simplify_quantity_union,

@@ -40,7 +40,9 @@ The checker inspects all selected Python source files, including files that use 
 | BILT108 | Suspicious unresolved `.domain.dims` access (non-fatal warning) |
 | BILT109 | Tensor runtime check on an explicitly mixed quantity/tensor parameter (non-fatal warning) |
 
-BILT108 warns about unresolved `.domain.dims` access in a file that imports Bilt. The same finding requires manual review in `bilt migrate`; neither command assumes the receiver is a tensor. BILT109 shares the explicit mixed-parameter recognition used by migration. It asks users to review whether both tensor carriers are intended; it does not flag arbitrary untyped or unitless predicates. Direct shape dispatch without explicit mixed evidence remains a migration review item, not an automatic rewrite.
+BILT108 warns about unresolved `.domain.dims` access in a file that imports Bilt. The same finding requires manual review in `bilt migrate`; neither command assumes the receiver is a tensor.
+
+BILT109 shares the explicit mixed-parameter recognition used by migration. It asks users to review whether both tensor carriers are intended; it does not flag arbitrary untyped or unitless predicates. Direct shape dispatch without explicit mixed evidence remains a migration review item, not an automatic rewrite.
 
 Use `2.0 * meter` rather than `Quantity(2.0, meter)`, and `tensor(value)` rather than `Tensor.scalar(value)`. The public quantity and tensor protocols are annotations, not constructors. Legacy `Quantity | QuantityTensor` annotations remain supported.
 
