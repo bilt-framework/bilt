@@ -340,7 +340,7 @@ def test_unrelated_resistor_equations_do_not_imply_junction_or_conversion() -> N
 
 @pytest.mark.parametrize(
     ("inputs", "outputs", "expected"),
-    [
+    (
         (
             ("current", "angular_velocity", "motor_constant"),
             ("voltage", "torque"),
@@ -356,7 +356,7 @@ def test_unrelated_resistor_equations_do_not_imply_junction_or_conversion() -> N
             ("angular_velocity", "torque"),
             {"electrical": "undetermined", "rotational": "undetermined"},
         ),
-    ],
+    ),
 )
 def test_motor_projection_tracks_acausal_joint_plan(
     inputs: tuple[str, ...], outputs: tuple[str, ...], expected: dict[str, str]

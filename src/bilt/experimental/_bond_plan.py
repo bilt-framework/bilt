@@ -96,10 +96,16 @@ def _blocks(plan: AnalysisPlan | QualifiedPlan) -> tuple[ProjectedBlock, ...]:
             for index, block in enumerate(plan.blocks)
         )
     return tuple(
-        ProjectedBlock(index, block.inputs, frozenset(block.unknowns), tuple(row.label for row in block.rows), True)
+        ProjectedBlock(
+            index, block.inputs, frozenset(block.unknowns), tuple(row.label for row in block.rows), is_coupled=True
+        )
         if isinstance(block, QualifiedBlock)
         else ProjectedBlock(
-            index, block.inputs, frozenset({block.output}), (block.prefix + block.source.__bilt_name__,), False
+            index,
+            block.inputs,
+            frozenset({block.output}),
+            (block.prefix + block.source.__bilt_name__,),
+            is_coupled=False,
         )
         for index, block in enumerate(plan.blocks)
     )
