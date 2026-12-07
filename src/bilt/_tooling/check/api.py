@@ -5,7 +5,12 @@ import typing
 
 from bilt._tooling.source.index import ProjectVisitor
 from bilt._tooling.source.objects import OBJECTS
-from bilt._tooling.source.obsolete_api import AXIS_RENAMES, constructor_message, obsolete_constructor
+from bilt._tooling.source.obsolete_api import (
+    AXIS_RENAMES,
+    constructor_message,
+    legacy_tensor_runtime_check,
+    obsolete_constructor,
+)
 from bilt.core._validation import Diagnostic
 
 if typing.TYPE_CHECKING:
@@ -96,6 +101,15 @@ class ApiChecker(ProjectVisitor):
         self.generic_visit(node)
         if (kind := obsolete_constructor(node, self)) is not None:
             self._report(node, "BILT106", constructor_message(kind))
+        if legacy_tensor_runtime_check(node, self):
+            location = f"{self.path}:{node.lineno}:{node.col_offset + 1}"
+            self.warnings.append(
+                Diagnostic(
+                    location,
+                    "Mixed quantity/tensor parameter uses Tensor runtime check; review whether both tensor carriers are intended.",
+                    "BILT109",
+                )
+            )
 
 
 def scan_api(source: str, tree: ast.Module, path: str, package: str, exports: dict[str, Binding]) -> ApiChecker:

@@ -38,6 +38,24 @@ def constructor_message(kind: str) -> str:
     return f"Obsolete constructor {kind}; {CONSTRUCTORS[kind]} instead."
 
 
+_TENSOR_CHECK_ARGS = 2
+
+
+def legacy_tensor_runtime_check(node: ast.expr, context: LexicalVisitor) -> bool | None:
+    """Return True for explicit mixed parameter evidence, False for review, or None if unrelated."""
+    if (
+        not isinstance(node, ast.Call)
+        or not context.is_builtin_call(node, "isinstance")
+        or node.keywords
+        or len(node.args) != _TENSOR_CHECK_ARGS
+        or context.resolve(node.args[1]) != TENSOR
+    ):
+        return None
+    value = node.args[0]
+    members = context.scope.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
+    return TENSOR in members and bool(members & QUANTITY_KINDS)
+
+
 @dataclass(frozen=True, slots=True)
 class Rename:
     """A recognised obsolete identifier, independent of its consumer."""
