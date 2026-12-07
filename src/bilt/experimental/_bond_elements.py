@@ -30,6 +30,10 @@ _TWO_TERMS = 2
 _MIN_JUNCTION_PORTS = 3
 
 
+class BondCandidateBudgetError(ValueError):
+    """The bounded bond recognition search cannot cover this implementation."""
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class BondElementCandidate:
     """An algebraic element hypothesis and exact power-balance certificate."""
@@ -161,7 +165,7 @@ def discover_bond_elements(implementation: Implementation, *, max_candidates: in
     discovery = discover_power_ports(implementation)
     if max_candidates < 1 or len(discovery.candidates) > max_candidates:
         message = "Power-port candidate budget exceeded or invalid."
-        raise ValueError(message)
+        raise BondCandidateBudgetError(message)
     declarations = implementation._port_declarations  # noqa: SLF001
     dimensions = {name: declaration.dimensionality for name, declaration in declarations.items()}
     groups, skipped = scalar_polynomial_residuals(implementation)

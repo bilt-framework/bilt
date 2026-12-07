@@ -157,23 +157,13 @@ def _project_element(
     )
 
 
-def project_bond_plan(
+def project_plan_blocks(
     implementation: Implementation,
-    *,
-    inputs: Iterable[str],
-    outputs: str | tuple[str, ...],
-    backend: Backend = PYTHON_BACKEND,
-) -> BondPlanProjection:
-    """Plan from scalar input names, then annotate inferred root-scope elements.
-
-    Uses the existing analyser and successful realisation, without executing
-    the case or extending its targets. Joint requests must admit one joint
-    plan; no independent-route fallback is performed. The inferred elements
-    remain hypotheses. Certificate availability is structural, not a claim
-    that the supplied values satisfy the equations.
-    """
-    supplied = frozenset(inputs)
-    targets = (outputs,) if isinstance(outputs, str) else tuple(dict.fromkeys(outputs))
+    supplied: frozenset[str],
+    targets: tuple[str, ...],
+    backend: Backend,
+) -> tuple[ProjectedBlock, ...]:
+    """Reuse the selected realised scalar plan, without introducing extra targets."""
     if not targets:
         message = "Bond-plan projection requires at least one output."
         raise ValueError(message)
@@ -198,6 +188,27 @@ def project_bond_plan(
             message = "The realised case does not retain structural plan provenance."
             raise NotImplementedError(message)
         blocks = _blocks(case.analysis_plan)
+    return blocks
+
+
+def project_bond_plan(
+    implementation: Implementation,
+    *,
+    inputs: Iterable[str],
+    outputs: str | tuple[str, ...],
+    backend: Backend = PYTHON_BACKEND,
+) -> BondPlanProjection:
+    """Plan from scalar input names, then annotate inferred root-scope elements.
+
+    Uses the existing analyser and successful realisation, without executing
+    the case or extending its targets. Joint requests must admit one joint
+    plan; no independent-route fallback is performed. The inferred elements
+    remain hypotheses. Certificate availability is structural, not a claim
+    that the supplied values satisfy the equations.
+    """
+    supplied = frozenset(inputs)
+    targets = (outputs,) if isinstance(outputs, str) else tuple(dict.fromkeys(outputs))
+    blocks = project_plan_blocks(implementation, supplied, targets, backend)
     discovery = discover_bond_elements(implementation)
     producers = {name: block for block in blocks for name in block.outputs}
     selected = frozenset(equation for block in blocks for equation in block.equations)

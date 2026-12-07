@@ -65,12 +65,14 @@ def lower_scalar_values(implementation: Implementation, name: str, values: dict[
     return result
 
 
-def collect_operating_values(
+def collect_operating_values(  # noqa: PLR0913
     implementation: Implementation,
     inputs: Mapping[str, object],
     required: set[str],
     observations: Mapping[str, object] | None,
     backend: Backend,
+    *,
+    compute_missing: bool = True,
 ) -> tuple[dict[str, object], dict[str, ValueSource], dict[str, str]]:
     """Retrieve required factors without feeding observations into the solver."""
     original = dict(inputs)
@@ -80,7 +82,11 @@ def collect_operating_values(
         raise ValueError(message)
     targets = tuple(sorted(required - original.keys() - observed.keys()))
     values = dict(original)
-    errors = retrieve_missing(implementation, original, values, targets, backend)
+    errors = (
+        retrieve_missing(implementation, original, values, targets, backend)
+        if compute_missing
+        else dict.fromkeys(targets, "Additional computation disabled.")
+    )
     sources: dict[str, ValueSource] = dict.fromkeys(values, "computed")
     for port in original:
         sources[port] = "input"
