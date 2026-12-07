@@ -113,6 +113,7 @@ def evaluate_balance(  # noqa: PLR0913
     *,
     rtol: float,
 ) -> BalanceEvaluation:
+    """Assess a homogeneous polynomial using the shared scalar audit path."""
     required = {port for term in polynomial.coefficients for port in term}
     provenance = {port: sources[port] for port in sorted(required & sources.keys())}
     if missing := required - values.keys():

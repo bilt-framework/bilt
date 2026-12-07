@@ -6,7 +6,13 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import assess_homogeneous_invariants, discover_homogeneous_invariants, discover_power_ports
+from bilt.experimental import (
+    assess_conservation,
+    assess_homogeneous_invariants,
+    discover_conservation,
+    discover_homogeneous_invariants,
+    discover_power_ports,
+)
 from bilt.units import ampere, fraction, kilogram, kilojoule, second, volt, watt
 from bilt.units.dimensions import CURRENT, DIMENSIONLESS, ENERGY, MASS, POWER, TIME, VOLTAGE
 
@@ -184,3 +190,101 @@ def test_enthalpy_transport_is_not_assigned_classical_bond_roles() -> None:
         assert candidate.effort is None
         assert candidate.flow is None
         assert candidate.evidence == "derived_identity"
+
+
+def test_conservation_reuses_heater_balance_and_measurement_provenance() -> None:
+    model = Implementation(Heater, [heating, loss, mass_balance])
+    discovery = discover_conservation(model)
+    assert {balance.dimension for balance in discovery.balances} == {POWER, MASS}
+    assert len(discovery.balances) == 2  # noqa: PLR2004
+    result = assess_conservation(discovery, _operating_point(), observations={"heat_loss": 150.0 * watt})
+    assert result.discovery is discovery
+    checks = {check.balance.dimension: check.evaluation for check in result.checks}
+    assert checks[POWER].status == "violated"
+    assert checks[POWER].residual is not None
+    assert checks[POWER].residual.convert_to(watt).value == pytest.approx(-50.0)
+    assert checks[POWER].all_supplied
+    assert checks[MASS].status == "satisfied"
+    assert checks[MASS].sources["mass_out"] == "computed"
+
+
+@system
+class Pipe(metaclass=Interface):
+    inlet: MassFlow = field()
+    first_face: MassFlow = field()
+    second_face: MassFlow = field()
+    outlet: MassFlow = field()
+
+
+@equation
+def first_cell(inlet: MassFlow, first_face: MassFlow) -> bool:
+    return inlet == first_face
+
+
+@equation
+def middle_cell(first_face: MassFlow, second_face: MassFlow) -> bool:
+    return first_face == second_face
+
+
+@equation
+def last_cell(second_face: MassFlow, outlet: MassFlow) -> bool:
+    return second_face == outlet
+
+
+def test_three_cell_pipe_eliminates_internal_faces_at_selected_boundary() -> None:
+    model = Implementation(Pipe, [first_cell, middle_cell, last_cell])
+    discovery = discover_conservation(model, boundary_ports=frozenset({"inlet", "outlet"}))
+    assert len(discovery.balances) == 1
+    balance = discovery.balances[0]
+    assert balance.dimension == MASS / TIME
+    assert balance.required == {"inlet", "outlet"}
+    assert balance.certificate.residual.coefficients == {("inlet",): Fraction(1), ("outlet",): Fraction(-1)}
+    assert {item.equation for item in balance.certificate.multipliers} == {"first_cell", "middle_cell", "last_cell"}
+    assert all(not item.factors for item in balance.certificate.multipliers)
+    unit = kilogram / second
+    report = assess_conservation(discovery, {"inlet": 3.0 * unit})
+    assert report.checks[0].evaluation.status == "satisfied"
+    assert report.checks[0].evaluation.sources["outlet"] == "computed"
+    report = assess_conservation(
+        discovery, {"inlet": 3.0 * unit}, observations={"outlet": 2.0 * unit}, compute_missing=False
+    )
+    assert report.checks[0].evaluation.status == "violated"
+    assert report.checks[0].evaluation.all_supplied
+
+
+def test_pipe_missing_cell_does_not_prove_boundary_balance() -> None:
+    model = Implementation(Pipe, [first_cell, last_cell])
+    discovery = discover_conservation(model, boundary_ports=frozenset({"inlet", "outlet"}))
+    assert discovery.balances == ()
+
+
+@system
+class Reactor(metaclass=Interface):
+    reactant_in: MassFlow = field()
+    reactant_out: MassFlow = field()
+    product_out: MassFlow = field()
+    conversion_rate: MassFlow = field()
+
+
+@equation
+def reactant_balance(reactant_in: MassFlow, reactant_out: MassFlow, conversion_rate: MassFlow) -> bool:
+    return reactant_in == reactant_out + conversion_rate
+
+
+@equation
+def product_balance(product_out: MassFlow, conversion_rate: MassFlow) -> bool:
+    return product_out == conversion_rate
+
+
+def test_reactor_mass_balance_eliminates_internal_conversion() -> None:
+    model = Implementation(Reactor, [reactant_balance, product_balance])
+    discovery = discover_conservation(model, boundary_ports=frozenset({"reactant_in", "reactant_out", "product_out"}))
+    assert len(discovery.balances) == 1
+    balance = discovery.balances[0]
+    assert balance.dimension == MASS / TIME
+    unit = kilogram / second
+    report = assess_conservation(
+        discovery, {"reactant_in": 5.0 * unit, "reactant_out": 2.0 * unit}, observations={"product_out": 3.0 * unit}
+    )
+    assert report.checks[0].evaluation.status == "satisfied"
+    assert report.checks[0].evaluation.all_supplied
