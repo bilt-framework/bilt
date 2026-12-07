@@ -3,6 +3,8 @@
 Bilt 0.5 simplifies the quantity and tensor API. Existing scientific relationships
 usually do not need to change. The migration command handles common source edits;
 you remain responsible for the intended units, shapes and numerical behaviour.
+See the [0.5 release notes](release-notes-0.5.md) for an overview of changes and
+supported capabilities.
 
 ## What changes
 
