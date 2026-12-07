@@ -38,19 +38,15 @@ flowchart TD
 
 The recuperator's cold-side outlet temperature is:
 
-[
-
+\[
 T_{preheat}=T_{compressor}+\varepsilon(T_{exhaust}-T_{compressor})
-
-]
+\]
 
 The combustor adds a supplied amount of specific heat input:
 
-[
-
+\[
 q_{in}=c_p(T_{turbine}-T_{preheat})
-
-]
+\]
 
 The turbine and shaft balances determine the temperature drop needed to produce the required power.
 
