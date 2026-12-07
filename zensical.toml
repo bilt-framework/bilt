@@ -55,6 +55,7 @@ nav = [
         { "Systems of systems" = [
             {"Two springs in series" = "worked_examples/two-springs-in-series.md"},
             {"Two-shaft gas turbine" = "worked_examples/two-shaft-gas-turbine.md"},
+            {"Recuperated gas turbine" = "worked_examples/recuperated-gas-turbine.md"},
         ] },
 
         { "Axes, domains and tensors" = [

@@ -38,6 +38,7 @@ are short tutorials; the others are more complete engineering applications.
 | Physical quantities and dimensions | [Units in models](guide/units.md) | Use equivalent units and evaluate the same model over a named axis. |
 | Reusable subsystems and coupled linear equations | [Two springs in series](worked_examples/two-springs-in-series.md) | Supply total extension and solve for force and individual extensions. |
 | Hierarchical thermodynamic models | [Two-shaft gas turbine](worked_examples/two-shaft-gas-turbine.md) | Compare forward and inverse shaft-power calculations. |
+| Coupled thermal feedback | [Recuperated gas turbine](worked_examples/recuperated-gas-turbine.md) | Solve the exhaust heat-recovery loop simultaneously. |
 | Named-axis broadcasting and uncertainty propagation | [Battery-electric mission uncertainty analysis](worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md) | Vary route, payload and uncertain technology assumptions independently. |
 | Backend selection and compilation | [Compiling a Bilt model with JAX](worked_examples/compiling-a-bilt-model-with-JAX.md) | Compare numerical outputs and distinguish compilation from warm execution. |
 

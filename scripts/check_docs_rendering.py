@@ -14,6 +14,7 @@ MINIMUM_DIAGRAMS = 14
 # Strip executable and ordinary fenced blocks before parsing prose. A standalone
 # Markdown renderer does not recognise all of Zensical's executable fence options.
 FENCED_CODE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", re.MULTILINE | re.DOTALL)
+BARE_DISPLAY_MATH = re.compile(r"^ {0,3}\[[ \t]*\n.*?^ {0,3}\][ \t]*$", re.MULTILINE | re.DOTALL)
 MERMAID_SOURCE = re.compile(r"^ {0,3}(?:`{3,}|~{3,})mermaid[ \t]*$")
 MERMAID_HTML = re.compile(r'<pre\b[^>]*\bclass="mermaid"[^>]*>\s*<code>(.*?)</code>\s*</pre>', re.DOTALL)
 MATH = re.compile(r'<(?:div|span) class="arithmatex">(.*?)</(?:div|span)>', re.DOTALL)
@@ -36,6 +37,9 @@ def main() -> int:
             if MERMAID_SOURCE.fullmatch(match.group(0).split("\n", 1)[0])
         ]
         prose = FENCED_CODE.sub("\n", markdown)
+        if BARE_DISPLAY_MATH.search(prose):
+            sys.stderr.write(f"{source}: bare bracket display block; use LaTeX display delimiters\n")
+            return 1
         expected = expressions(
             Markdown(
                 extensions=["pymdownx.arithmatex"],

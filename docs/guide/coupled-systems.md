@@ -162,7 +162,7 @@ See [Domains and tensors](dimensions-domains-and-tensors.md) for inference and h
 
 Each output retains its own physical units and inferred or explicitly hinted domain. Solving values together does not require them to have matching units or domains. See [Units in models](units.md) for physical declarations and conversions.
 
-Coupling can also cross subsystem boundaries. In the [two springs in series](../worked_examples/two-springs-in-series.md#9-a-request-that-requires-a-coupled-solve), each child supplies its spring law, while the parent connects their forces and adds their extensions.
+Coupling can also cross subsystem boundaries. In the [two springs in series](../worked_examples/two-springs-in-series.md#3-evaluate-in-three-directions), each child supplies its spring law, while the parent connects their forces and adds their extensions.
 
 Given the total extension and both stiffnesses, Bilt solves the common force and both extensions together. The model remains composed of reusable child systems. The same principle applies through nested subsystems; calculations outside the coupled block remain separate steps.
 
