@@ -12,15 +12,15 @@ from bilt._tooling.migrate.rules import migrate_source
     ("source", "expected"),
     (
         (
-            "from bilt import Quantity, Tensor, QuantityTensor\n"
-            "def read(x: Quantity | Tensor):\n"
-            "    return isinstance(x, Tensor)\n",
+            (
+                "from bilt import Quantity, Tensor, QuantityTensor\n"
+                "def read(x: Quantity | Tensor):\n"
+                "    return isinstance(x, Tensor)\n"
+            ),
             "isinstance(x, (Tensor, QuantityTensor))",
         ),
         (
-            "import bilt as b\n"
-            "def read(x: 'b.Quantity | b.Tensor'):\n"
-            "    return isinstance(x, b.Tensor)\n",
+            "import bilt as b\ndef read(x: 'b.Quantity | b.Tensor'):\n    return isinstance(x, b.Tensor)\n",
             "isinstance(x, (b.Tensor, b.QuantityTensor))",
         ),
     ),
