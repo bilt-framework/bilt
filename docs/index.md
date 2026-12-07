@@ -29,12 +29,24 @@ The guide introduces Bilt's ideas and shows how to use its modelling features:
 
 ## Worked examples
 
-These examples show how Bilt fits into complete engineering models:
+Choose an example by the modelling capability you want to learn. The first two
+are short tutorials; the others are more complete engineering applications.
 
-- [Two springs in series](worked_examples/two-springs-in-series.md) — a small model with reusable subsystems and a coupled solve.
-- [Two-shaft gas turbine](worked_examples/two-shaft-gas-turbine.md) — a larger interacting system with forward and inverse questions.
-- [Battery-electric mission uncertainty analysis](worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md) — named tensors and a large scenario sweep.
-- [Compiling a Bilt model with JAX](worked_examples/compiling-a-bilt-model-with-JAX.md) — Python and JAX execution on a larger calculation.
+| Capability | Example | What to try |
+| --- | --- | --- |
+| Forward and inverse calculations | [First model](getting-started/first-model.md) | Change which two of distance, speed and time are known. |
+| Physical quantities and dimensions | [Units in models](guide/units.md) | Use equivalent units and evaluate the same model over a named axis. |
+| Reusable subsystems and coupled linear equations | [Two springs in series](worked_examples/two-springs-in-series.md) | Supply total extension and solve for force and individual extensions. |
+| Hierarchical thermodynamic models | [Two-shaft gas turbine](worked_examples/two-shaft-gas-turbine.md) | Compare forward and inverse shaft-power calculations. |
+| Named-axis broadcasting and uncertainty propagation | [Battery-electric mission uncertainty analysis](worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md) | Vary route, payload and uncertain technology assumptions independently. |
+| Backend selection and compilation | [Compiling a Bilt model with JAX](worked_examples/compiling-a-bilt-model-with-JAX.md) | Compare numerical outputs and distinguish compilation from warm execution. |
+
+The documentation build executes the runnable examples and checks their results.
+The source repository also contains a small
+[engineering example workspace](https://github.com/bilt-framework/bilt/tree/main/packages/examples)
+for experimental components. It currently contains plain Python heat-exchanger
+geometry helpers, not a complete Bilt heat-exchanger model. Its README explains
+how to run the workspace tests.
 
 ## API reference
 
