@@ -97,6 +97,7 @@ def realize_plan(
         intermediates=intermediates,
         return_name=output,
         outputs=tuple(outputs),
+        analysis_plan=plan,
     )
 
 

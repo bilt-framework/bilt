@@ -1,6 +1,14 @@
 """Experimental diagnostics for Bilt models; API is not yet stable."""
 
 from ._bond_elements import BondElementCandidate, BondElementDiscovery, discover_bond_elements
+from ._bond_plan import (
+    BondElementProjection,
+    BondPlanProjection,
+    BondPortProjection,
+    PlanQuantity,
+    ProjectedBlock,
+    project_bond_plan,
+)
 from ._equation_audit import AuditReport, EquationCheck, audit_equations
 from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant, discover_homogeneous_invariants
 from ._invariant_evaluation import InvariantAssessment, InvariantCheck, InvariantTerm, assess_homogeneous_invariants
@@ -19,6 +27,9 @@ __all__ = [
     "AuditReport",
     "BondElementCandidate",
     "BondElementDiscovery",
+    "BondElementProjection",
+    "BondPlanProjection",
+    "BondPortProjection",
     "EquationCheck",
     "HomogeneousDiscovery",
     "HomogeneousInvariant",
@@ -27,10 +38,12 @@ __all__ = [
     "InvariantTerm",
     "InvariantVerification",
     "LinearInvariant",
+    "PlanQuantity",
     "PowerPortAssessment",
     "PowerPortCandidate",
     "PowerPortDiscovery",
     "PowerPortValue",
+    "ProjectedBlock",
     "assess_homogeneous_invariants",
     "assess_power_ports",
     "audit_equations",
@@ -39,5 +52,6 @@ __all__ = [
     "discover_linear_invariants",
     "discover_power_ports",
     "discover_verified_invariants",
+    "project_bond_plan",
     "verify_linear_invariant",
 ]
