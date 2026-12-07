@@ -69,7 +69,9 @@ from bilt.units import meter, newton
 
 from runpy import run_path
 
-render_plot = run_path("scripts/docs_examples.py")["render_plot"]
+helpers = run_path("scripts/docs_examples.py")
+load_model = helpers["load_model"]
+render_plot = helpers["render_plot"]
 ```
 
 ## 1. Start with one spring
@@ -312,9 +314,6 @@ The documentation build loads the displayed definitions directly into a temporar
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="springs"
-from runpy import run_path
-
-load_model = run_path("scripts/docs_examples.py")["load_model"]
 model_module = load_model(
     "docs/worked_examples/two-springs-in-series.md",
 )

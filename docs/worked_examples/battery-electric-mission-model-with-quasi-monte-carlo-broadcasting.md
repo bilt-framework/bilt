@@ -70,7 +70,9 @@ from bilt.units import UNITLESS, kilogram, kilometer, kilowatthour, tonne
 
 from runpy import run_path
 
-render_plot = run_path("scripts/docs_examples.py")["render_plot"]
+helpers = run_path("scripts/docs_examples.py")
+load_model = helpers["load_model"]
+render_plot = helpers["render_plot"]
 ```
 
 ## 1. Define the engineering model
@@ -178,9 +180,6 @@ The documentation build loads the displayed definitions directly into a temporar
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="qmc"
-from runpy import run_path
-
-load_model = run_path("scripts/docs_examples.py")["load_model"]
 model_module = load_model(
     "docs/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md",
 )

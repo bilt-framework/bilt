@@ -12,7 +12,7 @@ from pathlib import Path
 if typing.TYPE_CHECKING:
     from types import ModuleType
 
-_MODEL_FENCE = re.compile(r'^\x60\x60\x60python exec="off"\n(.*?)^\x60\x60\x60[ \t]*$', re.MULTILINE | re.DOTALL)
+_MODEL_FENCE = re.compile(r'^```python exec="off"\n(.*?)^```[ \t]*$', re.MULTILINE | re.DOTALL)
 
 
 def _after_marker(text: str, name: str) -> str:
@@ -84,4 +84,4 @@ def render_plot() -> None:
     buffer = StringIO()
     plt.savefig(buffer, format="svg", bbox_inches="tight")
     plt.close()
-    print(buffer.getvalue())
+    sys.stdout.write(buffer.getvalue() + "\n")
