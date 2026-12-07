@@ -6,7 +6,7 @@ You only need basic Python. You do not need to understand symbolic algebra or so
 
 ## 1. Set up a project
 
-Bilt requires Python 3.15 or newer. We'll use [uv](https://docs.astral.sh/uv/) to create a project and install a pre-built release wheel from the Bilt package index:
+Bilt requires Python 3.15 or newer. We'll use [uv](https://docs.astral.sh/uv/) to create a project and install Bilt:
 
 ```sh
 uv init --python 3.15 my-bilt-project
@@ -14,11 +14,7 @@ cd my-bilt-project
 uv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
 ```
 
-Wheels are published for Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. The index includes published prereleases as well as stable releases. Normal uv resolution prefers stable releases. To test a release candidate, explicitly pin its version once published:
-
-```sh
-uv add "bilt==0.5.0rc1" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
-```
+Wheels are published for Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. The index includes published prereleases as well as stable releases. Normal uv resolution prefers stable releases. To test a release candidate, use the exact version shown in the preview documentation's installation command. Keep the same named index and `--no-build-package bilt` option.
 
 If no compatible wheel is available, or you need unreleased changes, install from source instead with a [Rust toolchain](https://www.rust-lang.org/tools/install):
 

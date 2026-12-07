@@ -8,9 +8,8 @@ see the [backend guide](../guide/backends.md) for a walkthrough.
 | `PYTHON_BACKEND` | Python callables and NumPy tensor operations; default for instance evaluation. | Standard Bilt installation. |
 | `JAX_BACKEND` | JAX operations with `jax.jit` compilation of transforms and the calculation chain. | Optional `jax` extra. |
 
-```console
-uv add "bilt[jax] @ git+https://github.com/bilt-framework/bilt.git"
-```
+Follow the [JAX installation instructions](../guide/backends.md#install-the-jax-backend)
+to add the extra without changing your selected Bilt version or package source.
 
 For an existing `model` implementation and an instance `sample`:
 

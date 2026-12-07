@@ -383,7 +383,7 @@ An equation for a midpoint can use `midpoint == cold + (hot - cold) / 2.0`: the 
 
 ## Quantities can vary over a domain
 
-Units also work with the tensors introduced in [Domains and tensors](dimensions-domains-and-tensors.md). Our original motion system already accepts them, and its equation does not need to change.
+Units also work with the tensors introduced in [Axes, domains and tensors](dimensions-domains-and-tensors.md). Our original motion system already accepts them, and its equation does not need to change.
 
 ```python exec="on" source="above" session="units-models"
 from bilt import axis, domain, tensor

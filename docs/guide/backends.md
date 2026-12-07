@@ -11,41 +11,35 @@ Bilt currently provides Python and JAX backends.
 
 ## Python backend
 
-The Python backend is included in Bilt's standard installation. Bilt currently
-installs from [GitHub](https://github.com/bilt-framework/bilt), and
-requires Python 3.15 or newer and a Rust toolchain.
-
-With `uv`:
-
-```console
-uv add "git+https://github.com/bilt-framework/bilt.git"
-```
-
-Or with `pip` in a Python 3.15 environment:
-
-```console
-python -m pip install "bilt @ git+https://github.com/bilt-framework/bilt.git"
-```
-
-The Python backend is used by default. No additional dependencies are required.
+The Python backend is included in the standard installation and is used by
+default. Follow the [installation instructions](../getting-started/first-model.md#1-set-up-a-project)
+for the documentation version you are reading. No additional dependencies are
+required for the Python backend.
 
 ## Install the JAX backend
 
-JAX is an optional dependency.
+JAX is an optional dependency. For the latest stable release, install Bilt
+with the `jax` extra from the same package index:
 
-With `uv`:
+```sh
+uv add "bilt[jax]" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
+```
 
-```console
+For a release candidate or another pinned wheel version, keep the exact version
+from your original installation requirement and add `[jax]` after `bilt`
+(for example, replace `bilt==VERSION` with `bilt[jax]==VERSION`, substituting
+the installed version for `VERSION`). An unpinned requirement can select a
+different release.
+
+For a development/source installation, use the same Git source or pinned
+revision with the extra; for example:
+
+```sh
 uv add "bilt[jax] @ git+https://github.com/bilt-framework/bilt.git"
 ```
 
-Or with `pip`:
-
-```console
-python -m pip install "bilt[jax] @ git+https://github.com/bilt-framework/bilt.git"
-```
-
-This installs Bilt together with its supported JAX dependency.
+Source installations require a Rust toolchain. Released wheels on supported
+platforms do not. The extra installs Bilt's supported JAX dependency.
 
 ## Run the same model on Python and JAX
 

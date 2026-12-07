@@ -163,6 +163,39 @@ unit stripping to silence a typing diagnostic. See the
 [quantity annotations reference](../api/quantity-annotations.md) for the
 full contracts and domain requirements.
 
+### Examples from a real migration
+
+For code reading an output's domain, establish the actual carrier before using
+tensor-only properties:
+
+```python exec="off"
+from bilt import Quantity, QuantityTensor
+
+
+def output_axes(output: Quantity):
+    if not isinstance(output, QuantityTensor):
+        raise TypeError("Expected a quantity tensor")
+    return output.domain.axes
+```
+
+For a unitless scalar-or-tensor result, narrow `Number` to `Tensor` instead.
+At a genuinely scalar numerical boundary, narrow the converted magnitude to
+`float` as above. These checks express the application's expectations; do not
+add them to equations that should remain pointwise. In tests, assertions can
+document an expected output shape without changing the production model.
+
+For an annotation-only import that is still needed at runtime, Python 3.15
+supports a lazy import where appropriate:
+
+```python exec="off"
+lazy from bilt import Quantity
+```
+
+Use this in a module where the annotation is inspected at runtime and the
+import would otherwise be moved under `TYPE_CHECKING`. Verify the type hints
+and run the project's lint and typing checks; the migration does not
+automatically make this change.
+
 ## Validate before merging
 
 1. Review the generated source and lockfile diffs, including all manual
@@ -197,5 +230,16 @@ before release packaging:
 
 Models that already construct values with units and `tensor(...)`, and
 centralise their dimensional annotations, generally need fewer edits.
+A later CYOF trial against the integrated RC2-era quantity and axis migration
+passed 1,030 regression tests, production typing, lint, model checking and
+representative dashboard parity checks. Four manual interventions remained:
+explicitly narrow a quantity-tensor output, narrow unitless tensor route
+indices, narrow a scalar magnitude and retain an annotation-only import at
+runtime using a lazy import. The first three changes were in tests; the fourth
+was in application code. The scientific equations, inputs and numerical
+reference data were unchanged. Repeating migration produced no edits and one
+conservative review item for an intentionally unitless tensor guard. The trial
+used a pre-release source revision, not an independently installed published wheel.
+
 These are observations from two specific projects, not a guarantee for
 every model or migration.

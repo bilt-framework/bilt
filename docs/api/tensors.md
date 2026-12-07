@@ -1,6 +1,6 @@
 # Tensor API
 
-Import tensor helpers from `bilt`. See [Domains and tensors](../guide/dimensions-domains-and-tensors.md)
+Import tensor helpers from `bilt`. See [Axes, domains and tensors](../guide/dimensions-domains-and-tensors.md)
 for an introduction, [Units API](units.md) for physical units, and
 [Quantity annotations and typing](quantity-annotations.md) for choosing between `Quantity`, `QuantityTensor`, `Number` and `Tensor`.
 
@@ -85,7 +85,7 @@ Both select one element along an axis and remove that axis from the result.
 | Method | Selector |
 | --- | --- |
 | `x.isel(axis, index)` | Zero-based integer position or symbolic scalar integer expression. Valid negative positions count from the end. |
-| `x.sel(axis, coordinate)` | Literal coordinate, including a captured Python constant, on a bound coordinate axis. |
+| `x.sel(axis, coordinate)` | Literal coordinate, including a captured Python constant, on a bound coordinate axis (binding is not exposed by the public API). |
 
 `isel` delegates bounds handling to the backend; invalid-index behaviour may differ.
 `sel` requires a matching label. Coordinates may be strings, integers, floats,
@@ -99,17 +99,22 @@ Both select one element along an axis and remove that axis from the result.
 | `CoordinateAxis(axis, coordinates)` | Direct constructor with a coordinate tuple. |
 | `coordinates.axis`, `coordinates.coordinates`, `len(coordinates)` | Axis, labels and length. |
 
-Creating an axis does not bind it. Currently, bind coordinates through the
-internal evaluation context **before requesting calculated outputs**:
+Creating a coordinate axis does not bind it to a model evaluation. The
+public API does not currently provide a way to bind coordinate labels for
+`sel`. Use `isel` with a position resolved from the coordinate labels instead:
 
 ```python exec="on" session="tensor-api" source="above"
 from bilt import coordinate_axis
-from bilt.core._evaluation_context import EvaluationContext
 
-with EvaluationContext() as evaluation:
-    evaluation.domains.bind(coordinate_axis(time, (2024, 2025, 2026)))
-    # Request a model output using values.sel(time, 2025).
+years = coordinate_axis(time, (2024, 2025, 2026))
+position = years.coordinates.index(2025)
+assert position == 1
 ```
+
+Use that captured position in an equation, e.g. `x.isel(time, position)`.
+Keep the coordinate order consistent with the input tensor. See the
+[worked positional selection](../guide/dimensions-domains-and-tensors.md#select-by-position)
+example.
 
 ### Intermediate values
 
@@ -196,7 +201,7 @@ Import exceptions from `bilt.errors`.
 | `BiltTensorDomainError` | Missing domain, rank mismatch, absent reduction/selection axis or non-scalar selector. Check the tensor domain and arguments. |
 | `BiltInvalidDomainError` | Repeated axis in a domain. |
 | `BiltDomainBindingError` | Conflicting axis sizes/coordinates, unbound axis, missing coordinate axis or missing label. |
-| `BiltDomainRegistryLockedError` | New axis or coordinate binding attempted after axis order was fixed. Establish bindings before calculation. |
+| `BiltDomainRegistryLockedError` | New axis or coordinate binding attempted after axis order was fixed. Supply consistent input domains and extents before calculation. |
 | `BiltSymbolicLoweringError` | Invalid symbolic selection, such as a non-literal `sel` coordinate. |
 | `BiltEquationDimensionalityError` | Incompatible physical dimensions/tags or an invalid unit-aware reduction. |
 | `BiltUnitError` / `BiltDimensionalityError` | Missing unit or incompatible conversion. |
