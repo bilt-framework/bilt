@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { configureDocs, installationFor, selectVersions, versionNotice } from "./docs-versions.mjs";
 
 const platforms = ["manylinux_2_28_x86_64", "macosx_10_12_x86_64", "macosx_11_0_arm64", "win_amd64"];
@@ -54,4 +55,19 @@ test("installation example matches the documentation channel", () => {
   assert.equal(installationFor(versions[0], source), source);
   assert.match(installationFor(versions[1], source), /uv add "bilt==0.5.0rc1"/);
   assert.match(installationFor(versions[2], source), /uv add "git\+https:\/\/github.com\/bilt-framework\/bilt.git"/);
+});
+
+test("real tutorial preserves the correct primary installation in every channel", () => {
+  const versions = selectVersions([[release("0.4.1"), release("0.5.0rc10")]]);
+  const source = readFileSync(new URL("../../docs/getting-started/first-model.md", import.meta.url), "utf8");
+  const primary = text => text.match(/^uv add .+$/m)?.[0];
+  const wheelOptions = "--index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt";
+  assert.equal(primary(installationFor(versions[0], source)), "uv add bilt " + wheelOptions);
+  const preview = installationFor(versions[1], source);
+  assert.equal(primary(preview), 'uv add "bilt==0.5.0rc10" ' + wheelOptions);
+  assert.match(preview, /\*\*Preview:\*\*/);
+  const dev = installationFor(versions[2], source);
+  assert.equal(primary(dev), 'uv add "git+https://github.com/bilt-framework/bilt.git"');
+  assert.match(dev, /\*\*Development:\*\*/);
+  assert.doesNotMatch(dev, /^uv add bilt --index/m);
 });
