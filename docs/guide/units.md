@@ -213,7 +213,8 @@ from runpy import run_path
 
 load_model = run_path("scripts/docs_examples.py")["load_model"]
 model_module = load_model(
-    "docs/guide/units.md", blocks=("unit-transforms",),
+    "docs/guide/units.md",
+    blocks=("unit-transforms",),
 )
 
 distance_km = model_module.distance_km

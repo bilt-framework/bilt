@@ -96,7 +96,6 @@ The gas path still runs physically from compressor to turbine, but those physica
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="turbomachinery"
-
 import matplotlib
 
 # markdown-exec runs code in a worker thread.

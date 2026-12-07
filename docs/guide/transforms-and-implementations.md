@@ -44,7 +44,9 @@ from runpy import run_path
 
 load_model = run_path("scripts/docs_examples.py")["load_model"]
 model_module = load_model(
-    "docs/guide/transforms-and-implementations.md", blocks=("drag-transform",), preamble="from bilt import transform\n",
+    "docs/guide/transforms-and-implementations.md",
+    blocks=("drag-transform",),
+    preamble="from bilt import transform\n",
 )
 
 drag_coefficient = model_module.drag_coefficient

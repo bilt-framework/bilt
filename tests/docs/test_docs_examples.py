@@ -17,7 +17,7 @@ def test_load_displayed_model_preserves_source_and_isolates_modules(tmp_path: Pa
         '<!-- model-source: start -->\n\n```python exec="off"\n'
         "def result():\n    return 42\n```\n\n"
         '```python exec="on"\nraise AssertionError\n```\n\n'
-        '<!-- model-source: end -->\n',
+        "<!-- model-source: end -->\n",
         encoding="utf-8",
     )
     first = load_model(guide)

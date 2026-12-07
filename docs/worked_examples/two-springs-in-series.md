@@ -55,7 +55,6 @@ The first requests can be decomposed into independent child-system evaluations a
 <!-- markdown-exec: hidden setup -->
 
 ```python exec="on" session="springs"
-
 import matplotlib
 
 # markdown-exec runs code in a worker thread.

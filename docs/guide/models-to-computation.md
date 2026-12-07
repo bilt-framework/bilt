@@ -70,7 +70,9 @@ from runpy import run_path
 
 load_model = run_path("scripts/docs_examples.py")["load_model"]
 model_module = load_model(
-    "docs/guide/models-to-computation.md", blocks=("transforms",), preamble="from bilt import transform\n",
+    "docs/guide/models-to-computation.md",
+    blocks=("transforms",),
+    preamble="from bilt import transform\n",
 )
 
 gamma = model_module.gamma
