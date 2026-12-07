@@ -104,6 +104,7 @@ load_model = run_path("scripts/docs_examples.py")["load_model"]
 model_module = load_model(
     "docs/worked_examples/compiling-a-bilt-model-with-JAX.md",
     blocks=("cruise-definitions", "aerodynamic-excerpt", "cruise-implementation", "hybrid"),
+    module_name="jax_backend_cruise",
 )
 
 CruiseImpact = model_module.CruiseImpact

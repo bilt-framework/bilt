@@ -48,3 +48,19 @@ def test_missing_marker_fails_clearly(tmp_path: Path) -> None:
     guide.write_text("# Example\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Expected exactly one"):
         model_source(guide, blocks=("missing",))
+
+
+def test_explicit_module_name_supports_self_import(tmp_path: Path) -> None:
+    guide = tmp_path / "example.md"
+    guide.write_text(
+        '<!-- model-source: self-import -->\n\n```python exec="off"\n'
+        "value = 7\n\n"
+        "def result():\n"
+        "    from bilt_docs_test_self_import import value\n"
+        "    return value\n```\n",
+        encoding="utf-8",
+    )
+    module = load_model(guide, blocks=("self-import",), module_name="bilt_docs_test_self_import")
+    expected_result = 7
+    assert module.result() == expected_result
+    assert sys.modules["bilt_docs_test_self_import"] is module
