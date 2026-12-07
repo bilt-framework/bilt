@@ -21,6 +21,7 @@ defaults:
     shell: bash
 
 env:
+  # Consumer validation must not inherit the repository's development exclude-newer policy.
   BILT_INDEX: https://bilt-framework.github.io/bilt/packages/
   CANDIDATE: ${{ inputs.version || '0.5.0rc3' }}
 
@@ -40,18 +41,18 @@ jobs:
           enable-cache: false
       - name: Install published candidate without source builds
         run: |
-          uv venv --python 3.15 .wheel-test
-          uv pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt==$CANDIDATE"
-          uv pip freeze --python .wheel-test
+          uv --no-config venv --python 3.15 .wheel-test
+          uv --no-config pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt==$CANDIDATE"
+          uv --no-config pip freeze --python .wheel-test
       - name: Run existing isolated release smoke test
-        run: uv run --no-project --python .wheel-test python -I .github/scripts/wheel-smoke.py.txt "$CANDIDATE" true
+        run: uv --no-config run --no-project --python .wheel-test python -I .github/scripts/wheel-smoke.py.txt "$CANDIDATE" true
       - name: Check coupled solve and tensor evaluation
-        run: uv run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$CANDIDATE" --smoke
+        run: uv --no-config run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$CANDIDATE" --smoke
       - name: Check optional JAX backend on Linux
         if: runner.os == 'Linux'
         run: |
-          uv pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt[jax]==$CANDIDATE"
-          uv run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$CANDIDATE" --smoke --jax
+          uv --no-config pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt[jax]==$CANDIDATE"
+          uv --no-config run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$CANDIDATE" --smoke --jax
 
   compare:
     name: Same-runner release comparison
@@ -68,9 +69,9 @@ jobs:
           enable-cache: false
       - name: Install candidate and record dependencies
         run: |
-          uv venv --python 3.15 .wheel-test
-          uv pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt==$CANDIDATE"
-          uv pip freeze --python .wheel-test | tee dependencies.txt
+          uv --no-config venv --python 3.15 .wheel-test
+          uv --no-config pip install --python .wheel-test --only-binary :all: --index "$BILT_INDEX" "bilt==$CANDIDATE"
+          uv --no-config pip freeze --python .wheel-test | tee dependencies.txt
       - name: Compare stable and candidate wheels without changing dependencies
         run: |
           mkdir -p wheel-results
@@ -81,9 +82,9 @@ jobs:
               versions=(0.4.1 0.5.0rc2 "$CANDIDATE")
             fi
             for version in "${versions[@]}"; do
-              uv pip install --python .wheel-test --no-deps --only-binary :all: --index "$BILT_INDEX" "bilt==$version"
-              uv pip check --python .wheel-test
-              uv run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$version" | tee "wheel-results/$version-$round.json"
+              uv --no-config pip install --python .wheel-test --no-deps --only-binary :all: --index "$BILT_INDEX" "bilt==$version"
+              uv --no-config pip check --python .wheel-test
+              uv --no-config run --no-project --python .wheel-test python -I .github/scripts/wheel-performance.py.txt "$version" | tee "wheel-results/$version-$round.json"
             done
           done
       - uses: actions/upload-artifact@v4
