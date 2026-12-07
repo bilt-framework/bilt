@@ -22,7 +22,8 @@ def test_load_displayed_model_preserves_source_and_isolates_modules(tmp_path: Pa
     )
     first = load_model(guide)
     second = load_model(guide)
-    assert first.result() == second.result() == 42
+    expected_result = 42
+    assert first.result() == second.result() == expected_result
     assert first is not second
     assert first.__file__ != second.__file__
     assert sys.modules[first.__name__] is first
@@ -38,7 +39,8 @@ def test_named_blocks_follow_requested_order(tmp_path: Path) -> None:
         "value = 2\n```\n",
         encoding="utf-8",
     )
-    assert load_model(guide, blocks=("first", "second")).result == 3
+    expected_result = 3
+    assert load_model(guide, blocks=("first", "second")).result == expected_result
 
 
 def test_missing_marker_fails_clearly(tmp_path: Path) -> None:
