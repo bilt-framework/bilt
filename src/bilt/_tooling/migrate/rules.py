@@ -16,6 +16,7 @@ from bilt._tooling.source.obsolete_api import (
     QUANTITY_TENSOR,
     QUANTITY_TYPES,
     TENSOR,
+    legacy_tensor_runtime_check,
     obsolete_constructor,
 )
 
@@ -25,7 +26,6 @@ if typing.TYPE_CHECKING:
     from bilt._tooling.migrate.engine import Migration, MigrationContext, MigrationNode, MigrationRule
     from bilt._tooling.source.project import SourceSelection
 
-_PAIR = 2
 _DIMENSIONS = frozenset(
     {
         "AMOUNT",
@@ -134,24 +134,39 @@ def _migrate_dimensioned_tensor_annotation(node: MigrationNode, context: Migrati
             return
 
 
+def _tensor_runtime_review(node: ast.Call, context: MigrationContext) -> str:
+    """Describe direct shape dispatch without inferring the intended unit contract."""
+    parent = context.parents.get(node)
+    value = node.args[0]
+    if (
+        isinstance(parent, ast.IfExp)
+        and parent.test is node
+        and isinstance(parent.body, ast.Attribute)
+        and parent.body.attr in {"domain", "shape", "ndim", "values"}
+        and isinstance(parent.body.value, ast.Name)
+        and isinstance(value, ast.Name)
+        and parent.body.value.id == value.id
+    ):
+        return (
+            f"review Tensor runtime check in .{parent.body.attr} dispatch; "
+            "confirm whether both Tensor and QuantityTensor should enter the tensor branch"
+        )
+    return "review Tensor runtime check for unit-bearing values"
+
+
 def _migrate_tensor_runtime_check(node: MigrationNode, context: MigrationContext) -> None:
     """Preserve legacy runtime checks for explicitly mixed tensor parameters."""
-    if (
-        not isinstance(node, ast.Call)
-        or not context.is_builtin_call(node, "isinstance")
-        or node.keywords
-        or len(node.args) != _PAIR
-        or context.resolve(node.args[1]) != TENSOR
-    ):
+    if not isinstance(node, ast.Call):
         return
-    value, target = node.args
-    members = context.scope.parameter_members.get(value.id, set()) if isinstance(value, ast.Name) else set()
-    if TENSOR in members and members & (QUANTITY_TYPES | {QUANTITY_TENSOR}):
+    broad = legacy_tensor_runtime_check(node, context)
+    if broad is None:
+        return
+    if broad:
+        target = node.args[1]
         quantity_tensor = context.ensure_import("bilt", "QuantityTensor")
         if context.editor.replace(target, b"(" + context.editor.text(target) + b", " + quantity_tensor + b")"):
             return
-    context.note(node, "review Tensor runtime check for unit-bearing values")
-
+    context.note(node, _tensor_runtime_review(node, context))
 
 QUANTITY_RULES: tuple[MigrationRule, ...] = (
     _migrate_constructor,
