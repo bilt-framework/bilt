@@ -43,7 +43,7 @@ and prove both cases tested:
 
 Bilt returns quantities in base units (tonnes as kilograms, GBP2025 as USD2025), so the
 tests convert before comparing, and read a tensor's values in a stated order of
-dimensions, since a result's axis order follows the evaluation's, not the model's.
+axes, since a result's axis order follows the evaluation's, not the model's.
 
 `examples.logistics` uses proposed APIs (inequalities), so importing it raises
 `ProposalNotImplementedError`. Each test imports it locally, so that the error marks that
@@ -54,7 +54,7 @@ import numpy as np
 import pytest
 from bilt_proposals import ContinuousUnknown, Minimize, ProposalNotImplementedError
 
-from bilt import Dim, Quantity, QuantityTensor, dim, tensor
+from bilt import Axis, Quantity, QuantityTensor, axis, tensor
 from bilt.errors import BiltEvaluationError, BiltInputDimensionalityError
 from bilt.units import GBP, Unit, tonne
 
@@ -67,12 +67,12 @@ OPTIMAL_PLAN = [[0.0, 50.0, 250.0, 0.0], [250.0, 0.0, 150.0, 0.0], [0.0, 300.0, 
 OPTIMAL_PLAN_WITH_SPARE_SUPPLY = [[0.0, 50.0, 350.0, 0.0], [250.0, 0.0, 50.0, 0.0], [0.0, 300.0, 0.0, 200.0]]
 
 
-def values_over(quantity: Quantity, unit: Unit, *dims: Dim) -> np.ndarray:
-    """The values of a tensor `quantity` in `unit`, with its axes in the order of `dims`."""
+def values_over(quantity: Quantity, unit: Unit, *axes: Axis) -> np.ndarray:
+    """The values of a tensor `quantity` in `unit`, with its axes in the order of `axes`."""
     assert isinstance(quantity, QuantityTensor)
     converted = quantity.convert_to(unit)
-    assert set(converted.domain.dims) == set(dims)
-    return np.transpose(converted.values, [converted.domain.dims.index(d) for d in dims])
+    assert set(converted.domain.axes) == set(axes)
+    return np.transpose(converted.values, [converted.domain.axes.index(a) for a in axes])
 
 
 @pytest.mark.xfail(raises=ProposalNotImplementedError, reason="examples.logistics uses proposed APIs")
@@ -159,7 +159,7 @@ def test_a_guess_must_cover_the_plans_domain() -> None:
     """A guess is checked against the field's domain, as a value is: a plan is per route, not per plant."""
     from examples.logistics import Transportation, plant  # noqa: PLC0415
 
-    with pytest.raises(BiltInputDimensionalityError, match=r"'shipment'.*missing dimensions: customer"):
+    with pytest.raises(BiltInputDimensionalityError, match=r"'shipment'.*missing axes: customer"):
         Transportation(shipment=ContinuousUnknown(guess=tensor([100.0, 100.0, 100.0], over=plant, unit=tonne)))
 
 
@@ -196,7 +196,7 @@ def test_sweeps_independent_optimizations_over_a_scenario() -> None:
     """
     from examples.logistics import Transportation, customer, linear_transportation, plant  # noqa: PLC0415
 
-    scenario = dim("scenario")
+    scenario = axis("scenario")
     problem = Transportation(
         shipment=ContinuousUnknown(),
         unit_cost=tensor(UNIT_COSTS, over=(plant, customer), unit=POUNDS / tonne),
