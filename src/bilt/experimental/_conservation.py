@@ -188,7 +188,13 @@ def assess_conservation(  # noqa: PLR0913
         ConservationCheck(
             balance,
             evaluate_balance(
-                implementation, balance.dimension, balance.certificate.residual, values, sources, errors, rtol=rtol
+                implementation,
+                balance.dimension,
+                balance.certificate.residual,
+                values,
+                sources=sources,
+                errors=errors,
+                rtol=rtol,
             ),
         )
         for balance in discovery.balances
