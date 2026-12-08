@@ -10,11 +10,16 @@ domain as a minimum, so a request can leave the plan unknown without a guess: it
 extents come from the data the request gives (`supply` over `plant`, `demand` over
 `customer`), and a request may add dimensions of its own, such as a `scenario` to sweep.
 
+A field is typed `QuantityTensor` only when the model needs it to be a tensor, and then
+declares the minimum domain it needs: the plan, which is reduced along both axes, and the
+totals those reductions give (`shipped_from` over `plant`, `delivered_to` over
+`customer`). Every other field is a `Quantity` of any shape, since a scalar works too: a
+flat `unit_cost`, the same `supply` at every plant, or a `total_cost` that is a scalar
+unless a request adds a dimension (a sweep).
+
 Pointwise relations take `Quantity` and apply to every element; reductions take
-`QuantityTensor`. Neither repeats the plan's domain: on an equation parameter a `Domain`
-is an exact hint, which would rule out the extra dimensions a request may add. Every
-field but `total_cost` is a tensor in any request, so is typed `QuantityTensor`;
-`total_cost` is a scalar unless a request adds a dimension (a sweep).
+`QuantityTensor`. Neither repeats a domain: on an equation parameter a `Domain` is an
+exact hint, which would rule out the extra dimensions a request may add.
 """
 
 from typing import Annotated
@@ -34,11 +39,11 @@ class Transportation(metaclass=Interface):
     """A plan for shipping goods from plants to customers, and what it costs."""
 
     shipment: Annotated[QuantityTensor, MASS, Domain((plant, customer))] = field()
-    unit_cost: Annotated[QuantityTensor, CURRENCY / MASS] = field()
-    supply: Annotated[QuantityTensor, MASS] = field()
-    demand: Annotated[QuantityTensor, MASS] = field()
-    shipped_from: Annotated[QuantityTensor, MASS] = field()
-    delivered_to: Annotated[QuantityTensor, MASS] = field()
+    unit_cost: Annotated[Quantity, CURRENCY / MASS] = field()
+    supply: Annotated[Quantity, MASS] = field()
+    demand: Annotated[Quantity, MASS] = field()
+    shipped_from: Annotated[QuantityTensor, MASS, Domain((plant,))] = field()
+    delivered_to: Annotated[QuantityTensor, MASS, Domain((customer,))] = field()
     total_cost: Annotated[Quantity, CURRENCY] = field()
 
 
@@ -61,7 +66,7 @@ def delivered_to_is_total_per_customer(
 @equation
 def total_cost_is_cost_of_every_shipment(
     shipment: Annotated[QuantityTensor, MASS],
-    unit_cost: Annotated[QuantityTensor, CURRENCY / MASS],
+    unit_cost: Annotated[Quantity, CURRENCY / MASS],
     total_cost: Annotated[Quantity, CURRENCY],
 ) -> bool:
     """`total_cost` is every shipment's tonnage at its route's unit cost."""
