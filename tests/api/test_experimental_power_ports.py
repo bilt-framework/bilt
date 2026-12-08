@@ -467,12 +467,16 @@ def test_unified_conservation_assessment_can_disable_additional_solves() -> None
     assert computed.status == "satisfied"
     assert not computed.all_supplied
     assert computed.sources["torque"] == "computed"
-    observed = assess_conservation(
-        discovery,
-        inputs | {"voltage": 8.0 * volt},
-        observations={"torque": 5.0 * (newton * meter)},
-        compute_missing=False,
-    ).checks[0].evaluation
+    observed = (
+        assess_conservation(
+            discovery,
+            inputs | {"voltage": 8.0 * volt},
+            observations={"torque": 5.0 * (newton * meter)},
+            compute_missing=False,
+        )
+        .checks[0]
+        .evaluation
+    )
     assert observed.status == "violated"
     assert observed.all_supplied
     assert observed.sources["torque"] == "observation"
@@ -482,5 +486,7 @@ def test_unified_conservation_assessment_can_disable_additional_solves() -> None
 
 def test_conservation_boundary_applies_to_lifted_certificates() -> None:
     model = Implementation(Motor, [back_emf, motor_torque])
-    discovery = discover_conservation(model, dimension=POWER, boundary_ports=frozenset({"voltage", "current", "torque"}))
+    discovery = discover_conservation(
+        model, dimension=POWER, boundary_ports=frozenset({"voltage", "current", "torque"})
+    )
     assert discovery.balances == ()
