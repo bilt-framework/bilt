@@ -200,10 +200,11 @@ def test_conservation_reuses_heater_balance_and_measurement_provenance() -> None
     result = assess_conservation(discovery, _operating_point(), observations={"heat_loss": 150.0 * watt})
     assert result.discovery is discovery
     checks = {check.balance.dimension: check.evaluation for check in result.checks}
-    assert checks[POWER].status == "violated"
-    assert checks[POWER].residual is not None
-    assert checks[POWER].residual.convert_to(watt).value == pytest.approx(-50.0)
-    assert checks[POWER].all_supplied
+    power = checks[POWER]
+    assert power.status == "violated"
+    assert power.residual is not None
+    assert power.residual.convert_to(watt).value == pytest.approx(-50.0)
+    assert power.all_supplied
     assert checks[MASS].status == "satisfied"
     assert checks[MASS].sources["mass_out"] == "computed"
 
