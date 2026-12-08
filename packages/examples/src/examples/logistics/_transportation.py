@@ -8,30 +8,30 @@
 The plan, `shipment`, is a tensor over `plant` and `customer`. The field declares that
 domain as a minimum, so a request can leave the plan unknown without a guess: its
 extents come from the data the request gives (`supply` over `plant`, `demand` over
-`customer`), and a request may add dimensions of its own, such as a `scenario` to sweep.
+`customer`), and a request may add axes of its own, such as a `scenario` to sweep.
 
 A field is typed `QuantityTensor` only when the model needs it to be a tensor, and then
 declares the minimum domain it needs: the plan, which is reduced along both axes, and the
 totals those reductions give (`shipped_from` over `plant`, `delivered_to` over
 `customer`). Every other field is a `Quantity` of any shape, since a scalar works too: a
 flat `unit_cost`, the same `supply` at every plant, or a `total_cost` that is a scalar
-unless a request adds a dimension (a sweep).
+unless a request adds an axis (a sweep).
 
 Pointwise relations take `Quantity` and apply to every element; reductions take
 `QuantityTensor`. Neither repeats a domain: on an equation parameter a `Domain` is an
-exact hint, which would rule out the extra dimensions a request may add.
+exact hint, which would rule out the extra axes a request may add.
 """
 
 from typing import Annotated
 
 from bilt_proposals import equation
 
-from bilt import Domain, Implementation, Interface, Quantity, QuantityTensor, dim, field, system
+from bilt import Domain, Implementation, Interface, Quantity, QuantityTensor, axis, field, system
 from bilt.units import tonne
 from bilt.units.dimensions import CURRENCY, MASS
 
-plant = dim("plant")
-customer = dim("customer")
+plant = axis("plant")
+customer = axis("customer")
 
 
 @system
