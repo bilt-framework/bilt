@@ -108,9 +108,9 @@ def evaluate_balance(  # noqa: PLR0913
     dimension: Dimension,
     polynomial: Polynomial,
     values: dict[str, object],
+    *,
     sources: dict[str, ValueSource],
     errors: Mapping[str, str],
-    *,
     rtol: float,
 ) -> BalanceEvaluation:
     """Assess a homogeneous polynomial using the shared scalar audit path."""
@@ -138,7 +138,13 @@ def _check(  # noqa: PLR0913
     rtol: float,
 ) -> InvariantCheck:
     result = evaluate_balance(
-        implementation, invariant.dimension, invariant.identity.residual, values, sources, errors, rtol=rtol
+        implementation,
+        invariant.dimension,
+        invariant.identity.residual,
+        values,
+        sources=sources,
+        errors=errors,
+        rtol=rtol,
     )
     return InvariantCheck(
         invariant, result.status, result.terms, result.residual, result.relative_error, result.sources, result.reason
