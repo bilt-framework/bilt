@@ -96,8 +96,8 @@ def _reduce(
         _subtract_multiple(weights, provenance, factor)
 
 
-def _certificate(
-    residuals: Mapping[str, dict[Monomial, Fraction]], coefficients: Mapping[str, Fraction]
+def _polynomial_certificate(
+    residuals: Mapping[str, dict[Monomial, Fraction]], coefficients: Mapping[Monomial, Fraction]
 ) -> dict[str, Fraction] | None:
     """Find a constant-coefficient combination equal to the target polynomial."""
     basis: dict[Monomial, tuple[dict[Monomial, Fraction], dict[str, Fraction]]] = {}
@@ -107,7 +107,7 @@ def _certificate(
         _reduce(row, weights, basis)
         if row:
             basis[min(row)] = (row, weights)
-    target: dict[Monomial, Fraction] = {(port,): coefficient for port, coefficient in coefficients.items()}
+    target = dict(coefficients)
     weights: dict[str, Fraction] = {}
     _reduce(target, weights, basis)
     if target:
@@ -141,7 +141,7 @@ def verify_linear_invariant(
     residuals = _residuals(implementation, dimension)
     if len(residuals) > _MAX_EQUATIONS:
         return InvariantVerification(candidate, "unverified", coefficients, {}, "Equation budget exceeded.")
-    weights = _certificate(residuals, coefficients)
+    weights = _polynomial_certificate(residuals, {(port,): coefficient for port, coefficient in coefficients.items()})
     if weights is None:
         return InvariantVerification(
             candidate, "unverified", coefficients, {}, "No exact combination of supported equation residuals."
