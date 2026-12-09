@@ -8,12 +8,14 @@ import pytest
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.experimental import (
     assess_conservation,
+    assess_expected_conservation,
     assess_power_ports,
     discover_bond_elements,
     discover_conservation,
     discover_power_ports,
     project_bond_plan,
     project_conservation_plan,
+    verify_conservation,
 )
 from bilt.units import ampere, fraction, meter, newton, pascal, second, volt, watt
 from bilt.units.dimensions import (
@@ -490,3 +492,38 @@ def test_conservation_boundary_applies_to_lifted_certificates() -> None:
         model, dimension=POWER, boundary_ports=frozenset({"voltage", "current", "torque"})
     )
     assert discovery.balances == ()
+
+
+@equation
+def wrong_motor_torque(torque: Torque, motor_constant: MotorConstant, current: Current) -> bool:
+    return torque == 0.5 * fraction * motor_constant * current
+
+
+def test_expected_motor_power_law_uses_lifted_proof_and_detects_mismatch() -> None:
+    inputs = {
+        "motor_constant": 2.0 * (volt * second),
+        "current": 3.0 * ampere,
+        "angular_velocity": 4.0 * (fraction / second),
+    }
+    coefficients: dict[tuple[str, ...], int | Fraction] = {("current", "voltage"): 1, ("angular_velocity", "torque"): -1}
+    model = Implementation(Motor, [back_emf, motor_torque])
+    expected = verify_conservation(
+        discover_conservation(model, dimension=POWER), dimension=POWER, coefficients=coefficients
+    )
+    assert expected.status == "proven"
+    assert expected.certificate is not None
+    assert {item.equation: item.factors for item in expected.certificate.multipliers} == {
+        "back_emf": ("current",),
+        "motor_torque": ("angular_velocity",),
+    }
+    assert assess_expected_conservation(expected, inputs).status == "satisfied"
+
+    wrong = Implementation(Motor, [back_emf, wrong_motor_torque])
+    discovery = discover_conservation(wrong, dimension=POWER)
+    assert discovery.balances == ()
+    expected = verify_conservation(discovery, dimension=POWER, coefficients=coefficients)
+    assert expected.status == "unproven"
+    check = assess_expected_conservation(expected, inputs)
+    assert check.status == "violated"
+    assert check.residual is not None
+    assert check.residual.convert_to(watt).value == pytest.approx(12.0)
