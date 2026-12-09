@@ -505,7 +505,10 @@ def test_expected_motor_power_law_uses_lifted_proof_and_detects_mismatch() -> No
         "current": 3.0 * ampere,
         "angular_velocity": 4.0 * (fraction / second),
     }
-    coefficients: dict[tuple[str, ...], int | Fraction] = {("current", "voltage"): 1, ("angular_velocity", "torque"): -1}
+    coefficients: dict[tuple[str, ...], int | Fraction] = {
+        ("current", "voltage"): 1,
+        ("angular_velocity", "torque"): -1,
+    }
     model = Implementation(Motor, [back_emf, motor_torque])
     expected = verify_conservation(
         discover_conservation(model, dimension=POWER), dimension=POWER, coefficients=coefficients
