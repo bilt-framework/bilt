@@ -8,10 +8,12 @@ import pytest
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.experimental import (
     assess_conservation,
+    assess_expected_conservation,
     assess_homogeneous_invariants,
     discover_conservation,
     discover_homogeneous_invariants,
     discover_power_ports,
+    verify_conservation,
 )
 from bilt.units import ampere, fraction, kilogram, kilojoule, second, volt, watt
 from bilt.units.dimensions import CURRENT, DIMENSIONLESS, ENERGY, MASS, POWER, TIME, VOLTAGE
@@ -289,3 +291,102 @@ def test_reactor_mass_balance_eliminates_internal_conversion() -> None:
     )
     assert report.checks[0].evaluation.status == "satisfied"
     assert report.checks[0].evaluation.all_supplied
+
+
+@equation
+def leaky_middle_cell(first_face: MassFlow, second_face: MassFlow) -> bool:
+    return second_face == 0.5 * fraction * first_face
+
+
+def test_pipe_expected_law_detects_solvable_mass_loss() -> None:
+    model = Implementation(Pipe, [first_cell, leaky_middle_cell, last_cell])
+    discovery = discover_conservation(model, boundary_ports=frozenset({"inlet", "outlet"}))
+    assert len(discovery.balances) == 1
+    actual = discovery.balances[0].certificate.residual.coefficients
+    assert -actual["inlet",] / actual["outlet",] == Fraction(1, 2)
+    inputs = {"inlet": 10.0 * (kilogram / second)}
+    assert assess_conservation(discovery, inputs).checks[0].evaluation.status == "satisfied"
+    expected = verify_conservation(discovery, dimension=MASS / TIME, coefficients={("inlet",): 1, ("outlet",): -1})
+    assert expected.status == "unproven"
+    check = assess_expected_conservation(expected, inputs)
+    assert check.status == "violated"
+    assert check.residual is not None
+    assert check.residual.convert_to(kilogram / second).value == pytest.approx(5.0)
+
+
+def test_expected_law_combines_discovered_pipe_identities() -> None:
+    model = Implementation(Pipe, [first_cell, middle_cell, last_cell])
+    # Keep internal faces in the discovery boundary: no one returned identity
+    # need be the global balance. Verify by combining the discovered span.
+    discovery = discover_conservation(model)
+    expected = verify_conservation(discovery, dimension=MASS / TIME, coefficients={("inlet",): 1, ("outlet",): -1})
+    assert expected.status == "proven"
+    assert expected.certificate is not None
+    assert {item.equation for item in expected.certificate.multipliers} == {"first_cell", "middle_cell", "last_cell"}
+    assert assess_expected_conservation(expected, {"inlet": 10.0 * (kilogram / second)}).status == "satisfied"
+
+
+def test_missing_pipe_equation_is_unproven_not_violated() -> None:
+    model = Implementation(Pipe, [first_cell, last_cell])
+    discovery = discover_conservation(model, boundary_ports=frozenset({"inlet", "outlet"}))
+    expected = verify_conservation(discovery, dimension=MASS / TIME, coefficients={("inlet",): 1, ("outlet",): -1})
+    assert expected.status == "unproven"
+    assert assess_expected_conservation(expected, {"inlet": 1.0 * (kilogram / second)}).status == "unavailable"
+
+
+@equation
+def wrong_product_balance(product_out: MassFlow, conversion_rate: MassFlow) -> bool:
+    return product_out == 0.5 * fraction * conversion_rate
+
+
+def test_reactor_expected_mass_law_detects_wrong_product_yield() -> None:
+    model = Implementation(Reactor, [reactant_balance, wrong_product_balance])
+    discovery = discover_conservation(model, boundary_ports=frozenset({"reactant_in", "reactant_out", "product_out"}))
+    assert len(discovery.balances) == 1
+    actual = discovery.balances[0].certificate.residual.coefficients
+    assert actual["reactant_in",] == -actual["reactant_out",]
+    assert -actual["reactant_in",] / actual["product_out",] == Fraction(1, 2)
+    unit = kilogram / second
+    inputs = {"reactant_in": 5.0 * unit, "reactant_out": 1.0 * unit}
+    assert assess_conservation(discovery, inputs).checks[0].evaluation.status == "satisfied"
+    expected = verify_conservation(
+        discovery,
+        dimension=MASS / TIME,
+        coefficients={("reactant_in",): 1, ("reactant_out",): -1, ("product_out",): -1},
+    )
+    assert expected.status == "unproven"
+    check = assess_expected_conservation(expected, inputs)
+    assert check.status == "violated"
+    assert check.residual is not None
+    assert check.residual.convert_to(unit).value == pytest.approx(2.0)
+
+
+@equation
+def underreported_heat_loss(voltage: Voltage, current: Current, heat_loss: Power, efficiency: Efficiency) -> bool:
+    return heat_loss == 0.5 * fraction * (1.0 * fraction - efficiency) * voltage * current
+
+
+def test_heater_expected_law_distinguishes_legitimate_heat_loss() -> None:
+    coefficients: dict[tuple[str, ...], int | Fraction] = {
+        ("current", "voltage"): -1,
+        ("enthalpy_in", "mass_flow"): -1,
+        ("enthalpy_out", "mass_flow"): 1,
+        ("heat_loss",): 1,
+    }
+    model = Implementation(Heater, [heating, loss, mass_balance])
+    expected = verify_conservation(
+        discover_conservation(model, dimension=POWER), dimension=POWER, coefficients=coefficients
+    )
+    assert expected.status == "proven"
+    assert assess_expected_conservation(expected, _operating_point()).status == "satisfied"
+
+    wrong = Implementation(Heater, [heating, underreported_heat_loss, mass_balance])
+    discovery = discover_conservation(wrong, dimension=POWER)
+    assert len(discovery.balances) == 1
+    assert assess_conservation(discovery, _operating_point()).checks[0].evaluation.status == "satisfied"
+    expected = verify_conservation(discovery, dimension=POWER, coefficients=coefficients)
+    assert expected.status == "unproven"
+    check = assess_expected_conservation(expected, _operating_point())
+    assert check.status == "violated"
+    assert check.residual is not None
+    assert check.residual.convert_to(watt).value == pytest.approx(-100.0)
