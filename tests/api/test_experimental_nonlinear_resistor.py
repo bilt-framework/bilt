@@ -100,12 +100,16 @@ def test_nonlinear_resistor_assessment(
     assert terms == pytest.approx({("current", "voltage"): expected_heat, ("heat_out",): expected_heat})
 
     # Supply independent measurements instead of feeding them into the solver.
-    measured = assess_conservation(
-        discovery,
-        inputs,
-        observations={"voltage": expected_voltage * volt, "heat_out": (expected_heat - 1.0) * watt},
-        compute_missing=False,
-    ).checks[0].evaluation
+    measured = (
+        assess_conservation(
+            discovery,
+            inputs,
+            observations={"voltage": expected_voltage * volt, "heat_out": (expected_heat - 1.0) * watt},
+            compute_missing=False,
+        )
+        .checks[0]
+        .evaluation
+    )
     assert measured.status == "violated"
     assert measured.all_supplied
     assert measured.residual is not None
