@@ -33,3 +33,9 @@ site/
 # Benchmarks
 
 structural-search-results.json
+
+# VSCode
+
+.vscode/
+
+
