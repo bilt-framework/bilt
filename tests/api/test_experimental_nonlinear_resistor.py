@@ -10,8 +10,14 @@ from typing import Annotated
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.experimental import assess_conservation, discover_conservation, project_conservation_plan
-from bilt.units import ampere, volt, watt
+from bilt.experimental import (
+    assess_conservation,
+    assess_expected_conservation,
+    discover_conservation,
+    project_conservation_plan,
+    verify_conservation,
+)
+from bilt.units import ampere, fraction, volt, watt
 from bilt.units.dimensions import CURRENT, POWER, RESISTANCE, VOLTAGE
 
 Voltage = Annotated[Quantity, VOLTAGE]
@@ -31,6 +37,7 @@ class NonlinearResistor(metaclass=Interface):
     cubic_coefficient: CubicCoefficient = field()
     dissipated_power: Power = field()
     heat_out: Power = field()
+    ambient_heat: Power = field()
 
 
 @equation
@@ -115,3 +122,95 @@ def test_nonlinear_resistor_plan_keeps_conservation_coverage_separate() -> None:
     full = project_conservation_plan(discovery, inputs=inputs, outputs=("voltage", "heat_out"))
     assert full.coverage[0].complete
     assert not full.additional_targets
+
+
+@equation
+def missing_heat(dissipated_power: Power, heat_out: Power) -> bool:
+    return heat_out == 0.5 * fraction * dissipated_power
+
+
+@equation
+def excess_heat(dissipated_power: Power, heat_out: Power) -> bool:
+    return heat_out == 1.5 * fraction * dissipated_power
+
+
+@equation
+def ambient_rejection(dissipated_power: Power, ambient_heat: Power) -> bool:
+    return ambient_heat == 0.5 * fraction * dissipated_power
+
+
+def _resistor_inputs() -> dict[str, object]:
+    return {
+        "current": 2.0 * ampere,
+        "resistance": 2.0 * (volt / ampere),
+        "cubic_coefficient": 1.0 * (volt / ampere**3),
+    }
+
+
+@pytest.mark.parametrize(
+    ("ratio", "expected_status", "expected_residual"),
+    (
+        (Fraction(1), "proven", 0.0),
+        (Fraction(1, 2), "unproven", -12.0),
+        (Fraction(3, 2), "unproven", 12.0),
+    ),
+)
+def test_expected_resistor_law_is_not_the_discovered_identity(
+    ratio: Fraction, expected_status: str, expected_residual: float
+) -> None:
+    rejection = {Fraction(1): heat_rejection, Fraction(1, 2): missing_heat, Fraction(3, 2): excess_heat}[ratio]
+    model = Implementation(NonlinearResistor, [nonlinear_resistance, joule_heating, rejection])
+    discovery = discover_conservation(model, dimension=POWER, boundary_ports=BOUNDARY)
+    assert len(discovery.balances) == 1
+    actual = discovery.balances[0].certificate.residual.coefficients
+    assert -actual["current", "voltage"] / actual["heat_out",] == ratio
+    assert assess_conservation(discovery, _resistor_inputs()).checks[0].evaluation.status == "satisfied"
+
+    expected = verify_conservation(
+        discovery, dimension=POWER, coefficients={("heat_out",): 1, ("current", "voltage"): -1}
+    )
+    assert expected.status == expected_status
+    check = assess_expected_conservation(expected, _resistor_inputs())
+    assert check.status == ("satisfied" if expected_status == "proven" else "violated")
+    assert check.residual is not None
+    assert check.residual.convert_to(watt).value == pytest.approx(expected_residual)
+    assert check.sources["heat_out"] == "computed"
+
+    # Even an incorrect model can satisfy the law at a zero-power operating point.
+    zero = assess_expected_conservation(expected, _resistor_inputs() | {"current": 0.0 * ampere})
+    assert zero.status == "satisfied"
+    assert expected.status == expected_status
+
+
+def test_expected_resistor_law_accounts_for_additional_heat_outlet() -> None:
+    model = Implementation(NonlinearResistor, [nonlinear_resistance, joule_heating, missing_heat, ambient_rejection])
+    discovery = discover_conservation(model, dimension=POWER, boundary_ports=BOUNDARY | {"ambient_heat"})
+    partial = verify_conservation(
+        discovery, dimension=POWER, coefficients={("heat_out",): 1, ("current", "voltage"): -1}
+    )
+    assert partial.status == "unproven"
+    assert assess_expected_conservation(partial, _resistor_inputs()).status == "violated"
+    complete = verify_conservation(
+        discovery,
+        dimension=POWER,
+        coefficients={("heat_out",): 1, ("ambient_heat",): 1, ("current", "voltage"): -1},
+    )
+    assert complete.status == "proven"
+    assert complete.certificate is not None
+    assert {item.equation for item in complete.certificate.multipliers} == {
+        "joule_heating",
+        "missing_heat",
+        "ambient_rejection",
+    }
+    assert assess_expected_conservation(complete, _resistor_inputs()).status == "satisfied"
+    assert assess_expected_conservation(complete, _resistor_inputs(), compute_missing=False).status == "unavailable"
+    measured = assess_expected_conservation(
+        complete,
+        _resistor_inputs(),
+        observations={"voltage": 12.0 * volt, "heat_out": 12.0 * watt, "ambient_heat": 11.0 * watt},
+        compute_missing=False,
+    )
+    assert measured.status == "violated"
+    assert measured.all_supplied
+    assert measured.residual is not None
+    assert measured.residual.convert_to(watt).value == pytest.approx(-1.0)
