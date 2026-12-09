@@ -3,24 +3,26 @@
 import dataclasses
 import math
 import typing
+from fractions import Fraction
 
 from bilt._backend._python import PYTHON_BACKEND
 from bilt.symbolic._algebra._lifted_invariants import EquationMultiplier, LiftedInvariant
+from bilt.symbolic._algebra._polynomial import Polynomial
 from bilt.units.dimensions import POWER
 
 from ._bond_elements import BondCandidateBudgetError, discover_bond_elements
 from ._bond_plan import project_plan_blocks
 from ._evaluation import collect_operating_values
-from ._homogeneous_invariants import discover_homogeneous_invariants
+from ._homogeneous_invariants import _monomial_dimension, discover_homogeneous_invariants
 from ._invariant_evaluation import evaluate_balance
+from ._symbolic_invariants import _polynomial_certificate
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-    from fractions import Fraction
 
     from bilt._backend import Backend
     from bilt.core._system._implementation import Implementation
-    from bilt.symbolic._algebra._polynomial import Monomial, Polynomial
+    from bilt.symbolic._algebra._polynomial import Monomial
     from bilt.units import Dimension
 
     from ._bond_plan import ProjectedBlock
@@ -221,3 +223,102 @@ def project_conservation_plan(
         for balance in discovery.balances
     )
     return ConservationPlan(discovery, targets, blocks, coverage)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ConservationVerification:
+    """An independently specified boundary law and its optional exact proof."""
+
+    discovery: ConservationDiscovery
+    dimension: Dimension
+    residual: Polynomial
+    certificate: LiftedInvariant | None
+
+    @property
+    def status(self) -> typing.Literal["proven", "unproven"]:
+        """Failure to find a certificate is not disproof."""
+        return "proven" if self.certificate is not None else "unproven"
+
+
+def verify_conservation(
+    discovery: ConservationDiscovery,
+    *,
+    dimension: Dimension,
+    coefficients: Mapping[Monomial, int | Fraction],
+) -> ConservationVerification:
+    """Test whether an expected homogeneous law lies in the discovered span.
+
+    Coefficients are exact dimensionless rational weights; keys are products of
+    selected boundary fields. The returned certificate combines existing
+    source-equation certificates. This is not complete polynomial ideal
+    membership and does not infer the physical boundary or signs.
+    """
+    if any(not isinstance(value, (int, Fraction)) for value in coefficients.values()):
+        message = "Expected conservation coefficients must be integers or Fractions."
+        raise ValueError(message)
+    residual = Polynomial({term: Fraction(value) for term, value in coefficients.items()})
+    declarations = discovery.implementation._port_declarations  # noqa: SLF001
+    dimensions = {name: declaration.dimensionality for name, declaration in declarations.items()}
+    if residual.is_zero or any(
+        not term or not set(term) <= discovery.boundary_ports or _monomial_dimension(term, dimensions) != dimension
+        for term in residual.coefficients
+    ):
+        message = "Expected conservation law must be nonzero and homogeneous over selected boundary fields."
+        raise ValueError(message)
+
+    balances = tuple(balance for balance in discovery.balances if balance.dimension == dimension)
+    weights = _polynomial_certificate(
+        {str(index): dict(balance.certificate.residual.coefficients) for index, balance in enumerate(balances)},
+        residual.coefficients,
+    )
+    certificate = None
+    if weights is not None:
+        multipliers: dict[tuple[str, Monomial], Fraction] = {}
+        for index, weight in weights.items():
+            for item in balances[int(index)].certificate.multipliers:
+                key = (item.equation, item.factors)
+                multipliers[key] = multipliers.get(key, Fraction()) + weight * item.coefficient
+        certificate = LiftedInvariant(
+            residual,
+            tuple(
+                EquationMultiplier(name, factors, coefficient)
+                for (name, factors), coefficient in sorted(multipliers.items())
+                if coefficient
+            ),
+        )
+    return ConservationVerification(discovery, dimension, residual, certificate)
+
+
+def assess_expected_conservation(  # noqa: PLR0913
+    verification: ConservationVerification,
+    inputs: Mapping[str, object],
+    *,
+    observations: Mapping[str, object] | None = None,
+    backend: Backend = PYTHON_BACKEND,
+    rtol: float = 1e-9,
+    compute_missing: bool = True,
+) -> BalanceEvaluation:
+    """Evaluate the expected law, even when it cannot be proven.
+
+    The law is never inserted into the model. Computed values can expose a
+    counterexample to the expected law at an operating point; independent
+    observations assess the law at the measured point, not model feasibility.
+    A zero residual at a single point is not a symbolic proof.
+    """
+    if not math.isfinite(rtol) or rtol < 0:
+        message = "Relative tolerance must be finite and nonnegative."
+        raise ValueError(message)
+    implementation = verification.discovery.implementation
+    required = {name for term in verification.residual.coefficients for name in term}
+    values, sources, errors = collect_operating_values(
+        implementation, inputs, required, observations, backend, compute_missing=compute_missing
+    )
+    return evaluate_balance(
+        implementation,
+        verification.dimension,
+        verification.residual,
+        values,
+        sources=sources,
+        errors=errors,
+        rtol=rtol,
+    )
