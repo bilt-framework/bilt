@@ -16,9 +16,12 @@ from ._conservation import (
     ConservationCheck,
     ConservationDiscovery,
     ConservationPlan,
+    ConservationVerification,
     assess_conservation,
+    assess_expected_conservation,
     discover_conservation,
     project_conservation_plan,
+    verify_conservation,
 )
 from ._equation_audit import AuditReport, EquationCheck, audit_equations
 from ._homogeneous_invariants import HomogeneousDiscovery, HomogeneousInvariant, discover_homogeneous_invariants
@@ -54,6 +57,7 @@ __all__ = [
     "ConservationCheck",
     "ConservationDiscovery",
     "ConservationPlan",
+    "ConservationVerification",
     "EquationCheck",
     "HomogeneousDiscovery",
     "HomogeneousInvariant",
@@ -69,6 +73,7 @@ __all__ = [
     "PowerPortValue",
     "ProjectedBlock",
     "assess_conservation",
+    "assess_expected_conservation",
     "assess_homogeneous_invariants",
     "assess_power_ports",
     "audit_equations",
@@ -80,5 +85,6 @@ __all__ = [
     "discover_verified_invariants",
     "project_bond_plan",
     "project_conservation_plan",
+    "verify_conservation",
     "verify_linear_invariant",
 ]
