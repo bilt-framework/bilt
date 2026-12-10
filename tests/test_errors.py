@@ -24,6 +24,7 @@ def test_direct_subclasses_of_bilt_error() -> None:
         "BiltSymbolicError",
         "BiltUnitsError",
         "BiltBackendError",
+        "BiltPreviewError",
     }
     actual_direct = {
         name

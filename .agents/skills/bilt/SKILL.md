@@ -10,6 +10,8 @@ Use this skill when writing or reviewing models that **use** Bilt. For changes t
 
 Bilt is equation-oriented: define relationships, provide known inputs, and request outputs. The framework plans the calculation. Start from the user's scientific assumptions, not from a procedural calculation order. Check the Bilt version pinned by the project before using an API: the root documentation follows the latest stable release, `/preview/` documents the latest published release candidate when available, and `/dev/` follows `main`. Match the documentation channel to the installed version; older pinned versions may require consulting the corresponding Git tag. The reference links below point to the stable site; use the corresponding `/preview/` or `/dev/` path when working with those versions. Follow the matching first-model installation instructions, preserve exact version pins when adding the optional `jax` extra, and use the Bilt package index for released wheels rather than PyPI.
 
+Preview features are distinct from release-candidate documentation. Use only features listed in the installed version's [preview API reference](https://bilt-framework.github.io/bilt/api/preview/), explicitly opt in, and do not enable experimental features in a user's model without their agreement. Preview behaviour and signatures may change.
+
 ## Typical workflow
 
 1. Identify system boundaries, named values, physical dimensions and relationships. Prefer unit-bearing quantities for physical values; keep categorical values and genuinely unitless interfaces plain.

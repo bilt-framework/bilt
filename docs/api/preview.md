@@ -1,0 +1,66 @@
+# Preview features
+
+Bilt can ship selected experimental capabilities in an ordinary stable package
+release. Preview features are disabled by default and require explicit opt-in.
+This is separate from a release candidate and the documentation site's preview
+channel.
+
+## Available features
+
+No preview features are registered yet. This page establishes the policy and
+opt-in mechanism. Future releases will list the implemented feature names,
+supported APIs, limitations and examples here.
+
+## Opting in
+
+The public `bilt.preview(*features: str)` context manager enables named
+features. Individual preview APIs may also expose a keyword-only
+`preview: bool = False` parameter.
+
+The following examples illustrate the intended syntax for a future feature;
+they are not runnable APIs in this release.
+
+```python exec="off"
+result = future_api(value, preview=True)
+```
+
+```python exec="off"
+from bilt import preview
+
+with preview("feature_name"):
+    result = future_api(value)
+```
+
+For an API supporting both mechanisms, either is sufficient: the default
+`preview=False` does not override an active feature context. A context can
+enable multiple names, nested contexts combine their names, and exiting
+restores the previous state, including when an exception is raised.
+An empty context enables nothing additional; there is no enable-all shortcut.
+Unknown names raise `bilt.errors.BiltPreviewError` before entering a context.
+Calling a guarded preview API without opt-in raises the same exception.
+
+State is context-local, not a process-wide setting. It follows Python's
+`ContextVar` inheritance rules: newly created asynchronous tasks inherit
+their creation context; thread inheritance depends on how the thread is
+created. Changes in a separate context do not modify its parent's state.
+
+Enable a feature where its API is used. Equations are traced at definition
+time, so a preview symbolic operation must be enabled at that point. A
+feature that changes planning or execution must define how its settings are
+captured and applied; an ambient context must not silently change an existing
+implementation's behaviour.
+
+## Compatibility and validation
+
+Preview APIs may change or be withdrawn before graduation. Opt-in does not
+indicate that a physical model has been validated. Preview implementations
+must pass normal CI, document supported cases and limitations, and explicitly
+reject unsupported cases. Existing supported modelling behaviour should not
+change when previews are disabled.
+
+A feature graduates by an explicit release decision, not automatically when
+a particular version is reached. At graduation the ordinary API no longer
+requires opt-in. Where applicable, the old keyword argument and named context
+remain accepted for a documented transition period; the release notes explain
+when they may be removed. An abandoned feature may be removed with release
+notes identifying the change.

@@ -59,6 +59,7 @@ Look up precise declarations, supported operations and limitations:
 - [Quantity annotations and typing](api/quantity-annotations.md)
 - [Tensors](api/tensors.md)
 - [Backends](api/backends.md)
+- [Preview features](api/preview.md) — explicit opt-in to experimental functionality in a released package.
 
 ## Tools and configuration
 

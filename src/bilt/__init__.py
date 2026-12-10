@@ -4,6 +4,7 @@ import importlib
 import typing
 
 from bilt._backend._python import PYTHON_BACKEND
+from bilt._preview import preview
 from bilt.core._equation import equation
 from bilt.core._interface import Interface
 from bilt.core._system import Implementation, field, system
@@ -35,6 +36,7 @@ __all__ = [
     "domain",
     "equation",
     "field",
+    "preview",
     "system",
     "tensor",
     "transform",
