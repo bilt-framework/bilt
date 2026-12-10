@@ -167,7 +167,14 @@ jobs:
           done
           test -n "$run_id"
           echo "Pages verification run: $run_id"
-          gh run watch "$run_id" --exit-status --interval 15
+          while true; do
+            result=$(gh run view "$run_id" --json status,conclusion)
+            if [[ $(jq -r .status <<< "$result") == completed ]]; then
+              jq -e '.conclusion == "success"' <<< "$result"
+              break
+            fi
+            sleep 15
+          done
 
   latest:
     name: Mark verified stable release as latest
