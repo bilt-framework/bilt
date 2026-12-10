@@ -24,7 +24,7 @@ def test_directional_derivative_uses_simultaneous_symbolic_seeds() -> None:
     x, y = symbol_expr("x"), symbol_expr("y")
     expression = as_tree(x * y + x)
     derivative = jvp_tree(expression, {"x": y.rep, "y": x.rep})
-    expected = as_tree(y * y + x * x + y)
+    expected = add(add(as_tree(y * y), as_tree(x * x)), y.rep)
     assert derivative is expected
 
 
