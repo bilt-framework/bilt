@@ -18,5 +18,7 @@ class BiltPreviewError(BiltError):
                 "Preview APIs and behaviour may change in future releases."
             )
         else:
-            message = f"Unknown preview feature {feature!r}. Check the preview feature documentation for your Bilt version."
+            message = (
+                f"Unknown preview feature {feature!r}. Check the preview feature documentation for your Bilt version."
+            )
         super().__init__(message)
