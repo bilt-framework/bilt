@@ -12,17 +12,23 @@ on:
       - "Cargo.*"
       - "rust-toolchain.toml"
       - "pyproject.toml"
-  release:
-    types: [published]
+  push:
+    tags:
+      - "[0-9]*"
+      - "v[0-9]*"
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing published release tag (for example 0.4.0)
+        description: Existing Git tag to publish or repair (for example 0.5.0)
         required: true
         type: string
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-wheels-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -59,7 +65,7 @@ jobs:
       - name: Check out release source
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag || github.sha }}
+          ref: ${{ inputs.tag || github.sha }}
           persist-credentials: false
 
       - name: Install uv and Python
@@ -109,19 +115,16 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Attach wheels to release
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    name: Publish complete wheel release
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: [index-check, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    concurrency:
-      group: release-wheels-${{ github.event.release.tag_name || inputs.tag }}
-      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -134,20 +137,51 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Upload missing wheels without replacing existing assets
+      - name: Stage and publish all four immutable wheels
         run: node .github/scripts/release-assets.mjs publish "$RELEASE_TAG" dist
 
   deploy:
-    name: Dispatch documentation and index refresh from main
+    name: Refresh Pages and verify public installation
     needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       actions: write
       contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - name: Dispatch Pages workflow
-        run: gh workflow run docs.yml --ref main --field release_tag="$RELEASE_TAG"
+      - name: Dispatch and wait for the exact Pages workflow run
+        run: |
+          set -euo pipefail
+          correlation="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          title="docs release $RELEASE_TAG ($correlation)"
+          gh workflow run docs.yml --ref main --field release_tag="$RELEASE_TAG" --field release_run="$correlation"
+          run_id=""
+          for attempt in {1..60}; do
+            run_id=$(gh run list --workflow docs.yml --event workflow_dispatch --branch main --limit 100 --json databaseId,displayTitle | jq -r --arg title "$title" 'map(select(.displayTitle == $title)) | first | .databaseId // empty')
+            if [[ -n "$run_id" ]]; then break; fi
+            sleep 5
+          done
+          test -n "$run_id"
+          echo "Pages verification run: $run_id"
+          gh run watch "$run_id" --exit-status --interval 15
+
+  latest:
+    name: Mark verified stable release as latest
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: node .github/scripts/release-assets.mjs latest "$RELEASE_TAG"
