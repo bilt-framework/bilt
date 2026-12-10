@@ -41,6 +41,7 @@ __all__ = [
     "BiltNameError",
     "BiltNoActiveEvaluationError",
     "BiltPortDeclarationError",
+    "BiltPreviewError",
     "BiltSubSystemConflictError",
     "BiltSubSystemError",
     "BiltSubSystemMismatchedImplementationError",
@@ -66,6 +67,7 @@ __all__ = [
 
 from bilt._backend._errors import BiltBackendError, BiltCompilationError, BiltLinearSolveError, BiltUnsupportedNodeError
 from bilt._base_error import BiltError
+from bilt._preview._errors import BiltPreviewError
 from bilt._tooling._errors import BiltCheckConfigurationError, BiltCheckError
 from bilt.core._errors import (
     BiltAnalysisError,

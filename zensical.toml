@@ -43,6 +43,7 @@ nav = [
         { "Quantity annotations and typing" = "api/quantity-annotations.md" },
         { "Tensors" = "api/tensors.md" },
         { "Backends" = "api/backends.md" },
+        { "Preview features" = "api/preview.md" },
     ] },
 
     { "Tools and configuration" = [
