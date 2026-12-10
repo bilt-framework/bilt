@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { wheelNames } from "./release-assets.mjs";
 
 const escapeHtml = (value) =>
   value.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
@@ -14,6 +15,7 @@ export function generateIndex(pages, output, repository) {
   const wheels = new Map();
   for (const release of pages.flat()) {
     if (release.draft) continue;
+    const releaseWheels = new Map();
     for (const asset of release.assets) {
       if (asset.state !== "uploaded" || !/^bilt-[A-Za-z0-9_.+-]+\.whl$/.test(asset.name)) continue;
       // Wheel filenames carry the version used by Python package resolvers.
@@ -33,10 +35,15 @@ export function generateIndex(pages, output, repository) {
         throw new Error(`Missing SHA256 digest for ${asset.name}`);
       }
       const href = `${url.href}#sha256=${asset.digest.slice(7)}`;
-      if (wheels.has(asset.name) && wheels.get(asset.name) !== href) {
+      if (releaseWheels.has(asset.name) && releaseWheels.get(asset.name) !== href) {
         throw new Error(`Duplicate wheel filename: ${asset.name}`);
       }
-      wheels.set(asset.name, href);
+      releaseWheels.set(asset.name, href);
+    }
+    if (!releaseWheels.size || !wheelNames(release.tag_name).every(name => releaseWheels.has(name))) continue;
+    for (const [name, href] of releaseWheels) {
+      if (wheels.has(name) && wheels.get(name) !== href) throw new Error(`Duplicate wheel filename: ${name}`);
+      wheels.set(name, href);
     }
   }
   const links = [...wheels.entries()].sort(([a], [b]) => a.localeCompare(b))
