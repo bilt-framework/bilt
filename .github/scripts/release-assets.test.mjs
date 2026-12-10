@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkIndex, expectedLinks, planUploads, wheelNames } from "./release-assets.mjs";
+import { checkIndex, expectedLinks, isPrerelease, newestCompleteStable, planUploads, wheelNames } from "./release-assets.mjs";
 
 const tag = "0.5.0rc1";
 const repo = "bilt-framework/bilt";
@@ -31,4 +31,21 @@ test("verify all four public index links and their release digests", () => {
   assert.throws(() => checkIndex(html.replace(links[0], "https://example.org"), links), /missing/);
   assert.throws(() => expectedLinks(tag, wheels.slice(1), repo), /Missing uploaded/);
   assert.throws(() => expectedLinks(tag, [{ ...wheels[0], browser_download_url: "https://example.org/wheel" }, ...wheels.slice(1)], repo), /Unexpected wheel URL/);
+});
+
+test("only the newest complete stable release is eligible for the latest badge", () => {
+  const release = (tag_name, extra = {}) => ({
+    tag_name, draft: false, prerelease: false,
+    assets: wheelNames(tag_name).map(name => ({ name, state: "uploaded", digest: "sha256:" + "a".repeat(64) })),
+    ...extra,
+  });
+  assert.equal(newestCompleteStable([
+    [release("0.9.0"), release("v0.10.0")],
+    [release("0.11.0", { assets: [] }), release("0.12.0", { draft: true }),
+      release("0.13.0rc1", { prerelease: true })],
+  ]), "v0.10.0");
+  assert.equal(newestCompleteStable([[release("0.12.0", { draft: true })]]), undefined);
+  assert.equal(isPrerelease("0.5.0"), false);
+  assert.equal(isPrerelease("v0.5.0rc1"), true);
+  assert.throws(() => isPrerelease("main"), /Unsupported release tag/);
 });
