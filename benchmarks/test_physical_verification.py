@@ -172,7 +172,9 @@ def wrong_balance(inlet: MassFlow, first: MassFlow, second: MassFlow) -> bool:
 def test_flow_verification(benchmark: BenchmarkFixture, expected: str, inlet: float, *, incorrect: bool) -> None:
     model = Implementation(Junction, [wrong_balance if incorrect else flow_balance])
     with model:
-        assert Junction(first=2.0 * kilogram / second, second=3.0 * kilogram / second).inlet == inlet * kilogram / second
+        assert (
+            Junction(first=2.0 * kilogram / second, second=3.0 * kilogram / second).inlet == inlet * kilogram / second
+        )
     benchmark.group = "physical-verification"
     benchmark.extra_info["family"] = "mass-flow"
     benchmark.extra_info["incorrect"] = incorrect
