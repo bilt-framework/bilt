@@ -24,7 +24,9 @@ SCOPE = frozenset({"weight", "stored"})
 
 
 def test_scoped_binding_retains_assumptions() -> None:
-    binding = bind_theory(THEORY, DECLARATIONS, scope=SCOPE, independent=frozenset({"weight"}), assertions={"frame": True})
+    binding = bind_theory(
+        THEORY, DECLARATIONS, scope=SCOPE, independent=frozenset({"weight"}), assertions={"frame": True}
+    )
     assert binding.status == "applicable"
     assert binding.sign_assumptions == (("weight", "nonnegative"),)
     assert binding.properties[0].bound == NonNegative("stored")
@@ -38,7 +40,11 @@ def test_unknown_applicability_blocks_assumptions() -> None:
 
 def test_ambiguous_assumptions_never_guessed() -> None:
     binding = bind_theory(
-        THEORY, DECLARATIONS, scope=frozenset(DECLARATIONS), independent=frozenset({"weight"}), assertions={"frame": True}
+        THEORY,
+        DECLARATIONS,
+        scope=frozenset(DECLARATIONS),
+        independent=frozenset({"weight"}),
+        assertions={"frame": True},
     )
     assert binding.status == "unknown"
     assert binding.assumptions[0].candidates == ("other", "weight")
