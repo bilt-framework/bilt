@@ -66,6 +66,7 @@ def test_elastic_theory_has_separate_semantics() -> None:
     assert all(match.status == "matched" for match in matches)
     assert matches[0].bound == DifferentialIdentity("stored", "extension", "applied", ("stiffness",))
     assert linear_elasticity.assumptions[0].quantity == STIFFNESS
-    assert match_property(
-        newtonian_mechanics.properties[0], declarations, scope=frozenset(declarations)
-    ).status == "missing"
+    assert (
+        match_property(newtonian_mechanics.properties[0], declarations, scope=frozenset(declarations)).status
+        == "missing"
+    )
