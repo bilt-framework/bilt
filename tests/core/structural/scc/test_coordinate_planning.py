@@ -146,11 +146,14 @@ def test_fixed_end_rod_plans_partially_prescribed_coordinates(count: int) -> Non
             *(UnknownCoordinate("load", (i,)) for i in range(1, count)),
         )
     )
-    targets = frozenset(
-        UnknownCoordinate(name, (i,))
-        for name, size in (("u", count + 1), ("extension", count), ("force", count), ("load", count + 1))
-        for i in range(size)
-    ) - known
+    targets = (
+        frozenset(
+            UnknownCoordinate(name, (i,))
+            for name, size in (("u", count + 1), ("extension", count), ("force", count), ("load", count + 1))
+            for i in range(size)
+        )
+        - known
+    )
     plan = plan_coordinates(incidence, bindings, targets, known_coordinates=known)
     outputs = tuple(step.output for block in plan.blocks for step in block)
     assert frozenset(outputs) == targets

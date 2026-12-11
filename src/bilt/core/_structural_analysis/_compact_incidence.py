@@ -168,8 +168,7 @@ class CompactIncidence:
                 raise BiltCompactIncidenceError(message)
             axes = domains[coordinate.name].axes
             if len(coordinate.indices) != len(axes) or any(
-                not 0 <= index < bindings.size(axis)
-                for axis, index in zip(axes, coordinate.indices, strict=True)
+                not 0 <= index < bindings.size(axis) for axis, index in zip(axes, coordinate.indices, strict=True)
             ):
                 message = f"Prescribed coordinate is outside its declared domain: {coordinate!r}."
                 raise BiltCompactIncidenceError(message)
