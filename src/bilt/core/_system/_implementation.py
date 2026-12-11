@@ -8,6 +8,7 @@ import dataclasses
 import types
 import typing
 
+from bilt.core._deferred_gradients import resolve_deferred_gradients
 from bilt.core._equation import BasicEquation
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
@@ -75,10 +76,10 @@ class Implementation:
 
         sub_systems = _build_sub_system_constituents(named_components, internal)
         _validate_sub_systems(named_components, internal, sub_systems)
+        check_dimensional_consistency(system, (named_components | sub_systems).values())
         self._components: types.MappingProxyType[str, BiltModelConstituent] = types.MappingProxyType(
-            named_components | sub_systems
+            resolve_deferred_gradients(named_components | sub_systems)
         )
-        check_dimensional_consistency(system, self._components.values())
         self._port_declarations: dict[str, PortDeclaration] = {
             port: declaration
             for component in self._components.values()
