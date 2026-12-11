@@ -84,6 +84,6 @@ the stable sections, update navigation and links, remove obsolete opt-in
 instructions, and document any transition compatibility. When a feature is
 withdrawn, remove its page, overview entry, navigation entry, and incoming
 references in the same change. Do not remove or rewrite stable API material
-unless that API itself changes. Keep a short compatibility link at an old
-documentation address where appropriate. Run the normal documentation checks
+unless that API itself changes. Update references to the new documentation
+location directly; do not retain placeholder pages. Run the normal documentation checks
 and strict build for either transition.
