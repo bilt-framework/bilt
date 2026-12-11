@@ -221,8 +221,7 @@ def _declaration(
 
     dimensionality = dimensionalities[0] if dimensionalities else None
     kind = _quantity_kind(owner_name, port, metadata, dimensionality)
-    if dimensionality is None and kind is not None:
-        dimensionality = kind.dimension
+    dimensionality = kind.dimension if dimensionality is None and kind is not None else dimensionality
     _reject_dimensioned_tensor_annotation(owner_name, port, base_type, dimensionality)
 
     magnitude_kind = quantity_magnitude_kind(base_type)
