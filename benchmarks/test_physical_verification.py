@@ -4,7 +4,7 @@ from typing import Annotated
 
 import pytest
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
-from verification_metrics import record_outcomes
+from verification_metrics import record_evidence_origins, record_outcomes
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.physics.mechanics import (
@@ -103,6 +103,10 @@ def test_particle_verification(
         "offset": (True, True, True, False, True),
     }
     record_outcomes(benchmark.extra_info, truth[case], actual)
+    record_evidence_origins(
+        benchmark.extra_info,
+        tuple(result.verification.evidence_origin if result.verification else "unavailable" for result in report.results),
+    )
 
 
 @system
@@ -160,6 +164,10 @@ def test_elastic_verification(
     actual = tuple(result.status for result in report.results)
     assert actual == expected
     record_outcomes(benchmark.extra_info, (not incorrect, True, True, True, not incorrect), actual)
+    record_evidence_origins(
+        benchmark.extra_info,
+        tuple(result.verification.evidence_origin if result.verification else "unavailable" for result in report.results),
+    )
 
 
 @system
@@ -199,6 +207,7 @@ def test_flow_verification(benchmark: BenchmarkFixture, expected: str, inlet: fl
     actual = report.results[0].status
     assert actual == expected
     record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
+    record_evidence_origins(benchmark.extra_info, (report.results[0].evidence_origin,))
 
 
 @system
@@ -236,6 +245,7 @@ def test_heat_verification(benchmark: BenchmarkFixture, expected: str, useful: f
     actual = report.results[0].status
     assert actual == expected
     record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
+    record_evidence_origins(benchmark.extra_info, (report.results[0].evidence_origin,))
 
 
 @system
@@ -269,3 +279,4 @@ def test_efficiency_bounds(benchmark: BenchmarkFixture, expected: str, *, incorr
     actual = report.results[0].status
     assert actual == expected
     record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
+    record_evidence_origins(benchmark.extra_info, (report.results[0].evidence_origin,))
