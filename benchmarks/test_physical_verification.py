@@ -4,6 +4,7 @@ from typing import Annotated
 
 import pytest
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
+from verification_metrics import record_outcomes
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.physics.mechanics import (
@@ -93,7 +94,15 @@ def test_particle_verification(
         rounds=5,
         iterations=1,
     )
-    assert tuple(result.status for result in report.results) == expected
+    actual = tuple(result.status for result in report.results)
+    assert actual == expected
+    truth = {
+        "correct": (True, True, True, True, True),
+        "coefficient": (False, True, True, True, True),
+        "negative": (False, False, False, True, True),
+        "offset": (True, True, True, False, True),
+    }
+    record_outcomes(benchmark.extra_info, truth[case], actual)
 
 
 @system
@@ -148,7 +157,9 @@ def test_elastic_verification(
         rounds=5,
         iterations=1,
     )
-    assert tuple(result.status for result in report.results) == expected
+    actual = tuple(result.status for result in report.results)
+    assert actual == expected
+    record_outcomes(benchmark.extra_info, (not incorrect, True, True, True, not incorrect), actual)
 
 
 @system
@@ -185,7 +196,9 @@ def test_flow_verification(benchmark: BenchmarkFixture, expected: str, inlet: fl
         rounds=5,
         iterations=1,
     )
-    assert report.results[0].status == expected
+    actual = report.results[0].status
+    assert actual == expected
+    record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
 
 
 @system
@@ -220,7 +233,9 @@ def test_heat_verification(benchmark: BenchmarkFixture, expected: str, useful: f
         rounds=5,
         iterations=1,
     )
-    assert report.results[0].status == expected
+    actual = report.results[0].status
+    assert actual == expected
+    record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
 
 
 @system
@@ -251,4 +266,6 @@ def test_efficiency_bounds(benchmark: BenchmarkFixture, expected: str, *, incorr
         rounds=5,
         iterations=1,
     )
-    assert report.results[0].status == expected
+    actual = report.results[0].status
+    assert actual == expected
+    record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
