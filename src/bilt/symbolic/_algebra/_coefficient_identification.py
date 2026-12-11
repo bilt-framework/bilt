@@ -45,9 +45,7 @@ def _rows(polynomial: Polynomial, parameters: tuple[str, ...]) -> tuple[tuple[Fr
     return tuple(tuple(row) for _, row in sorted(grouped.items()) if any(row))
 
 
-def identify_coefficients(
-    residuals: tuple[Polynomial, ...], parameters: tuple[str, ...]
-) -> CoefficientSolution:
+def identify_coefficients(residuals: tuple[Polynomial, ...], parameters: tuple[str, ...]) -> CoefficientSolution:
     """Solve identities holding for every state in a domain with nonempty interior.
 
     Parameters are constant coherent magnitudes; all remaining symbols are
