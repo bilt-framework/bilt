@@ -38,6 +38,7 @@ def _capture_derivation(  # noqa: PLR0913
     equation: Tree,
     node: Tree,
     resolver: BoundaryResolver,
+    *,
     expanded: Tree,
     sources: frozenset[str],
     derivative: Tree,
@@ -85,7 +86,9 @@ def _resolve_tree(
             expanded, sources = resolver.expand_with_sources(visit(expression))
             result = jvp_tree(expanded, {symbol_name(selector): int_tree(1)})
             if derivations is not None:
-                derivations.append(_capture_derivation(tree, node, resolver, expanded, sources, result))
+                derivations.append(
+                    _capture_derivation(tree, node, resolver, expanded=expanded, sources=sources, derivative=result)
+                )
         elif node.is_leaf:
             result = node
         else:
