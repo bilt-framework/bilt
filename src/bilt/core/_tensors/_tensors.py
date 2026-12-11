@@ -190,7 +190,7 @@ class _TensorBase:
         """Return the mean over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def sum(self, axis: Axis) -> typing.Self:  # noqa: ARG002
+    def sum(self, axis: Axis, *, group_by: Tensor | None = None, into: Axis | None = None) -> typing.Self:  # noqa: ARG002
         """Return the sum over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 

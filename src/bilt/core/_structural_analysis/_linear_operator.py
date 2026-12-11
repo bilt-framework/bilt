@@ -12,7 +12,7 @@ from bilt.core._structural_analysis._linear_block import (
 )
 from bilt.symbolic._algebra._affine import AffineAnalysisError
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, add, multiply, zero
-from bilt.symbolic._atoms import ADD, ISEL, MEAN, MUL, NEG, SEL, SUM, CoordinateType, IntType, SymbolType
+from bilt.symbolic._atoms import ADD, GROUP_SUM, ISEL, MEAN, MUL, NEG, SEL, SUM, CoordinateType, IntType, SymbolType
 from bilt.symbolic._tree import Tree, symbol_tree
 
 if typing.TYPE_CHECKING:
@@ -112,7 +112,7 @@ def _validate_linear(tree: Tree, symbols: frozenset[str]) -> None:
         if len(dependent) == 1:
             _validate_linear(dependent[0], symbols)
             return
-    if tree.head in (SUM, MEAN, ISEL, SEL) and not any(_depends(child, symbols) for child in tree.args[1:]):
+    if tree.head in (SUM, MEAN, ISEL, SEL, GROUP_SUM) and not any(_depends(child, symbols) for child in tree.args[1:]):
         _validate_selection(tree)
         _validate_linear(tree.args[0], symbols)
         return

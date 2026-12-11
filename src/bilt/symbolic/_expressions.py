@@ -5,6 +5,7 @@ from bilt._preview import require_preview
 from bilt.core._tensors._protocols import Tensor
 from bilt.symbolic._atoms import (
     ADD,
+    GROUP_SUM,
     INV,
     MUL,
     NEG,
@@ -25,6 +26,7 @@ from bilt.symbolic._tree import (
     max_tree,
     mean_tree,
     min_tree,
+    named_axis_tree,
     prod_tree,
     quantity_tree,
     relation_tree,
@@ -237,9 +239,20 @@ class TensorExpr(Expr):
         """Return the symbolic mean over an axis."""
         return TensorExpr(mean_tree(self.tree, axis))
 
-    def sum(self, axis: Axis) -> TensorExpr:
-        """Return the symbolic sum over an axis."""
-        return TensorExpr(sum_tree(self.tree, axis))
+    def sum(self, axis: Axis, *, group_by: Tensor | None = None, into: Axis | None = None) -> TensorExpr:
+        """Sum along an axis, optionally grouping by known coordinate references."""
+        if group_by is None and into is None:
+            return TensorExpr(sum_tree(self.tree, axis))
+        require_preview("coordinate_connectivity")
+        if group_by is None or into is None:
+            message = "Grouped sum requires both group_by and into."
+            raise BiltSymbolicConversionError(message)
+        selector = _literal_selector(group_by)
+        if not isinstance(selector, CoordinateSelection) or selector.axis != axis or into == axis:
+            message = "Grouped sum requires a reference tensor over the reduced axis and a distinct result axis."
+            raise BiltSymbolicConversionError(message)
+        mapping = CoordinateSelection(into, selector.references, selector.labels)
+        return TensorExpr(Tree(GROUP_SUM, (self.tree, named_axis_tree(axis), coordinate_tree(mapping))))
 
     def min(self, axis: Axis) -> TensorExpr:
         """Return the symbolic minimum over an axis."""

@@ -24,6 +24,7 @@ import typing
 from bilt.symbolic._atoms import (
     ADD,
     CONDITIONAL,
+    GROUP_SUM,
     INV,
     ISEL,
     MASK_AND,
@@ -108,6 +109,7 @@ class CoordinateRelation:
     output_domain: Domain
     reduced_axes: tuple[Axis, ...] = ()
     selector: AxisSelector | None = None
+    grouping: AxisSelector | None = None
 
     def inputs(
         self,
@@ -126,7 +128,9 @@ class CoordinateRelation:
 
         axes: list[tuple[int, ...] | range] = []
         for named_axis in self.operand_domain.axes:
-            if self.selector is not None and named_axis == self.selector.axis:
+            if self.grouping is not None and named_axis == self.grouping.axis:
+                axes.append(self._group_inputs(positions, bindings))
+            elif self.selector is not None and named_axis == self.selector.axis:
                 mapping = self.selector.value
                 result_position = positions[mapping.axis] if isinstance(mapping, CoordinateSelection) else None
                 selected = self.selector.position(bindings, result_position)
@@ -139,6 +143,13 @@ class CoordinateRelation:
                 message = f"No coordinate relation for operand axis {named_axis!s}."
                 raise BiltOperatorSemanticsError(message)
         yield from itertools.product(*axes)
+
+    def _group_inputs(self, positions: dict[Axis, int], bindings: DomainRegistry) -> tuple[int, ...]:
+        assert self.grouping is not None  # noqa: S101
+        mapping = typing.cast("CoordinateSelection", self.grouping.value)
+        references = bindings.reference_positions(mapping.axis, self.grouping.axis, mapping.references, mapping.labels)
+        target = positions[mapping.axis]
+        return tuple(index for index, destination in enumerate(references) if destination == target)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -226,8 +237,8 @@ def describe_operator(
     if tree.head in (ADD, MUL, POW, NEG, INV):
         return _arithmetic_operator(tree, operand_domains)
 
-    if tree.head in (SUM, MEAN, MIN, MAX, PROD, ISEL, SEL):
-        return _axis_operator(tree, operand_domains)
+    if tree.head in (SUM, MEAN, MIN, MAX, PROD, ISEL, SEL, GROUP_SUM):
+        return _axis_semantics(tree, operand_domains)
 
     if tree.head in (CONDITIONAL, WHERE):
         if len(operand_domains) != _CONDITIONAL_ARITY:
@@ -283,6 +294,10 @@ def without_axis(value_domain: Domain, named_axis: Axis) -> Domain:
     return Domain(tuple(axis for axis in value_domain.axes if axis != named_axis))
 
 
+def _axis_semantics(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics:
+    return _grouped_sum_operator(tree, domains) if tree.head is GROUP_SUM else _axis_operator(tree, domains)
+
+
 def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics:
     count = 3 if tree.head in (ISEL, SEL) else 2
     if len(domains) != count or len(tree.args) != count:
@@ -319,3 +334,15 @@ def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics
     else:
         relation = CoordinateRelation(source, output, reduced_axes=(named_axis,))
     return OperatorSemantics(output, (relation, *(None for _ in range(count - 1))))
+
+
+def _grouped_sum_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics:
+    source = domains[0]
+    axis = typing.cast("Axis", tree.args[1].head.value)
+    mapping = typing.cast("CoordinateSelection", tree.args[2].head.value)
+    if axis not in source.axes or mapping.axis in source.axes:
+        message = "Grouped sum requires a present source axis and an absent destination axis."
+        raise BiltOperatorSemanticsError(message)
+    output = union(without_axis(source, axis), Domain((mapping.axis,)))
+    grouping = AxisSelector(axis, "map", mapping)
+    return OperatorSemantics(output, (CoordinateRelation(source, output, grouping=grouping), None, None))
