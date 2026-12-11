@@ -203,6 +203,13 @@ as completed system properties. The ordinary whole-port planner is unchanged.
 Inspect the structural route with `implementation.coordinate_plan(inputs,
 output, axes=...)`. The cached route depends on domains, axis bindings,
 and prescribed coordinate positions, not their numeric values. Structural
-matching does not establish numerical rank or consistency. Numerical execution
-of these plans, transforms, nested systems, unresolved automatic gradients
-and multi-axis partial inputs are unsupported.
+matching alone does not establish numerical rank or consistency. The bounded
+linear execution path uses exact symbolic linear coefficients, substitutes
+prescribed magnitudes in coherent units, solves the selected coordinate
+route with the active Python or JAX backend, and returns complete tensors.
+Known-only residuals and solved rows are checked for consistency. Dense
+assembly is limited to 2048 scalar columns and rows before selection; the
+initial implementation supports scalar and one-axis layouts only. Assembly
+and validation are host-side; this path is not end-to-end JIT compiled.
+Transforms, nested systems, unresolved automatic gradients, nonlinear unknowns,
+and sparse execution remain unsupported.

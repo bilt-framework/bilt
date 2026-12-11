@@ -28,8 +28,8 @@ from bilt.core._system._errors import (
 )
 from bilt.core._system._input_validation import validate_inputs
 from bilt.core._system._intermediate_reuse import reuse_plan_outputs
+from bilt.core._system._partial_execution import execute_partial_plan
 from bilt.core._system._partial_planning import plan_partial_inputs
-from bilt.core._tensors._errors import BiltTensorDomainError
 from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.core._tensors._tensors import _TensorBase
 from bilt.symbolic._domains import Domain
@@ -159,9 +159,10 @@ class Implementation:
         with EvaluationContext() as evaluation:
             evaluation.domains.bind_all(axes)
             evaluation.domains.bind_all(inputs.values())
-            return plan_partial_inputs(
+            _, plan = plan_partial_inputs(
                 tuple(self._components.values()), inputs, output, evaluation.domains, self._coordinate_plan_cache
             )
+            return plan
 
     def evaluate(self, inputs: dict[str, object], output: str, backend: Backend) -> object:
         """Calculate one output without retaining intermediate results."""
@@ -192,9 +193,7 @@ class Implementation:
         if any(isinstance(value, PartialTensor) for value in inputs.values()) and (
             output not in inputs or isinstance(inputs[output], PartialTensor)
         ):
-            self.coordinate_plan(inputs, output, axes=axes)
-            msg = "Coordinate plan found; numerical execution is not yet supported."
-            raise BiltTensorDomainError(msg)
+            return {output: self._solve_partial_output(inputs, output, backend, axes=axes)}
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs, allow_partial=True)
         with EvaluationContext() as evaluation:
             evaluation.domains.bind_all(axes)
@@ -254,7 +253,7 @@ class Implementation:
         if not targets:
             return {}
         if any(isinstance(value, PartialTensor) for value in inputs.values()):
-            return self._evaluate_partial_targets(inputs, targets, axes=axes)
+            return self._evaluate_partial_targets(inputs, targets, backend, axes=axes, cached=cached)
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs)
         with EvaluationContext() as evaluation:
             evaluation.domains.bind_all(axes)
@@ -313,20 +312,45 @@ class Implementation:
             evaluation.domains.bind_all(computed.values())
             return computed
 
+    def _solve_partial_output(
+        self,
+        inputs: dict[str, object],
+        output: str,
+        backend: Backend,
+        *,
+        axes: tuple[CoordinateAxis, ...],
+    ) -> object:
+        validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs, allow_partial=True)
+        if self._needs_gradient_boundary:
+            msg = "Coordinate planning requires explicitly resolved gradients."
+            raise BiltAnalysisError(msg)
+        with EvaluationContext() as evaluation:
+            evaluation.domains.bind_all(axes)
+            evaluation.domains.bind_all(inputs.values())
+            components = tuple(self._components.values())
+            key, plan = plan_partial_inputs(components, inputs, output, evaluation.domains, self._coordinate_plan_cache)
+            equations = tuple(
+                component.__bilt_equation_tree__ for component in components if isinstance(component, BasicEquation)
+            )
+            result = execute_partial_plan(key, plan, equations, inputs, backend, self._port_declarations.get(output))
+            validate_inputs(self._system.__bilt_name__, self._port_declarations, {output: result})
+            return result
+
     def _evaluate_partial_targets(
         self,
         inputs: dict[str, object],
         targets: tuple[str, ...],
+        backend: Backend,
         *,
         axes: tuple[CoordinateAxis, ...],
+        cached: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Keep incomplete ports off the ordinary multi-output execution path."""
-        for target in targets:
-            if target not in inputs or isinstance(inputs[target], PartialTensor):
-                self.coordinate_plan(inputs, target, axes=axes)
-                msg = "Coordinate plan found; numerical execution is not yet supported."
-                raise BiltTensorDomainError(msg)
-        return {}
+        """Evaluate requested incomplete ports without treating cached values as original inputs."""
+        return {
+            target: self._solve_partial_output(inputs, target, backend, axes=axes)
+            for target in targets
+            if target not in (cached or {}) and (target not in inputs or isinstance(inputs[target], PartialTensor))
+        }
 
     def _fallback_multi_targets(
         self,

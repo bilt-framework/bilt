@@ -60,7 +60,7 @@ def plan_partial_inputs(
     output: str,
     bindings: DomainRegistry,
     cache: dict[PartialPlanKey, CoordinatePlan],
-) -> CoordinatePlan:
+) -> tuple[PartialPlanKey, CoordinatePlan]:
     """Use explicit layouts; do not infer domains by expanding all possible shapes."""
     partials = {name: value for name, value in inputs.items() if isinstance(value, PartialTensor)}
     if not partials:
@@ -106,4 +106,4 @@ def plan_partial_inputs(
             for indices in itertools.product(*(range(bindings.size(axis)) for axis in unknown[output].axes))
         )
         cache[key] = plan_coordinates(incidence, bindings, targets, known_coordinates=prescribed)
-    return cache[key]
+    return key, cache[key]
