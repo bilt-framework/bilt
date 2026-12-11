@@ -77,7 +77,12 @@ def test_origin_counts_and_correlated_model_error() -> None:
     result = summarise(
         {
             "benchmarks": [
-                {"group": "physical-verification", "fullname": "scaled", "extra_info": extra, "stats": {"median": 0.01}},
+                {
+                    "group": "physical-verification",
+                    "fullname": "scaled",
+                    "extra_info": extra,
+                    "stats": {"median": 0.01},
+                },
                 _row("legacy", (True,), ("proven",)),
             ]
         }

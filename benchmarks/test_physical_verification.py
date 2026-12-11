@@ -105,7 +105,9 @@ def test_particle_verification(
     record_outcomes(benchmark.extra_info, truth[case], actual)
     record_evidence_origins(
         benchmark.extra_info,
-        tuple(result.verification.evidence_origin if result.verification else "unavailable" for result in report.results),
+        tuple(
+            result.verification.evidence_origin if result.verification else "unavailable" for result in report.results
+        ),
     )
 
 
@@ -166,7 +168,9 @@ def test_elastic_verification(
     record_outcomes(benchmark.extra_info, (not incorrect, True, True, True, not incorrect), actual)
     record_evidence_origins(
         benchmark.extra_info,
-        tuple(result.verification.evidence_origin if result.verification else "unavailable" for result in report.results),
+        tuple(
+            result.verification.evidence_origin if result.verification else "unavailable" for result in report.results
+        ),
     )
 
 
