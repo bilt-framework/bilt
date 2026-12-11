@@ -12,6 +12,7 @@ from bilt.core._interface import Interface
 from bilt.core._port_declaration import port_declarations
 from bilt.core._system._errors import BiltSystemDefinitionError
 from bilt.core._system._input_validation import validate_inputs
+from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.symbolic._axes import CoordinateAxis
 
 from ._dispatch import _dispatch_evaluation
@@ -73,7 +74,8 @@ def _create_initialize_method(cls: Interface) -> None:
     # An existing mathematical port takes precedence over the preview keyword.
     if "axes" not in parameters:
         args.append("axes: tuple[CoordinateAxis, ...] = ()")
-    binding_expression = "()" if "axes" in parameters else "_check_axes(axes, self.__bilt_system_instance_variables__)"
+    axes_arg = "()" if "axes" in parameters else "axes"
+    binding_expression = f"_check_axes({axes_arg}, self.__bilt_system_instance_variables__)"
     body = [
         "self.__bilt_system_implementation__ = MISSING",
         f"self.__bilt_system_instance_variables__ = {{{', '.join(f'"{parameter}": {parameter}' for parameter in parameters)}}}",
@@ -94,7 +96,7 @@ def _create_initialize_method(cls: Interface) -> None:
 
 def _check_inputs(cls: Interface, values: collections.abc.Mapping[str, object]) -> None:
     """Ensure supplied values satisfy the declarations on the system interface."""
-    validate_inputs(cls.__bilt_name__, cls.__bilt_port_declarations__, values)
+    validate_inputs(cls.__bilt_name__, cls.__bilt_port_declarations__, values, allow_partial=True)
 
 
 def _check_axes(
@@ -102,7 +104,8 @@ def _check_axes(
 ) -> tuple[CoordinateAxis, ...]:
     """Snapshot explicit coordinates and validate them against supplied extents."""
     bindings = tuple(axes)
-    if bindings:
+    partials = tuple(value for value in values.values() if isinstance(value, PartialTensor))
+    if bindings or partials:
         require_preview("coordinate_connectivity")
         registry = DomainRegistry()
         for coordinates in bindings:
@@ -111,6 +114,8 @@ def _check_axes(
                 raise TypeError(msg)
             registry.bind_axis(coordinates)
         registry.bind_all(values.values())
+        for partial in partials:
+            partial.resolve(registry.axis(partial.axis))
     return bindings
 
 

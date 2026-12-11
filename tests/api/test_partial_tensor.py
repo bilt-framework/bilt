@@ -20,7 +20,7 @@ from bilt import (
     system,
     tensor,
 )
-from bilt.errors import BiltPreviewError, BiltTensorDomainError
+from bilt.errors import BiltDomainRegistryError, BiltPreviewError, BiltTensorDomainError
 from bilt.units import meter
 
 NODE = axis("node")
@@ -90,17 +90,19 @@ def copy_values(values: Tensor, result: Tensor) -> bool:
     return result == values
 
 
-def test_system_constructor_rejects_partial_inputs_until_planner_integration() -> None:
+def test_system_constructor_validates_partial_axes() -> None:
     with preview("coordinate_connectivity"):
         partial = tensor({0: 1.0}, over=NODE, partial=True)
-    make_selection = typing.cast("typing.Callable[..., Selection]", Selection)
-    with pytest.raises(BiltTensorDomainError, match="not yet supported"):
-        make_selection(values=partial)
+        make_selection = typing.cast("typing.Callable[..., Selection]", Selection)
+        with pytest.raises(BiltDomainRegistryError):
+            make_selection(values=partial)
+        with pytest.raises(BiltTensorDomainError, match="outside"):
+            make_selection(values=partial, axes=(coordinate_axis(NODE, (1, 2)),))
 
 
-def test_direct_implementation_evaluation_rejects_partial_inputs() -> None:
+def test_direct_implementation_evaluation_requires_partial_axes() -> None:
     with preview("coordinate_connectivity"):
         partial = tensor({0: 1.0}, over=NODE, partial=True)
     implementation = Implementation(Selection, [copy_values])
-    with pytest.raises(BiltTensorDomainError, match="not yet supported"):
+    with pytest.raises(BiltDomainRegistryError):
         implementation.evaluate({"values": partial}, "result", PYTHON_BACKEND)

@@ -193,7 +193,16 @@ positions remain unspecified. Duplicate axis labels and labels outside the
 axis are rejected. Empty and complete partial mappings are permitted.
 Ordinary mappings retain their complete-tensor semantics.
 
-This increment supports construction and validation only. Partial tensors
-cannot yet be passed as system inputs or used as numerical tensors or
-coordinate selectors. The production planner and solver are unchanged.
-Multi-axis partial inputs are outside this increment.
+Partial tensors can be supplied as system inputs with a bound full axis.
+Enable the preview at construction. Flat equality systems use coordinate
+planning when a requested port is not fully supplied. Explicit equation
+`Annotated[..., domain(...)]` hints are required for other unknown ports;
+no general domain inference is performed. Partial values are not exposed
+as completed system properties. The ordinary whole-port planner is unchanged.
+
+Inspect the structural route with `implementation.coordinate_plan(inputs,
+output, axes=...)`. The cached route depends on domains, axis bindings,
+and prescribed coordinate positions, not their numeric values. Structural
+matching does not establish numerical rank or consistency. Numerical execution
+of these plans, transforms, nested systems, unresolved automatic gradients
+and multi-axis partial inputs are unsupported.
