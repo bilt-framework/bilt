@@ -12,6 +12,7 @@ import numpy as np
 
 from bilt._preview import require_preview
 from bilt.core._tensors._errors import BiltTensorDomainError
+from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis
 from bilt.symbolic._domains import Domain
 from bilt.units._category import UnitCategory
@@ -385,20 +386,57 @@ class _QuantityTensor(_TensorBase):
 
 @typing.overload
 def tensor(
-    values: object, *, over: OverArg | None = None, domain: Domain | None = None, unit: Unit
+    values: object,
+    *,
+    over: OverArg | None = None,
+    domain: Domain | None = None,
+    unit: Unit | None = None,
+    partial: typing.Literal[True],
+) -> PartialTensor: ...
+
+
+@typing.overload
+def tensor(
+    values: object,
+    *,
+    over: OverArg | None = None,
+    domain: Domain | None = None,
+    unit: Unit,
+    partial: typing.Literal[False] = False,
 ) -> QuantityTensor: ...
 
 
 @typing.overload
 def tensor(
-    values: object, *, over: OverArg | None = None, domain: Domain | None = None, unit: None = None
+    values: object,
+    *,
+    over: OverArg | None = None,
+    domain: Domain | None = None,
+    unit: None = None,
+    partial: typing.Literal[False] = False,
 ) -> Tensor: ...
 
 
 @typing.overload
 def tensor(
-    values: object, *, over: OverArg | None = None, domain: Domain | None = None, unit: Unit | None
+    values: object,
+    *,
+    over: OverArg | None = None,
+    domain: Domain | None = None,
+    unit: Unit | None,
+    partial: typing.Literal[False] = False,
 ) -> Tensor | QuantityTensor: ...
+
+
+@typing.overload
+def tensor(
+    values: object,
+    *,
+    over: OverArg | None = None,
+    domain: Domain | None = None,
+    unit: Unit | None = None,
+    partial: bool,
+) -> Tensor | QuantityTensor | PartialTensor: ...
 
 
 def tensor(
@@ -407,17 +445,27 @@ def tensor(
     over: OverArg | None = None,
     domain: Domain | None = None,
     unit: Unit | None = None,
-) -> Tensor | QuantityTensor:
+    partial: bool = False,
+) -> Tensor | QuantityTensor | PartialTensor:
     """Create a Bilt tensor from concrete user data.
 
     Scalars may omit a domain. Non-scalar values must provide either
     ``over`` or ``domain``. A ``unit`` labels every value in the tensor.
     With the coordinate_connectivity preview, a mapping supplies coordinate
     labels for a single named axis.
+    With partial=True, omitted coordinates are unspecified.
     """
     if over is not None and domain is not None:
         message = "Pass either over= or domain=, not both."
         raise BiltTensorDomainError(message)
+
+    if partial:
+        require_preview("coordinate_connectivity")
+        if not isinstance(values, collections.abc.Mapping):
+            message = "Partial tensor construction requires a mapping of coordinate labels to scalar values."
+            raise BiltTensorDomainError(message)
+        partial_domain = domain if domain is not None else _domain_from_over(over) if over is not None else Domain.scalar()
+        return _partial_tensor(values, partial_domain, unit)
 
     if isinstance(values, collections.abc.Mapping):
         require_preview("coordinate_connectivity")
@@ -452,6 +500,17 @@ def tensor(
         if unit is not None
         else _Tensor(values=array, domain=domain)
     )
+
+
+def _partial_tensor(
+    values: collections.abc.Mapping[object, object], domain: Domain, unit: Unit | None
+) -> PartialTensor:
+    if len(domain.axes) != 1:
+        message = "Partial tensor construction requires exactly one axis."
+        raise BiltTensorDomainError(message)
+    # PartialTensor validates the actual labels and scalar values at construction.
+    prescribed = typing.cast("tuple[tuple[Coordinate, int | float], ...]", tuple(values.items()))
+    return PartialTensor(domain.axes[0], prescribed, unit)
 
 
 def _named_tensor(
