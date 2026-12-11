@@ -89,9 +89,15 @@ linear_elasticity = PhysicalTheory(
         Monotonicity(ELASTIC_FORCE, DISPLACEMENT, (STIFFNESS,)),
     ),
     conditions=(
-        ApplicabilityCondition("mechanics.elastic_element", "All quantities refer to one scalar linear elastic element."),
-        ApplicabilityCondition("mechanics.elastic_reference", "Zero displacement is stress-free with zero stored energy."),
-        ApplicabilityCondition("mechanics.elastic_force", "Force is work-conjugate applied force, not restoring force."),
+        ApplicabilityCondition(
+            "mechanics.elastic_element", "All quantities refer to one scalar linear elastic element."
+        ),
+        ApplicabilityCondition(
+            "mechanics.elastic_reference", "Zero displacement is stress-free with zero stored energy."
+        ),
+        ApplicabilityCondition(
+            "mechanics.elastic_force", "Force is work-conjugate applied force, not restoring force."
+        ),
         ApplicabilityCondition("mechanics.fixed_stiffness", "Stiffness is independent of displacement."),
     ),
     assumptions=(CoordinateSign(STIFFNESS, "nonnegative"),),
