@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from bilt._base_error import BiltError
 from bilt._preview import require_preview
 from bilt.core._equation import BasicEquation
-from bilt.core._mathematical_properties import BoundaryValue, DifferentialIdentity
+from bilt.core._mathematical_properties import BoundaryValue, Conservation, DifferentialIdentity, Symmetry
 from bilt.core._property_expansion import expand_property_quantities, require_certified_gradient_sources
 from bilt.core._symbolic_boundary import substitute_symbols
 from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
@@ -95,16 +95,19 @@ def _derivative(polynomial: Polynomial, coordinate: str) -> Polynomial:
     return Polynomial(terms)
 
 
-def _residual(
+def _residual(  # noqa: C901
     implementation: Implementation,
-    property_: BoundaryValue[str] | DifferentialIdentity[str],
+    property_: BoundaryValue[str] | DifferentialIdentity[str] | Symmetry[str],
     family: Mapping[str, Polynomial],
     independent: frozenset[str],
 ) -> Polynomial:
     declarations = implementation.system.__bilt_port_declarations__
-    coordinates = (
-        (property_.wrt,) if isinstance(property_, DifferentialIdentity) else tuple(name for name, _ in property_.at)
-    )
+    if isinstance(property_, Symmetry):
+        coordinates = property_.exchange
+    elif isinstance(property_, DifferentialIdentity):
+        coordinates = (property_.wrt,)
+    else:
+        coordinates = tuple(name for name, _ in property_.at)
     roles = (*coordinates, *property_.held_constant)
     if not coordinates or frozenset(roles) != independent or len(set(roles)) != len(roles):
         msg = "Property must specify the complete distinct state boundary; parameters are held fixed implicitly."
@@ -120,6 +123,20 @@ def _residual(
             msg = "Differential identity requires dimensionally compatible declared roles."
             raise ValueError(msg)
         return _subtract(_derivative(family[property_.quantity], property_.wrt), family[property_.equals])
+    if isinstance(property_, Symmetry):
+        first, second = property_.exchange
+        if declarations[first].dimensionality != declarations[second].dimensionality:
+            msg = "Exchanged coordinates must have compatible dimensions."
+            raise ValueError(msg)
+        swap = {first: second, second: first}
+        expression = family[property_.quantity]
+        exchanged = Polynomial(
+            {
+                tuple(sorted(swap.get(name, name) for name in term)): value
+                for term, value in expression.coefficients.items()
+            }
+        )
+        return _subtract(expression, exchanged)
     if not isinstance(property_.equals, (int, Fraction)):
         msg = "Boundary values must be exact integers or Fractions."
         raise TypeError(msg)
@@ -127,6 +144,27 @@ def _residual(
         substitute_polynomial_values(family[property_.quantity], dict(property_.at)),
         Polynomial({(): Fraction(property_.equals)}),
     )
+
+
+def _conservation_residual(
+    implementation: Implementation, property_: Conservation[str], family: Mapping[str, Polynomial]
+) -> Polynomial:
+    declarations = implementation.system.__bilt_port_declarations__
+    weights: dict[str, Fraction] = {}
+    for name, weight in property_.terms:
+        if name not in family or not isinstance(weight, (int, Fraction)):
+            msg = "Conservation requires declared fields and exact rational weights."
+            raise ValueError(msg)
+        weights[name] = weights.get(name, Fraction()) + weight
+    active = {name: weight for name, weight in weights.items() if weight}
+    if len({declarations[name].dimensionality for name in active}) != 1:
+        msg = "Conservation requires a nonzero homogeneous signed sum."
+        raise ValueError(msg)
+    terms: dict[Monomial, Fraction] = {}
+    for name, weight in active.items():
+        for term, value in family[name].coefficients.items():
+            terms[term] = terms.get(term, Fraction()) + weight * value
+    return Polynomial(terms)
 
 
 def identify_constitutive(
@@ -137,12 +175,12 @@ def identify_constitutive(
     independent: frozenset[str],
     preview: bool = False,
 ) -> ConstitutiveIdentification:
-    """Identify constant coefficients from differential and boundary identities.
+    """Identify constant coefficients from supported polynomial equality properties.
 
     The model must be a complete polynomial family over the disjoint state
     coordinates and coefficient fields. State coordinates vary over a domain
     with nonempty interior; the caller establishes physical applicability
-    and admissibility of specified boundary values. All selected parameters
+    and admissibility of specified boundary values and coordinate exchanges. All selected parameters
     are held fixed during differentiation. Quantities use coherent units.
     Only affine coefficient constraints are solved. Other properties are
     listed as unchecked, not silently assumed or used to infer uniqueness.
@@ -165,7 +203,11 @@ def identify_constitutive(
     try:
         family = _family(implementation, boundary)
         for property_ in requested:
-            if not isinstance(property_, (BoundaryValue, DifferentialIdentity)):
+            if isinstance(property_, Conservation):
+                residuals.append(_conservation_residual(implementation, property_, family))
+                checked.append(property_)
+                continue
+            if not isinstance(property_, (BoundaryValue, DifferentialIdentity, Symmetry)):
                 unchecked.append(property_)
                 continue
             if property_.quantity in parameters:

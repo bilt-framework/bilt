@@ -236,9 +236,12 @@ the specified state and parameter boundary before collecting coefficients.
 This is equality-only identification **within the supplied family**, not
 general constitutive model discovery. The state domain must have nonempty
 interior; the caller establishes physical applicability and boundary
-admissibility. Only differential identities and boundary values are
-currently processed. Inequalities, conservation and exchange symmetry
-are explicitly listed in `unchecked_properties`. A unique equality
+admissibility. Differential identities, boundary values, signed conservation and
+coordinate-exchange symmetry are processed as equality constraints.
+Inequalities are explicitly listed in `unchecked_properties`.
+Conservation requires homogeneous dimensions and explicit signed weights;
+exchange symmetry requires equal coordinate dimensions and an admissible
+exchange of the state domain. A unique equality
 solution does not imply physical admissibility. Nonlinear coefficient
 constraints, unsupported model expansions and incomplete equation
 coverage return no equality solution and an explanatory reason.
