@@ -39,7 +39,7 @@ if typing.TYPE_CHECKING:
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._port_declaration import PortDeclaration
     from bilt.core._structural_analysis import StructuralAnalyser
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis
 
 
 @dataclasses.dataclass(frozen=True)
@@ -149,11 +149,12 @@ class Implementation:
         backend: Backend,
         *,
         cached: dict[str, object] | None = None,
+        axes: tuple[CoordinateAxis, ...] = (),
     ) -> dict[str, object]:
         """Retain computed ports while keeping original inputs structurally authoritative."""
-        return self._evaluate(inputs, output, backend, expose_intermediates=True, cached=cached)
+        return self._evaluate(inputs, output, backend, expose_intermediates=True, cached=cached, axes=axes)
 
-    def _evaluate(
+    def _evaluate(  # noqa: PLR0913
         self,
         inputs: dict[str, object],
         output: str,
@@ -161,9 +162,11 @@ class Implementation:
         *,
         expose_intermediates: bool,
         cached: dict[str, object] | None = None,
+        axes: tuple[CoordinateAxis, ...] = (),
     ) -> dict[str, object]:
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs)
         with EvaluationContext() as evaluation:
+            evaluation.domains.bind_all(axes)
             evaluation.domains.bind_all(inputs.values())
             if output in inputs:
                 outputs = {output: inputs[output]}
@@ -213,6 +216,7 @@ class Implementation:
         backend: Backend,
         *,
         cached: dict[str, object] | None = None,
+        axes: tuple[CoordinateAxis, ...] = (),
     ) -> dict[str, object]:
         """Jointly plan and evaluate outputs with a shared intermediate cache."""
         targets = tuple(dict.fromkeys(outputs))
@@ -220,6 +224,7 @@ class Implementation:
             return {}
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs)
         with EvaluationContext() as evaluation:
+            evaluation.domains.bind_all(axes)
             evaluation.domains.bind_all(inputs.values())
             known = inputs | (cached or {})
             missing = tuple(target for target in targets if target not in known)

@@ -152,10 +152,13 @@ def infer_linear_domains(
 ) -> dict[str, Domain]:
     """Choose a layout contained in every other supported layout, or request hints.
 
-    Only named axes present in known inputs are available. Domain hints are exact.
+    The canonical domain identifies available axes. Domain hints are exact.
     Square layouts follow the joint assembler's equation/unknown domain multiset
     rule, independently of coordinate counts and matching row order.
     """
+    if any(named_axis not in canonical.axes for hint in hints.values() for named_axis in hint.axes):
+        message = "No consistent linear-block domain layout: a Domain hint uses an unbound axis."
+        raise BiltLinearBlockError(message)
     constraints = _compile_constraints(names, rows, known, canonical)
     named_axes = constraints.named_axes
     width = len(names)
@@ -185,8 +188,8 @@ def infer_linear_domains(
 def _compile_constraints(
     names: tuple[str, ...], rows: tuple[tuple[Tree, Tree], ...], known: Mapping[str, Domain], canonical: Domain
 ) -> _Constraints:
-    available = {named_axis for domain in known.values() for named_axis in domain.axes}
-    named_axes = tuple(named_axis for named_axis in canonical.axes if named_axis in available)
+    available = set(canonical.axes)
+    named_axes = canonical.axes
     width = len(names)
     axes = []
     for axis, named_axis in enumerate(named_axes):
@@ -230,7 +233,7 @@ class _AxisCompiler:
             if axis.head.atom_type is not NamedAxisType or axis.head.value not in self.available:
                 message = (
                     f"Cannot infer linear-block domains: {tree.head} requires an axis "
-                    f"present in the block inputs (got {axis.head.value})."
+                    f"present in the block inputs or bound coordinates (got {axis.head.value})."
                 )
                 raise BiltLinearBlockError(message)
             value = self.presence(tree.args[0])
@@ -249,7 +252,7 @@ class _AxisCompiler:
         ):
             selection = tree.args[2].head.value
             if selection.axis not in self.available:
-                message = "Coordinate selection result axis must be present in the block inputs."
+                message = "Coordinate selection result axis must be present in the block inputs or bound coordinates."
                 raise BiltLinearBlockError(message)
             if selection.axis == self.named_axis:
                 return _Presence(fixed=True)

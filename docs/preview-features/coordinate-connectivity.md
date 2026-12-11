@@ -88,3 +88,33 @@ preserves physical dimensionality and rejects absolute readings.
 Ordinary sums are unchanged; traced equations execute outside the
 preview context. Runtime topology and general inverse network solving
 are not part of this increment.
+
+## Explicit coordinate bindings
+
+Bind coordinate axes independently of mathematical inputs using the optional
+`axes=` keyword on system construction. Enable the preview when creating
+the instance; subsequent evaluations do not require the context.
+
+```python exec="off"
+from bilt import axis, coordinate_axis, preview, tensor
+
+site = axis("site")
+# Given a Selection system with a values field over site:
+with preview("coordinate_connectivity"):
+    model = Selection(
+        values=tensor([2.0, 5.0], over=site),
+        axes=(coordinate_axis(site, ("reference", "other")),),
+    )
+```
+
+Bindings are snapshotted at construction and participate in the evaluation's
+coordinate order and compilation cache. Construct a new instance to change
+its grid. Input extents and labels must agree with the explicit bindings.
+These axes are not mathematical ports; an existing port named `axes`
+retains its original meaning and cannot use the preview constructor keyword.
+
+Explicitly bound axes also supply extents to supported coupled linear blocks
+whose domain hints require them, without dummy input tensors.
+The runtime keyword is not yet described by dataclass-transform static
+constructor signatures; this is a typing limitation before graduation.
+Independent nested-system axis scopes and runtime topology remain unsupported.

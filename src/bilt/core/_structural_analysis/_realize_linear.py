@@ -152,13 +152,15 @@ class _LinearLowering:
             if set(hints[name].axes) != set(self.symbol_domains[name].axes):
                 message = f"Input {name!r} does not match its linear-block Domain hint."
                 raise BiltLinearBlockError(message)
+        registered = {named_axis for named_axis, _ in current_evaluation().domains.coordinate_signature()}
+        available = set(known.axes) | registered
         common = union(*(domain for row in coefficients for _, domain in row), *(domain for _, domain in rhs))
         common = self.ordered(common)
         result = {}
         for name in self.linear.unknowns:
             domain = hints.get(name, common)
-            if any(named_axis not in known.axes for named_axis in domain.axes):
-                message = f"The domain of {name!r} must use axes present in the block inputs."
+            if any(named_axis not in available for named_axis in domain.axes):
+                message = f"The domain of {name!r} must use axes present in the block inputs or bound coordinates."
                 raise BiltLinearBlockError(message)
             result[name] = self.ordered(domain)
         pointwise = isinstance(self.linear, LinearBlock) and all(domain == common for domain in result.values())
@@ -170,7 +172,7 @@ class _LinearLowering:
                 else tuple(zip(linear_operator_rows(self.linear), self.linear.rhs, strict=True)),
                 {name: self.symbol_domains[name] for name in self.parameters},
                 hints,
-                self.canonical,
+                Domain(tuple(named_axis for named_axis in self.canonical.axes if named_axis in available)),
             )
             pointwise = isinstance(self.linear, LinearBlock) and all(domain == common for domain in result.values())
         return result, pointwise
@@ -225,7 +227,17 @@ class _LinearLowering:
             tuple(map(self.axes, row_domains)),
             len(self.canonical.axes),
         )
-        layout_ast = ast.parse(repr(layout), mode="eval").body
+        input_axes = {named_axis for name in self.parameters for named_axis in self.symbol_domains[name].axes}
+        required_axes = {named_axis for domain in domains.values() for named_axis in domain.axes}
+        if required_axes - input_axes:
+            registry = current_evaluation().domains
+            extents = tuple(
+                registry.size(named_axis) if named_axis in required_axes - input_axes else None
+                for named_axis in self.canonical.axes
+            )
+            layout_ast = ast.parse(repr((*layout, extents)), mode="eval").body
+        else:
+            layout_ast = ast.parse(repr(layout), mode="eval").body
         values = ast.Tuple(
             elts=[ast.Name(id=mangle_name(name), ctx=ast.Load()) for name in self.parameters], ctx=ast.Load()
         )
