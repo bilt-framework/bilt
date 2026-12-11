@@ -105,7 +105,8 @@ function buildVersion(root, temporary, output, current, versions) {
     writeFileSync(tutorial, installationFor(current, readFileSync(tutorial, "utf8")));
     run("rustup", ["toolchain", "install"], source);
     run("uv", ["sync", "--locked", "--no-dev", "--extra", "jax", "--group", "docs"], source);
-    run("uv", ["run", "--no-sync", "zensical", "build", "--clean", "--strict"], source);
+    // Use the current build wrapper even for released worktrees that predate it.
+    run("uv", ["run", "--no-sync", "python", join(root, "scripts", "build_docs.py")], source);
     if (existsSync(join(source, "scripts", "check_docs_rendering.py"))) {
       run("uv", ["run", "--no-sync", "python", "scripts/check_docs_rendering.py"], source);
     }
