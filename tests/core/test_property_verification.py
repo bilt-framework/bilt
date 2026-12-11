@@ -49,9 +49,7 @@ def test_independent_checks_of_wrong_energy() -> None:
     assert result.status == "proven"
     assert result.source_equations == frozenset({"energy"})
     assert result.assumptions == (("m", "nonnegative"),)
-    result = verify_bound_property(
-        model, Convexity("e", ("v",), ("m",)), independent=boundary, assumptions=assumptions
-    )
+    result = verify_bound_property(model, Convexity("e", ("v",), ("m",)), independent=boundary, assumptions=assumptions)
     assert result.status == "proven"
 
 
