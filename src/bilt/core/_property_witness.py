@@ -13,11 +13,11 @@ from bilt.symbolic._algebra._equivalence import PolynomialComparison
 from bilt.symbolic._algebra._witness import find_polynomial_witness
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from bilt.core._property_verification import PropertyVerification
     from bilt.symbolic._algebra._polynomial import Polynomial
-    from bilt.symbolic._algebra._witness import ExactCoordinate, ResidualRequirement, WitnessSearch
+    from bilt.symbolic._algebra._witness import ExactCoordinate, PolynomialWitness, ResidualRequirement, WitnessSearch
 
 type WitnessKind = Literal["point", "derivative", "exchange", "conservation"]
 
@@ -66,9 +66,11 @@ def search_property_witnesses(
     *,
     candidates: Mapping[str, tuple[ExactCoordinate, ...]] | None = None,
     max_points: int = 256,
+    accept: Callable[[PolynomialWitness], bool] | None = None,
 ) -> PropertyWitnessSearch:
     """Search each unresolved residual over its explicit independent coordinates.
 
+    An optional acceptance predicate can reject candidates and continue.
     Budget is per residual. Boundary values restrict candidate coordinates to
     their prescribed values. Conservation residuals containing dependent fields
     require separate model expansion and are not searched here. Derivative
@@ -111,6 +113,7 @@ def search_property_witnesses(
                     assumptions=dict(verification.assumptions),
                     candidates=grid,
                     max_points=max_points,
+                    accept=accept,
                 ),
             )
             for obligation in obligations
