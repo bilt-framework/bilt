@@ -51,6 +51,7 @@ nav = [
         { "Conservation verification" = "preview-features/conservation-verification.md" },
         { "Mathematical property declarations" = "preview-features/property-declarations.md" },
         { "Symbolic differentiation" = "preview-features/symbolic-derivatives.md" },
+        { "Worked example: verifying an elastic rod" = "preview-features/verified-elastic-rod.md" },
     ] },
 
     { "Tools and configuration" = [
