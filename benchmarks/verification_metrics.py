@@ -1,5 +1,7 @@
 """Summarise verification benchmarks without confusing unknown with disproof."""
 
+# ruff: noqa: INP001 - standalone benchmark module, consistent with benchmark imports.
+
 import argparse
 import json
 import sys
@@ -29,7 +31,7 @@ def _ratio(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
 
 
-def summarise(document: dict[str, object]) -> dict[str, object]:  # noqa: C901, PLR0912
+def summarise(document: dict[str, object]) -> dict[str, object]:  # noqa: C901
     """Aggregate property and model metrics from pytest-benchmark JSON.
 
     Ground truth comes from the benchmark fixtures, never from verification
@@ -39,7 +41,7 @@ def summarise(document: dict[str, object]) -> dict[str, object]:  # noqa: C901, 
     rows = document.get("benchmarks")
     if not isinstance(rows, list):
         msg = "Expected pytest-benchmark JSON with a benchmarks list."
-        raise ValueError(msg)
+        raise TypeError(msg)
     properties: Counter[tuple[bool, str]] = Counter()
     models: Counter[str] = Counter()
     latencies: dict[str, float] = {}
