@@ -34,9 +34,7 @@ def _term_sign(term: Monomial, assumptions: Mapping[str, SignAssumption], *, neg
     return "nonpositive" if negative else "nonnegative"
 
 
-def analyze_polynomial_sign(
-    polynomial: Polynomial, assumptions: Mapping[str, SignAssumption]
-) -> SignAnalysis:
+def analyze_polynomial_sign(polynomial: Polynomial, assumptions: Mapping[str, SignAssumption]) -> SignAnalysis:
     """Prove a weak sign by summing terms of a common weak sign.
 
     Even powers are nonnegative over the reals; odd powers require explicit
@@ -52,7 +50,8 @@ def analyze_polynomial_sign(
     if polynomial.is_zero:
         return SignAnalysis("zero", recorded)
     signs = {
-        term: _term_sign(term, assumptions, negative=coefficient < 0) for term, coefficient in polynomial.coefficients.items()
+        term: _term_sign(term, assumptions, negative=coefficient < 0)
+        for term, coefficient in polynomial.coefficients.items()
     }
     distinct = set(signs.values())
     if distinct == {"nonnegative"}:
