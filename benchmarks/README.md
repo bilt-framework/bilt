@@ -599,3 +599,24 @@ correctness round. Use the JSON report to inspect work counts alongside timing.
 ```sh
 PYTHONHASHSEED=0 uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_recycle_settlement.py --benchmark-only --timeout=30 --benchmark-json=rwgs.json
 ```
+
+
+## Physical verification
+
+Run the separate scalar verification workloads with:
+
+```sh
+uv run pytest benchmarks/test_physical_verification.py --benchmark-only --benchmark-json=verification.json
+```
+
+The twelve cases compare correct and deliberately modified particle, elastic,
+mass-flow, heat and efficiency models. They time verification of an existing
+implementation (not model construction or numerical solving), five
+single-iteration rounds per case. Numeric solvability checks for the particle,
+elastic, flow and heat cases are outside the timing. Each case asserts an
+independently specified per-property outcome; a formal difference, unknown
+and proof are counted separately. The deliberately incorrect models remain
+dimensionally consistent. An unknown outcome is not a detected violation or
+a false positive, and this suite does not yet measure validated counterexample
+coverage. It is a regression workload, not a representative statistical
+sample of industrial modelling errors.
