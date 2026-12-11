@@ -52,7 +52,7 @@ def _coordinate_values(
     return tuple(
         value
         for value in dict.fromkeys(map(Fraction, values))
-        if not (sign == "nonnegative" and value < 0 or sign == "nonpositive" and value > 0)
+        if not ((sign == "nonnegative" and value < 0) or (sign == "nonpositive" and value > 0))
     )
 
 
@@ -100,5 +100,5 @@ def find_polynomial_witness(  # noqa: PLR0913
         value = evaluated.coefficients.get((), Fraction())
         examined += 1
         if _violates(value, requirement):
-            return WitnessSearch(PolynomialWitness(coordinates, value, requirement), examined, False)
-    return WitnessSearch(None, examined, next(points, None) is None)
+            return WitnessSearch(PolynomialWitness(coordinates, value, requirement), examined, exhausted=False)
+    return WitnessSearch(None, examined, exhausted=next(points, None) is None)
