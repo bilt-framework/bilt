@@ -67,7 +67,7 @@ def curvature(x: float, y: float, result: float) -> bool:
     return result == hessian(x**3 + x * y + y**2, wrt=(x, y), preview=True)[0][0]
 ```
 
-## Deferred model derivatives (representation only)
+## Deferred model derivatives
 
 An explicit `independent` tuple on `grad` records a model-dependent partial
 rather than assuming all other symbols in the local expression are independent.
@@ -76,10 +76,36 @@ means the derivative with respect to velocity at fixed mass. The tuple must
 contain every selector and have unique symbolic parameters. Without it, the
 existing local differentiation semantics are unchanged.
 
-This intermediate implementation preserves the derivative and checks its physical
-dimensions during tracing, but deliberately rejects unresolved gradients at
-implementation construction. Resolution will be added separately. Nested deferred
-gradients are not supported.
+The derivative is resolved when an implementation is constructed, before
+ordinary numerical planning. For example, replace the momentum equation in
+the first example with two equations (also declare `energy: Energy` on the
+interface):
+
+```python exec="off"
+@equation
+def energy_law(energy: Energy, mass: Mass, velocity: Velocity) -> bool:
+    return energy == 0.5 * mass * velocity**2
+
+
+@equation
+def momentum_law(momentum: Momentum, energy: Energy, mass: Mass, velocity: Velocity) -> bool:
+    return momentum == grad(energy, wrt=velocity, independent=(mass, velocity), preview=True)
+```
+
+Here `Energy = Annotated[Quantity, ENERGY]`. Include both equations in the
+implementation. Bilt uses structural validation and matching with the declared
+independent variables as the boundary, isolates the required ordinary equations,
+expands their expressions and applies symbolic differentiation. The original
+equations remain simultaneous constraints. The resolved equation is checked again
+and enters the usual acausal analysis pipeline; the independent boundary defines
+the derivative, not the inputs required at evaluation time.
+
+This initial resolver accepts local scalar acyclic equality systems only.
+It excludes every deferred-gradient equation from the source set and rejects
+implementations containing transforms or subsystems. It does not resolve
+coupled blocks, nested deferred gradients or derivative-defined dependencies.
+Missing or overconstrained source dependencies fail explicitly. Expressions
+may grow through substitution; plan-level tangent propagation is future work.
 
 ## Current limitations
 
@@ -95,8 +121,8 @@ gradients are not supported.
   dimensional checks apply to the resulting derivative. Zero has Bilt's
   usual context-dependent dimensionality. The original expression must be
   defined and differentiable at the values used; no domain proof is made.
-- Derivative expressions do not automatically acquire dependencies from
-  separate equations. For example, differentiating the parameter `energy`
+- Local derivatives without an explicit `independent` boundary do not acquire
+  dependencies from separate equations. For example, differentiating the parameter `energy`
   with respect to a distinct parameter `velocity` returns zero, even if
   another equation relates them. Differentiate the explicit energy
   expression instead.
