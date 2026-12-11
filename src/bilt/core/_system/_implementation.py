@@ -8,7 +8,7 @@ import dataclasses
 import types
 import typing
 
-from bilt.core._deferred_gradients import needs_gradient_boundary, resolve_deferred_gradients
+from bilt.core._deferred_gradients import has_model_dependent_gradient, needs_gradient_boundary, resolve_deferred_gradients
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
@@ -32,7 +32,6 @@ from bilt.core._system._partial_execution import execute_partial_plan
 from bilt.core._system._partial_planning import plan_partial_inputs
 from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.core._tensors._tensors import _TensorBase
-from bilt.symbolic._differential import has_deferred_gradient
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
@@ -84,11 +83,11 @@ class Implementation:
         sub_systems = _build_sub_system_constituents(named_components, internal)
         _validate_sub_systems(named_components, internal, sub_systems)
         check_dimensional_consistency(system, (named_components | sub_systems).values())
-        # Preserve source provenance before fixed-boundary gradients are resolved.
+        # Preserve model-dependent derivative provenance before resolution.
         self._gradient_equation_names = frozenset(
             name
             for name, component in named_components.items()
-            if isinstance(component, BasicEquation) and has_deferred_gradient(component.__bilt_equation_tree__)
+            if isinstance(component, BasicEquation) and has_model_dependent_gradient(component.__bilt_equation_tree__)
         )
         self._components: types.MappingProxyType[str, BiltModelConstituent] = types.MappingProxyType(
             resolve_deferred_gradients(named_components | sub_systems)

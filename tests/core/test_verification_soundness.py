@@ -53,6 +53,22 @@ def test_gradient_derived_momentum_cannot_certify_its_defining_identity() -> Non
     assert assess_exact_point(model, {"m": 2, "v": 3}, assumptions={}).status == "unknown"
 
 
+@equation
+def explicit_momentum(p: Momentum, m: Mass, v: Velocity) -> bool:
+    return p == grad(0.5 * m * v**2, wrt=v, independent=(m, v), preview=True)
+
+
+def test_explicit_formula_gradient_is_independent_evidence() -> None:
+    model = Implementation(Particle, [doubled_energy, explicit_momentum])
+    result = verify_bound_property(
+        model, DifferentialIdentity("e", "v", "p", ("m",)), independent=frozenset({"m", "v"}), assumptions={}
+    )
+    assert result.status == "different"
+    assert result.source_equations == frozenset({"doubled_energy", "explicit_momentum"})
+    _, skipped = scalar_polynomial_residuals(model)
+    assert "explicit_momentum" not in skipped
+
+
 def test_consistent_scaling_is_not_detected_by_current_mechanics_laws() -> None:
     model = Implementation(Particle, [doubled_energy, doubled_momentum])
     report = verify(

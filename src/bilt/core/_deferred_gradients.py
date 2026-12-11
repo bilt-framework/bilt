@@ -5,12 +5,13 @@ import typing
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError, BiltDefinitionError
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._symbolic_boundary import BoundaryResolver, symbol_name
+from bilt.core._symbolic_boundary import BoundaryResolver, symbol_name, symbol_names
 from bilt.symbolic._differential import DEFERRED_GRAD, has_automatic_gradient, has_deferred_gradient
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._errors import BiltSymbolicError
 from bilt.symbolic._isolation._errors import BiltIsolationError
 from bilt.symbolic._tree import Tree, int_tree
+from bilt.symbolic._walk import subtrees
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -44,6 +45,22 @@ def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph, inputs: frozenset[s
         return result
 
     return visit(tree)
+
+
+def has_model_dependent_gradient(tree: Tree) -> bool:
+    """Distinguish derivatives needing model equations from explicit local formulas.
+
+    Automatic boundaries are conservatively model-dependent. A fixed-boundary
+    derivative whose expression uses only its declared independent symbols
+    does not need another equation to define that expression.
+    """
+    for node in subtrees(tree):
+        if node.head is not DEFERRED_GRAD:
+            continue
+        expression, _, *independent = node.args
+        if not independent or not symbol_names(expression) <= frozenset(map(symbol_name, independent)):
+            return True
+    return False
 
 
 def needs_gradient_boundary(components: collections.abc.Mapping[str, BiltModelConstituent]) -> bool:

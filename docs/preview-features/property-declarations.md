@@ -130,10 +130,13 @@ both Newtonian particle kinetic energy and momentum by the same factor
 satisfies the current mechanics properties but gives incorrect magnitudes.
 Additional constitutive expectations are needed to detect this case.
 
-Gradient-derived equations are not currently independent verification
-evidence: a fixed-boundary gradient is resolved into an ordinary equation
-for solving, but its source provenance is retained for verification.
-Scalar property expansion conservatively excludes implementations with
-these equations; conservation discovery skips the gradient-derived rows.
+Gradients derived from other model equations are not currently independent
+verification evidence. Source provenance is retained before gradient
+resolution. Scalar property expansion conservatively excludes implementations
+with model-dependent derivatives; conservation discovery skips those rows.
+A fixed-boundary derivative of an independently specified expression using
+only its explicit independent coordinates needs no other model equation and
+remains eligible for polynomial verification. Automatic gradient boundaries
+remain unsupported for verification.
 Point and local-coordinate certificates require complete supported
 equation coverage. These restrictions do not affect numerical solving.
