@@ -3,7 +3,7 @@
 Bilt can discover dimensionally homogeneous scalar polynomial consequences of
 ordinary model equations and prove independently specified expected boundary
 laws using exact rational combinations of their residuals. Enable the
-`mathematical_verification` [preview](preview.md).
+`mathematical_verification` [preview](index.md).
 
 ## Example: electrothermal energy balance
 

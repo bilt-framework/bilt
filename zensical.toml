@@ -43,9 +43,13 @@ nav = [
         { "Quantity annotations and typing" = "api/quantity-annotations.md" },
         { "Tensors" = "api/tensors.md" },
         { "Backends" = "api/backends.md" },
-        { "Preview features" = "api/preview.md" },
-        { "Conservation verification (preview)" = "api/conservation-verification.md" },
-        { "Symbolic differentiation (preview)" = "api/symbolic-derivatives.md" },
+    ] },
+
+    { "Preview features" = [
+        { "Overview and opt-in" = "preview-features/index.md" },
+        { "Coordinate connectivity" = "preview-features/coordinate-connectivity.md" },
+        { "Conservation verification" = "preview-features/conservation-verification.md" },
+        { "Symbolic differentiation" = "preview-features/symbolic-derivatives.md" },
     ] },
 
     { "Tools and configuration" = [

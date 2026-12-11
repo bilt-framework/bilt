@@ -173,3 +173,24 @@ def test_consumer_reference_links_target_documentation(path: Path) -> None:
         if relative in {"", "preview", "dev"}:
             continue
         assert (DOCS / relative).with_suffix(".md").is_file() or (DOCS / relative / "index.md").is_file(), link
+
+
+def test_preview_features_are_separate_from_stable_api() -> None:
+    config = tomllib.loads((ROOT / "zensical.toml").read_text(encoding="utf-8"))
+    navigation = {key: value for section in config["project"]["nav"] for key, value in section.items()}
+    stable_pages = {page for item in navigation["API reference"] for page in item.values()}
+    preview_pages = {page for item in navigation["Preview features"] for page in item.values()}
+    assert all(page.startswith("api/") for page in stable_pages)
+    assert all(page.startswith("preview-features/") for page in preview_pages)
+    assert preview_pages == {path.relative_to(DOCS).as_posix() for path in (DOCS / "preview-features").glob("*.md")}
+    assert not (DOCS / "preview").exists(), "preview is reserved for the release-candidate site"
+    for page in stable_pages:
+        for line, _, code in python_blocks(DOCS / page):
+            assert not any(
+                isinstance(node, ast.Call)
+                and (
+                    (isinstance(node.func, ast.Name) and node.func.id == "preview")
+                    or any(keyword.arg == "preview" for keyword in node.keywords)
+                )
+                for node in ast.walk(ast.parse(code))
+            ), f"{page}:{line}: preview examples belong in the preview feature reference"

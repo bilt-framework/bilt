@@ -1,7 +1,7 @@
 # Symbolic differentiation (preview)
 
 Import `grad`, `jacobian` and `hessian` from `bilt`.
-These are [preview features](preview.md), enabled individually with
+These are [preview features](index.md), enabled individually with
 `preview=True` or together by the `symbolic_differentiation` context.
 
 They construct symbolic expressions, without numerical finite differences.
