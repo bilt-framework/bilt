@@ -1,6 +1,7 @@
 import datetime as dt
 import typing
 
+from bilt._preview import require_preview
 from bilt.core._tensors._protocols import Tensor
 from bilt.symbolic._atoms import (
     ADD,
@@ -242,6 +243,7 @@ class TensorExpr(Expr):
         """Sum along an axis, optionally grouping by known coordinate references."""
         if group_by is None and into is None:
             return TensorExpr(sum_tree(self.tree, axis))
+        require_preview("coordinate_connectivity")
         if group_by is None or into is None:
             message = "Grouped sum requires both group_by and into."
             raise BiltSymbolicConversionError(message)
@@ -276,6 +278,7 @@ class TensorExpr(Expr):
 def _literal_selector(coordinate: Coordinate | Tensor) -> CoordinateSelector:
     """Freeze topology metadata without retaining a mutable array in the tree."""
     if isinstance(coordinate, Tensor):
+        require_preview("coordinate_connectivity")
         if coordinate.ndim != 1:
             message = "Coordinate selection currently requires a one-dimensional tensor."
             raise BiltSymbolicConversionError(message)

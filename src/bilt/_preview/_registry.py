@@ -8,7 +8,11 @@ type FeatureStatus = Literal["preview", "graduated"]
 
 # Register a name only when the corresponding feature ships. Retain graduated
 # names for the documented compatibility period.
-_FEATURES: dict[str, FeatureStatus] = {"mathematical_verification": "preview", "symbolic_differentiation": "preview"}
+_FEATURES: dict[str, FeatureStatus] = {
+    "coordinate_connectivity": "preview",
+    "mathematical_verification": "preview",
+    "symbolic_differentiation": "preview",
+}
 
 
 def feature_status(feature: str) -> FeatureStatus:

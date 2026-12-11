@@ -10,6 +10,7 @@ import typing
 
 import numpy as np
 
+from bilt._preview import require_preview
 from bilt.core._tensors._errors import BiltTensorDomainError
 from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis
 from bilt.symbolic._domains import Domain
@@ -404,13 +405,15 @@ def tensor(
 
     Scalars may omit a domain. Non-scalar values must provide either
     ``over`` or ``domain``. A ``unit`` labels every value in the tensor.
-    A mapping supplies coordinate labels for a single named axis.
+    With the coordinate_connectivity preview, a mapping supplies coordinate
+    labels for a single named axis.
     """
     if over is not None and domain is not None:
         message = "Pass either over= or domain=, not both."
         raise BiltTensorDomainError(message)
 
     if isinstance(values, collections.abc.Mapping):
+        require_preview("coordinate_connectivity")
         return _named_tensor(
             values,
             domain if domain is not None else _domain_from_over(over) if over is not None else Domain.scalar(),

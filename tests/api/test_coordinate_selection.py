@@ -16,10 +16,12 @@ from bilt import (
     domain,
     equation,
     field,
+    preview,
     system,
     tensor,
 )
 from bilt.core._evaluation_context import EvaluationContext
+from bilt.errors import BiltPreviewError
 from bilt.symbolic._expressions import tensor_symbol_expr
 from bilt.symbolic._operator_semantics import SymbolCoordinate, describe_expression
 
@@ -38,9 +40,11 @@ class Selection(metaclass=Interface):
     selected: Tensor = field()
 
 
-@equation
-def select_temperature(temperature: Tensor, selected: Tensor) -> bool:
-    return selected == temperature.sel(FACE, UPSTREAM)
+with preview("coordinate_connectivity"):
+
+    @equation
+    def select_temperature(temperature: Tensor, selected: Tensor) -> bool:
+        return selected == temperature.sel(FACE, UPSTREAM)
 
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
@@ -57,7 +61,8 @@ def test_known_map_preserves_other_axes(backend: Backend) -> None:
 
 
 def test_mapping_dependencies_are_coordinate_specific() -> None:
-    expression = tensor_symbol_expr("temperature").sel(FACE, UPSTREAM)
+    with preview("coordinate_connectivity"):
+        expression = tensor_symbol_expr("temperature").sel(FACE, UPSTREAM)
     semantics = describe_expression(expression.tree, {"temperature": domain(FACE)})
     with EvaluationContext() as evaluation:
         evaluation.domains.bind(coordinate_axis(FACE, ("inlet", "middle", "outlet")))
@@ -69,7 +74,8 @@ def test_mapping_dependencies_are_coordinate_specific() -> None:
 def test_large_selector_has_linear_storage() -> None:
     size = 10_000
     selector = tensor(np.arange(size - 1), over=CELL)
-    expression = tensor_symbol_expr("temperature").sel(FACE, selector)
+    with preview("coordinate_connectivity"):
+        expression = tensor_symbol_expr("temperature").sel(FACE, selector)
     semantics = describe_expression(expression.tree, {"temperature": domain(FACE)})
     with EvaluationContext() as evaluation:
         evaluation.domains.bind(coordinate_axis(FACE, range(size)))
@@ -85,9 +91,11 @@ class GroupedSum(metaclass=Interface):
     grouped: Tensor = field()
 
 
-@equation
-def grouped_sum(values: Tensor, grouped: Tensor) -> bool:
-    return grouped == values.sum(CELL, group_by=UPSTREAM, into=FACE)
+with preview("coordinate_connectivity"):
+
+    @equation
+    def grouped_sum(values: Tensor, grouped: Tensor) -> bool:
+        return grouped == values.sum(CELL, group_by=UPSTREAM, into=FACE)
 
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
@@ -101,7 +109,8 @@ def test_grouped_sum_preserves_other_axes_and_empty_groups(backend: Backend) -> 
 
 
 def test_grouped_sum_dependencies_are_coordinate_specific() -> None:
-    expression = tensor_symbol_expr("values").sum(CELL, group_by=UPSTREAM, into=FACE)
+    with preview("coordinate_connectivity"):
+        expression = tensor_symbol_expr("values").sum(CELL, group_by=UPSTREAM, into=FACE)
     semantics = describe_expression(expression.tree, {"values": domain(CELL)})
     with EvaluationContext() as evaluation:
         evaluation.domains.bind(coordinate_axis(FACE, ("inlet", "middle", "outlet")))
@@ -112,3 +121,19 @@ def test_grouped_sum_dependencies_are_coordinate_specific() -> None:
             SymbolCoordinate("values", (2,)),
         )
         assert tuple(semantics.dependencies((2,), evaluation.domains)) == ()
+
+
+def test_coordinate_operators_require_preview() -> None:
+    values = tensor_symbol_expr("values")
+    with pytest.raises(BiltPreviewError, match="coordinate_connectivity"):
+        values.sel(FACE, UPSTREAM)
+    with pytest.raises(BiltPreviewError, match="coordinate_connectivity"):
+        values.sum(CELL, group_by=UPSTREAM, into=FACE)
+
+
+def test_existing_tensor_operators_do_not_require_preview() -> None:
+    values = tensor_symbol_expr("values")
+    ordinary = (values.sel(FACE, "inlet"), values.isel(FACE, 0), values.sum(FACE))
+    with preview("coordinate_connectivity"):
+        enabled = (values.sel(FACE, "inlet"), values.isel(FACE, 0), values.sum(FACE))
+    assert all(a.structurally_equal(b) for a, b in zip(ordinary, enabled, strict=True))

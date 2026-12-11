@@ -15,11 +15,12 @@ from bilt import (
     coordinate_axis,
     equation,
     field,
+    preview,
     system,
     tensor,
 )
 from bilt.core._tensors._tensors import _QuantityTensor, _Tensor
-from bilt.errors import BiltDimensionalityError, BiltTensorDomainError, BiltUnitError
+from bilt.errors import BiltDimensionalityError, BiltPreviewError, BiltTensorDomainError, BiltUnitError
 from bilt.symbolic._axes import axis
 from bilt.symbolic._domains import domain
 from bilt.units import (
@@ -313,7 +314,8 @@ def addition(a: Tensor, b: Tensor, result: Tensor) -> bool:
 
 
 def test_mapping_preserves_labels_and_units() -> None:
-    value = tensor({"left": 2.0, "right": 3.0}, over=NODE) * meter
+    with preview("coordinate_connectivity"):
+        value = tensor({"left": 2.0, "right": 3.0}, over=NODE) * meter
     assert value.coordinate_axes == (coordinate_axis(NODE, ("left", "right")),)
     assert value.value.coordinate_axes == value.coordinate_axes
     assert value.unit == meter
@@ -321,15 +323,21 @@ def test_mapping_preserves_labels_and_units() -> None:
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
 def test_named_inputs_align_by_label(backend: Backend) -> None:
+    with preview("coordinate_connectivity"):
+        a = tensor({"left": 2.0, "right": 3.0}, over=NODE)
+        b = tensor({"right": 10.0, "left": 20.0}, over=NODE)
     with backend, Implementation(Addition, [addition]):
-        result = Addition(
-            a=tensor({"left": 2.0, "right": 3.0}, over=NODE),
-            b=tensor({"right": 10.0, "left": 20.0}, over=NODE),
-        ).result
+        result = Addition(a=a, b=b).result
     assert result.coordinate_axes == (coordinate_axis(NODE, ("left", "right")),)
     np.testing.assert_allclose(result.values, [22.0, 13.0])
 
 
 def test_mapping_requires_one_axis() -> None:
-    with pytest.raises(BiltTensorDomainError, match="exactly one axis"):
+    with preview("coordinate_connectivity"), pytest.raises(BiltTensorDomainError, match="exactly one axis"):
         tensor({"left": 2.0}, over=(NODE, axis("case")))
+
+
+def test_mapping_requires_preview() -> None:
+    with pytest.raises(BiltPreviewError, match="coordinate_connectivity"):
+        tensor({"left": 2.0}, over=NODE)
+    assert tensor([2.0], over=NODE).coordinate_axes == ()
