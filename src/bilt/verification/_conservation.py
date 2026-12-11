@@ -9,9 +9,9 @@ from fractions import Fraction
 from bilt._backend._python import PYTHON_BACKEND
 from bilt._preview import require_preview
 from bilt.core._balance_evaluation import evaluate_balance
+from bilt.core._conservation_weights import conservation_weights
 from bilt.core._homogeneous_invariants import _monomial_dimension, discover_homogeneous_invariants
 from bilt.core._system._scalar_diagnostics import collect_operating_values
-from bilt.symbolic._algebra._certificate import polynomial_certificate
 from bilt.symbolic._algebra._polynomial import Polynomial
 
 if typing.TYPE_CHECKING:
@@ -94,21 +94,8 @@ def verify_conservation(
     ):
         msg = "Expected law must be nonzero and homogeneous over selected boundary fields."
         raise ValueError(msg)
-    balances = tuple(balance.identity for balance in discovery.balances if balance.dimension == dimension)
-    weights = polynomial_certificate(
-        {str(index): dict(balance.residual.coefficients) for index, balance in enumerate(balances)},
-        residual.coefficients,
-    )
-    certificate: dict[str, Fraction] | None = None
-    if weights is not None:
-        certificate = {}
-        for index, weight in weights.items():
-            for name, coefficient in balances[int(index)].source_coefficients.items():
-                certificate[name] = certificate.get(name, Fraction()) + weight * coefficient
-        certificate = {name: value for name, value in certificate.items() if value}
-    return ConservationVerification(
-        discovery, dimension, residual, None if certificate is None else types.MappingProxyType(certificate)
-    )
+    certificate = conservation_weights(discovery.balances, dimension, residual)
+    return ConservationVerification(discovery, dimension, residual, certificate)
 
 
 def assess_expected_conservation(  # noqa: PLR0913
