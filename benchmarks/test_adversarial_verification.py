@@ -56,7 +56,7 @@ def doubled_momentum(p: Momentum, m: Mass, v: Velocity) -> bool:
         ("correlated-direct", 18.0, 12.0, "direct_equations"),
     ),
 )
-def test_correlated_mechanics(
+def test_correlated_mechanics(  # noqa: PLR0913
     benchmark: BenchmarkFixture, case: str, energy: float, momentum: float, origin: str, *, counterexamples: bool
 ) -> None:
     correct = case == "correct-derived"

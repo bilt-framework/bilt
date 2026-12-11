@@ -101,9 +101,7 @@ def test_particle_verification(
     )
     actual = tuple(result.status for result in report.results)
     record_search(benchmark.extra_info, counterexamples, tuple(result.verification for result in report.results))
-    assert actual == tuple(
-        "disproven" if counterexamples and status != "proven" else status for status in expected
-    )
+    assert actual == tuple("disproven" if counterexamples and status != "proven" else status for status in expected)
     truth = {
         "correct": (True, True, True, True, True),
         "coefficient": (False, True, True, True, True),
@@ -174,9 +172,7 @@ def test_elastic_verification(
     )
     actual = tuple(result.status for result in report.results)
     record_search(benchmark.extra_info, counterexamples, tuple(result.verification for result in report.results))
-    assert actual == tuple(
-        "disproven" if counterexamples and status != "proven" else status for status in expected
-    )
+    assert actual == tuple("disproven" if counterexamples and status != "proven" else status for status in expected)
     record_outcomes(benchmark.extra_info, (not incorrect, True, True, True, not incorrect), actual)
     record_evidence_origins(
         benchmark.extra_info,
