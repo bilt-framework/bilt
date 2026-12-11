@@ -107,9 +107,25 @@ jobs:
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'rust' }}
         run: cargo test --all-targets --all-features
 
+      # Previously pytest ran before the documentation build and populated the
+      # Matplotlib font cache. Initialise it explicitly in the standalone lane
+      # rather than letting executable examples initialise it during rendering.
+      - name: Initialise documentation plotting environment
+        id: docs-setup
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' }}
+        env:
+          MPLBACKEND: Agg
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          uv run python -c 'import sys, matplotlib; from matplotlib import font_manager; print(sys.version); print(matplotlib.get_cachedir()); print(len(font_manager.fontManager.ttflist))'
+
       - name: Build docs with Zensical
         id: docs-build
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' }}
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' && steps.docs-setup.outcome == 'success' }}
+        env:
+          MPLBACKEND: Agg
+          PYTHONFAULTHANDLER: "1"
+          RUST_BACKTRACE: "1"
         run: uv run zensical build --clean --strict
 
       - name: Verify rendered documentation math and diagrams
