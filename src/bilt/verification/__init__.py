@@ -12,6 +12,7 @@ from ._conservation import (
     verify_conservation,
 )
 from ._properties import PropertyReport, verify_properties
+from ._theory import TheoryPropertyResult, TheoryReport, verify
 
 __all__ = [
     "BalanceEvaluation",
@@ -21,8 +22,11 @@ __all__ = [
     "InvariantTerm",
     "PropertyReport",
     "PropertyVerification",
+    "TheoryPropertyResult",
+    "TheoryReport",
     "assess_expected_conservation",
     "discover_conservation",
+    "verify",
     "verify_conservation",
     "verify_properties",
 ]

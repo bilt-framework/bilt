@@ -153,5 +153,63 @@ A nonempty report with all requested properties proven has
 The initial model-level verifier is restricted to supported local scalar
 polynomial equations with constant-coefficient isolation. The caller
 selects independent fields, applicability and assumptions. Properties
-not supported by the dispatcher return unknown. This API does not yet
-automatically select or bind a physical theory.
+not supported by the dispatcher return unknown. Use the separate theory-based API below to bind a selected theory.
+
+
+## Verify a physical theory
+
+```python exec="on" source="above"
+from bilt import Implementation, Interface, equation, field, system
+from bilt.physics.mechanics import KineticEnergy, Mass, Momentum, Velocity, newtonian_mechanics
+from bilt.verification import verify
+
+
+@system
+class Particle(metaclass=Interface):
+    mass: Mass = field()
+    speed: Velocity = field()
+    energy: KineticEnergy = field()
+    momentum: Momentum = field()
+
+
+@equation
+def wrong_energy(mass: Mass, speed: Velocity, energy: KineticEnergy) -> bool:
+    return energy == mass * speed**2
+
+
+@equation
+def momentum(mass: Mass, speed: Velocity, momentum: Momentum) -> bool:
+    return momentum == mass * speed
+
+
+report = verify(
+    Implementation(Particle, [wrong_energy, momentum]),
+    theory=newtonian_mechanics,
+    scope=frozenset({"mass", "speed", "energy", "momentum"}),
+    independent=frozenset({"mass", "speed"}),
+    assertions={
+        "mechanics.particle": True,
+        "mechanics.scalar_newtonian": True,
+        "mechanics.frame": True,
+        "mechanics.fixed_mass": True,
+    },
+    preview=True,
+)
+assert report.results[0].status == "different"
+assert not report.all_proven
+```
+
+The assertions are explicit confirmations of the stated physical context,
+not deductions from the equations. The nonnegative mass assumption is
+conditional. The report retains every theory property, even when its
+semantic roles cannot be matched or applicability is unresolved.
+`not_applicable` means a contextual requirement was rejected; `unmatched`
+means a property role is absent or ambiguous; `unknown` includes unresolved
+applicability and unsupported mathematical checks.
+
+The experimental mechanics library also provides `linear_elasticity`
+with its own semantic kinds and applicability requirements. Custom theory
+libraries can construct `PhysicalTheory`, `ApplicabilityCondition` and
+`CoordinateSign` from `bilt.verification.properties`. Select a separate
+scope for each physical entity. No automatic theory selection, general
+feasibility analysis or validated counterexample generation is performed.
