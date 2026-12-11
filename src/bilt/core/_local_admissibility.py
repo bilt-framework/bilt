@@ -51,7 +51,11 @@ def certify_local_coordinate(
     restrictions or all possible solution branches.
     """
     declared = implementation.system.__bilt_port_declarations__
-    if varying not in coordinates or not coordinates.keys() <= declared.keys() or not assumptions.keys() <= coordinates:
+    if (
+        varying not in coordinates
+        or not coordinates.keys() <= declared.keys()
+        or not assumptions.keys() <= coordinates.keys()
+    ):
         msg = "Local certification requires declared independent coordinates and one varying coordinate."
         raise ValueError(msg)
     if any(not isinstance(value, (int, Fraction)) for value in coordinates.values()):
