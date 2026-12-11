@@ -168,8 +168,6 @@ def absoluteness_of(
 
 def _absoluteness_operation(equation_name: str, tree: Tree, operands: list[frozenset[int]]) -> frozenset[int]:
     match tree.head:
-        case _ if tree.head is DEFERRED_GRAD:
-            return _EITHER
         case ops.CONDITIONAL | ops.WHERE:
             compatible = operands[1] & operands[2]
             if not compatible:
