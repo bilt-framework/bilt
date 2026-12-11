@@ -3,10 +3,8 @@
 import dataclasses
 import typing
 
-from bilt.symbolic._axes import CoordinateSelection
-
 if typing.TYPE_CHECKING:
-    from bilt.symbolic._axes import Axis
+    from bilt.symbolic._axes import Axis, CoordinateSelection
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -31,7 +29,7 @@ class CoordinateOperator:
     @classmethod
     def from_grouping(cls, source: Axis, mapping: CoordinateSelection) -> CoordinateOperator:
         """Recover the same gather description from a GROUP_SUM expression."""
-        return cls(mapping.axis, CoordinateSelection(source, mapping.references, mapping.labels))
+        return cls(mapping.axis, dataclasses.replace(mapping, axis=source))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

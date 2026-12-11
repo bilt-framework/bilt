@@ -7,7 +7,7 @@ from bilt.units._protocols import Quantity
 if typing.TYPE_CHECKING:
     import numpy as np
 
-    from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis
+    from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis, CoordinateOffset
     from bilt.symbolic._domains import Domain
     from bilt.units._units import Unit
 
@@ -32,7 +32,9 @@ class _Tensorial(typing.Protocol):
 
     def __float__(self) -> float: ...
 
-    def sum(self, axis: Axis, /, *, group_by: Tensor | None = None, into: Axis | None = None) -> typing.Self: ...
+    def sum(
+        self, axis: Axis, /, *, group_by: Tensor | CoordinateOffset | None = None, into: Axis | None = None
+    ) -> typing.Self: ...
 
     def mean(self, axis: Axis, /) -> typing.Self: ...
 
@@ -44,7 +46,7 @@ class _Tensorial(typing.Protocol):
 
     def isel(self, axis: Axis, index: int, /) -> typing.Self: ...
 
-    def sel(self, axis: Axis, coordinate: Coordinate | Tensor, /) -> typing.Self: ...
+    def sel(self, axis: Axis, coordinate: Coordinate | Tensor | CoordinateOffset, /) -> typing.Self: ...
 
 
 @typing.runtime_checkable

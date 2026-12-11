@@ -2,8 +2,10 @@ __all__ = [
     "Axis",
     "Coordinate",
     "CoordinateAxis",
+    "CoordinateOffset",
     "axis",
     "coordinate_axis",
+    "coordinate_offset",
 ]
 
 import dataclasses
@@ -38,8 +40,26 @@ class CoordinateAxis:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class CoordinateOffset:
+    """A positional reference from each coordinate of an axis to index i + offset."""
+
+    axis: Axis
+    offset: int = 0
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.offset, int) or isinstance(self.offset, bool):
+            message = "A coordinate offset must be an integer."
+            raise TypeError(message)
+
+
+def coordinate_offset(axis: Axis, *, offset: int = 0) -> CoordinateOffset:
+    """Declare compact relative references without specifying the axis extent."""
+    return CoordinateOffset(axis, offset)
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class CoordinateSelection:
-    """Internal immutable snapshot of a literal coordinate-valued tensor.
+    """Internal immutable snapshot of a literal or relative coordinate reference.
 
     The source axis is supplied to sel(). Repeated references are permitted.
     The result axis must be bound with exactly one coordinate per reference.
@@ -48,6 +68,7 @@ class CoordinateSelection:
     axis: Axis
     references: tuple[Coordinate, ...]
     labels: CoordinateAxis | None = None
+    offset: int | None = None
 
 
 type CoordinateSelector = Coordinate | CoordinateSelection

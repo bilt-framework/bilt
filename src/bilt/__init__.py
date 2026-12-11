@@ -12,7 +12,7 @@ from bilt.core._system import Implementation, field, system
 from bilt.core._tensors._protocols import Number, QuantityTensor, Tensor
 from bilt.core._tensors._tensors import tensor
 from bilt.core._transform import transform
-from bilt.symbolic._axes import Axis, CoordinateAxis, axis, coordinate_axis
+from bilt.symbolic._axes import Axis, CoordinateAxis, CoordinateOffset, axis, coordinate_axis, coordinate_offset
 from bilt.symbolic._domains import Domain, as_domain, domain
 from bilt.units import Quantity
 
@@ -24,6 +24,7 @@ __all__ = [
     "PYTHON_BACKEND",
     "Axis",
     "CoordinateAxis",
+    "CoordinateOffset",
     "Domain",
     "Implementation",
     "Interface",
@@ -34,6 +35,7 @@ __all__ = [
     "as_domain",
     "axis",
     "coordinate_axis",
+    "coordinate_offset",
     "domain",
     "equation",
     "field",

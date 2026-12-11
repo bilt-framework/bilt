@@ -29,7 +29,7 @@ labels supplied by a mapping tensor.
 
 Opt-in is needed only for mapping construction, not for evaluating a model
 with an already constructed labelled tensor. Ordinary tensor construction,
-positional selection and reductions remain unchanged. Relative coordinate offsets and partial tensor inputs are not supported.
+positional selection and reductions remain unchanged. Partial tensor inputs are not supported.
 
 ## Coordinate gather
 
@@ -132,3 +132,38 @@ zero. Neither operation requires constructing a dense incidence matrix.
 The existing preview APIs are unchanged. This does not introduce public
 operator algebra, runtime topology, general inverse solving or conservation
 proofs.
+
+## Relative coordinate references
+
+For an ordered discretisation, the same relationship often applies at
+every resolution. Use `coordinate_offset` with existing selection and
+grouped summation. Enable `coordinate_connectivity` when tracing equations.
+
+```python exec="off"
+from bilt import Tensor, axis, coordinate_offset, equation, preview
+
+cell = axis("cell")
+face = axis("face")
+upstream = coordinate_offset(cell)
+downstream = coordinate_offset(cell, offset=1)
+
+with preview("coordinate_connectivity"):
+
+    @equation
+    def mass_balance(mass_flow: Tensor) -> bool:
+        return mass_flow.sel(face, upstream) == mass_flow.sel(face, downstream)
+
+    @equation
+    def scatter(cell_flow: Tensor, face_flow: Tensor) -> bool:
+        return face_flow == cell_flow.sum(cell, group_by=downstream, into=face)
+```
+
+A relative reference specifies position `i + offset` on the referenced
+axis for each position `i` of the reference axis, irrespective of the
+coordinate labels. Both concrete axes must be bound when evaluating,
+for example using the explicit constructor bindings above. Invalid offsets
+are rejected rather than wrapped or clipped. Descriptors are immutable,
+constant-size metadata; the shared gather/transpose machinery resolves
+linear-size indices and reverse adjacency at evaluation, not dense matrices.
+Same-axis shifts, partial mappings, periodic boundaries, arbitrary
+coordinate arithmetic and sparse inverse solves remain unsupported.
