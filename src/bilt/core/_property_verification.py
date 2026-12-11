@@ -1,6 +1,6 @@
 """Model-level dispatch and evidence for bound mathematical properties."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from bilt._base_error import BiltError
@@ -21,10 +21,12 @@ from bilt.core._polynomial_bounds import verify_polynomial_bounds
 from bilt.core._property_expansion import expand_property_quantities
 from bilt.core._signed_conservation import verify_signed_conservation
 from bilt.symbolic._algebra._polynomial import PolynomialAnalysisError, as_polynomial
+from bilt.symbolic._tree import symbol_tree
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from bilt.core._deferred_gradients import GradientDerivation
     from bilt.core._differential_verification import DifferentialVerification
     from bilt.core._polynomial_bounds import BoundsVerification
     from bilt.core._property_matching import MathematicalProperty
@@ -41,6 +43,7 @@ type PropertyEvidence = (
     | SignedConservationEvidence
 )
 type PropertyStatus = Literal["proven", "different", "unknown"]
+type EvidenceOrigin = Literal["direct_equations", "gradient_derived", "by_construction", "unavailable"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,8 @@ class PropertyVerification:
     source_equations: frozenset[str] = frozenset()
     evidence: PropertyEvidence | None = None
     reason: str | None = None
+    evidence_origin: EvidenceOrigin = "unavailable"
+    gradient_derivations: tuple[tuple[str, GradientDerivation], ...] = ()
 
 
 def verify_bound_property(
@@ -82,9 +87,38 @@ def verify_bound_property(
         raise ValueError(msg)
     recorded = tuple(sorted(assumptions.items()))
     try:
-        return _verify(implementation, property_, independent, assumptions, recorded)
+        result = _verify(implementation, property_, independent, assumptions, recorded)
+        return _classify_evidence(implementation, result)
     except (BiltError, PolynomialAnalysisError, NotImplementedError) as error:
         return PropertyVerification(property_, "unknown", independent, recorded, reason=str(error))
+
+
+def _classify_evidence(implementation: Implementation, result: PropertyVerification) -> PropertyVerification:
+    records = tuple(
+        (name, derivation)
+        for name in sorted(result.source_equations)
+        for derivation in implementation._gradient_derivations.get(name, ())  # noqa: SLF001
+    )
+    origin: EvidenceOrigin = "unavailable"
+    if result.source_equations:
+        origin = "gradient_derived" if any(record.source_equations for _, record in records) else "direct_equations"
+    property_ = result.property
+    if (
+        isinstance(property_, DifferentialIdentity)
+        and result.status == "proven"
+        and any(
+            record.independent == result.independent
+            and record.wrt == property_.wrt
+            and record.gradient.args[0] == symbol_tree(property_.quantity)
+            and (
+                (record.equation.left == symbol_tree(property_.equals) and record.equation.right == record.gradient)
+                or (record.equation.right == symbol_tree(property_.equals) and record.equation.left == record.gradient)
+            )
+            for _, record in records
+        )
+    ):
+        origin = "by_construction"
+    return replace(result, evidence_origin=origin, gradient_derivations=records)
 
 
 def _verify(  # noqa: C901

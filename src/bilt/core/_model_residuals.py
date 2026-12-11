@@ -4,6 +4,7 @@ import typing
 
 from bilt.core._dimensional_analysis import dimensionality_of
 from bilt.core._equation import BasicEquation
+from bilt.core._property_expansion import require_certified_gradient_sources
 from bilt.symbolic._algebra._expr_ops import subtract
 from bilt.symbolic._algebra._polynomial import PolynomialAnalysisError, as_polynomial
 from bilt.units._errors import BiltDimensionalityError
@@ -45,6 +46,10 @@ def scalar_polynomial_residuals(
                 continue
             if dimension is not None and actual != dimension:
                 continue
+            require_certified_gradient_sources(implementation, frozenset({name}))
+            # Check both sides before normalising their difference.
+            as_polynomial(tree.left, max_degree=max_degree, max_terms=max_terms)
+            as_polynomial(tree.right, max_degree=max_degree, max_terms=max_terms)
             polynomial = as_polynomial(residual, max_degree=max_degree, max_terms=max_terms)
         except (BiltDimensionalityError, NotImplementedError, PolynomialAnalysisError) as error:
             skipped[name] = str(error)

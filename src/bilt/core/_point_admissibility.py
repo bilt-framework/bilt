@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 from bilt._base_error import BiltError
 from bilt.core._equation import BasicEquation
-from bilt.core._property_expansion import expand_property_quantities
+from bilt.core._property_expansion import expand_property_quantities, require_certified_gradient_sources
 from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
 from bilt.symbolic._algebra._polynomial import PolynomialAnalysisError, as_polynomial
 from bilt.symbolic._differential import has_deferred_gradient
@@ -83,6 +83,7 @@ def _assess(implementation: Implementation, point: tuple[tuple[str, Fraction], .
     ):
         msg = "Exact point checking requires local declared relative scalar-compatible quantities."
         raise PolynomialAnalysisError(msg)
+    require_certified_gradient_sources(implementation, frozenset(components))
     values = dict(point)
     boundary = frozenset(values)
     # Validate both original sides before subtraction or substitution.
