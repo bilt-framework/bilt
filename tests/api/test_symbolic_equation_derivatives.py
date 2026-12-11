@@ -109,7 +109,7 @@ with preview("symbolic_differentiation"):
 
     @equation
     def momentum(mass: Mass, velocity: Velocity, momentum: Momentum) -> bool:
-        return momentum == grad(0.5 * mass * velocity**2, wrt=velocity)
+        return momentum == grad(0.5 * mass * velocity**2, wrt=velocity, independent=(mass, velocity))
 
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))

@@ -3,6 +3,7 @@
 import typing
 
 from bilt._preview import require_preview
+from bilt.core._equation_tracing import is_tracing_equation
 from bilt.symbolic._atoms import SymbolType
 from bilt.symbolic._differential import DEFERRED_GRAD, has_deferred_gradient
 from bilt.symbolic._differentiation import jvp_tree
@@ -62,15 +63,20 @@ def grad(
     """Differentiate a local symbolic expression with respect to equation parameters.
 
     A scalar selector returns an expression; a tuple returns an ordered tuple.
-    Without independent, other parameters remain independent local symbols.
-    With an explicit independent boundary, retain a deferred model derivative.
+    In equations, infer the independent boundary from supplied model inputs
+    unless independent is explicitly specified. Outside tracing, omitted
+    independent means local symbolic differentiation.
     Explicit preview opt-in is required.
     """
     require_preview("symbolic_differentiation", enabled=preview)
     tree = _expression_tree(expression)
     names = _selectors(wrt) if isinstance(wrt, tuple) else (_symbol_name(wrt),)
     if independent is None:
-        derivatives = tuple(Expr(_partial(tree, name)) for name in names)
+        derivatives = (
+            tuple(Expr(Tree(DEFERRED_GRAD, (tree, symbol_tree(name)))) for name in names)
+            if is_tracing_equation()
+            else tuple(Expr(_partial(tree, name)) for name in names)
+        )
     else:
         boundary = _selectors(independent)
         if not set(names) <= set(boundary):
