@@ -14,15 +14,10 @@ from bilt import Interface, Quantity, field, system
 from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
 from bilt.verification.properties import QuantityKind
 
-KINETIC_ENERGY = QuantityKind("mechanics.kinetic_energy", ENERGY)
-MASS_KIND = QuantityKind("mechanics.mass", MASS)
-VELOCITY = QuantityKind("mechanics.velocity", LENGTH / TIME)
-MOMENTUM = QuantityKind("mechanics.momentum", MASS * LENGTH / TIME)
-
-KineticEnergy = Annotated[Quantity, ENERGY, KINETIC_ENERGY]
-Mass = Annotated[Quantity, MASS, MASS_KIND]
-Velocity = Annotated[Quantity, LENGTH / TIME, VELOCITY]
-Momentum = Annotated[Quantity, MASS * LENGTH / TIME, MOMENTUM]
+KineticEnergy = Annotated[Quantity, QuantityKind("mechanics.kinetic_energy", ENERGY)]
+Mass = Annotated[Quantity, QuantityKind("mechanics.mass", MASS)]
+Velocity = Annotated[Quantity, QuantityKind("mechanics.velocity", LENGTH / TIME)]
+Momentum = Annotated[Quantity, QuantityKind("mechanics.momentum", MASS * LENGTH / TIME)]
 
 
 @system
@@ -33,15 +28,27 @@ class Particle(metaclass=Interface):
     momentum: Momentum = field()
 ```
 
-A quantity kind is namespaced and requires the annotated dimension to match.
+A quantity kind is namespaced and supplies the port's dimension directly.
+An explicit dimension is optional; if supplied, it must match the kind.
+Dimension-only annotations such as `Annotated[Quantity, ENERGY]` remain valid.
 Kinds do not change dimensional compatibility, solving, or the meaning of
 an ordinary model equation. Equal dimensions alone do not identify the
 physical meaning of a quantity.
 
 ## Mathematical expectations
 
+Property templates select semantic kinds rather than Python type aliases.
+When a kind is shared between an annotation and a template, it can be
+declared once as a named value, e.g. `KineticEnergy = Annotated[Quantity, KINETIC_ENERGY]`.
+There is still no need to repeat the dimension in the annotation.
+
 ```python exec="off"
 from bilt.verification.properties import BoundaryValue, Convexity, DifferentialIdentity, NonNegative
+
+KINETIC_ENERGY = QuantityKind("mechanics.kinetic_energy", ENERGY)
+MASS_KIND = QuantityKind("mechanics.mass", MASS)
+VELOCITY = QuantityKind("mechanics.velocity", LENGTH / TIME)
+MOMENTUM = QuantityKind("mechanics.momentum", MASS * LENGTH / TIME)
 
 properties = (
     DifferentialIdentity(
