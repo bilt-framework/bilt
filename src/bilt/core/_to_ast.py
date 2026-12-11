@@ -2,7 +2,7 @@ import ast
 import typing
 
 from bilt.symbolic import _atoms as ops
-from bilt.symbolic._atoms import AxisType, FloatType, IntType, QuantityType, SymbolType
+from bilt.symbolic._atoms import AxisType, CoordinateType, FloatType, IntType, QuantityType, SymbolType
 from bilt.symbolic._isolation._errors import BiltUnsupportedIsolationError
 
 if typing.TYPE_CHECKING:
@@ -209,6 +209,16 @@ def _isel_to_ast(tree: Tree) -> ast.expr:
         raise BiltUnsupportedIsolationError(message)
 
     axis = typing.cast("int", axis_tree.head.value)
+
+    if selector_tree.is_leaf and selector_tree.head.atom_type is CoordinateType:
+        positions, target_axis = typing.cast("tuple[tuple[int, ...], int]", selector_tree.head.value)
+        call = isel_intrinsic_ast(
+            _tree_to_ast_expr(value_tree),
+            ast.Tuple(elts=[ast.Constant(value=position) for position in positions], ctx=ast.Load()),
+            axis,
+        )
+        call.keywords.append(ast.keyword(arg="target_axis", value=ast.Constant(value=target_axis)))
+        return call
 
     return isel_intrinsic_ast(
         _tree_to_ast_expr(value_tree),

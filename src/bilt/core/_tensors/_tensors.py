@@ -210,7 +210,7 @@ class _TensorBase:
         """Select a position along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def sel(self, axis: Axis, coordinate: Coordinate) -> typing.Self:  # noqa: ARG002
+    def sel(self, axis: Axis, coordinate: Coordinate | Tensor) -> typing.Self:  # noqa: ARG002
         """Select a coordinate along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 

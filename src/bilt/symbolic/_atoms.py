@@ -6,7 +6,7 @@ from bilt.symbolic._errors import BiltAtomMutationError
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, CoordinateSelector
     from bilt.units import Dimension
 
 __all__ = [
@@ -178,7 +178,7 @@ def axis(value: int) -> Atom:
     return Atom(AxisType, value)
 
 
-def coordinate(value: Coordinate) -> Atom:
+def coordinate(value: CoordinateSelector) -> Atom:
     return Atom(CoordinateType, value)
 
 

@@ -28,10 +28,14 @@ if typing.TYPE_CHECKING:
 
 def _isel(
     value: jax.Array,
-    index: int | jax.Array,
+    index: int | tuple[int, ...] | jax.Array,
     *,
     axis: int,
+    target_axis: int | None = None,
 ) -> jax.Array:
+    if target_axis is not None:
+        selected = jnp.take(value, jnp.asarray(index, dtype=int), axis=axis)
+        return jnp.swapaxes(selected, axis, target_axis)
     return jnp.take(value, jnp.asarray(index)[None], axis=axis)
 
 
