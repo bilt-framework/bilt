@@ -9,6 +9,17 @@ if typing.TYPE_CHECKING:
     from bilt.symbolic._tree import Tree
 
 DEFERRED_GRAD = Atom(OpType, "deferred_grad")
+_AUTOMATIC_ARGUMENT_COUNT = 2
+
+
+def is_automatic_gradient(tree: Tree) -> bool:
+    """A deferred node without explicit independent selectors."""
+    return tree.head is DEFERRED_GRAD and len(tree.args) == _AUTOMATIC_ARGUMENT_COUNT
+
+
+def has_automatic_gradient(tree: Tree) -> bool:
+    """Whether the tree needs a request-specific independent boundary."""
+    return any(is_automatic_gradient(node) for node in subtrees(tree))
 
 
 def has_deferred_gradient(tree: Tree) -> bool:

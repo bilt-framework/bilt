@@ -4,9 +4,10 @@ Import `grad`, `jacobian` and `hessian` from `bilt`.
 These are [preview features](preview.md), enabled individually with
 `preview=True` or together by the `symbolic_differentiation` context.
 
-They construct ordinary symbolic expressions during equation definition.
-They do not perform numerical finite differences or infer dependencies
-through other equations.
+They construct symbolic expressions, without numerical finite differences.
+Inside equations, `grad` can infer dependencies through ordinary equations
+from the supplied input boundary; standalone symbolic calls and the current
+`jacobian` and `hessian` helpers remain local expression operations.
 
 ## Derivatives in acausal equations
 
@@ -35,7 +36,7 @@ class Particle(metaclass=Interface):
 
 @equation
 def momentum(mass: Mass, velocity: Velocity, momentum: Momentum) -> bool:
-    return momentum == grad(0.5 * mass * velocity**2, wrt=velocity, preview=True)
+    return momentum == grad(0.5 * mass * velocity**2, wrt=velocity, independent=(mass, velocity), preview=True)
 
 
 with Implementation(Particle, [momentum]):
@@ -73,10 +74,12 @@ An explicit `independent` tuple on `grad` records a model-dependent partial
 rather than assuming all other symbols in the local expression are independent.
 For example, `grad(energy, wrt=velocity, independent=(mass, velocity), preview=True)`
 means the derivative with respect to velocity at fixed mass. The tuple must
-contain every selector and have unique symbolic parameters. Without it, the
-existing local differentiation semantics are unchanged.
+contain every selector and have unique symbolic parameters. Without it, a
+`grad` inside an equation automatically uses the original supplied model
+inputs, and the selector must be one of those inputs.
 
-The derivative is resolved when an implementation is constructed, before
+Fixed-boundary derivatives in an otherwise fixed implementation resolve at
+construction. Automatic derivatives resolve per evaluation request, before
 ordinary numerical planning. For example, replace the momentum equation in
 the first example with two equations (also declare `energy: Energy` on the
 interface):
@@ -100,10 +103,22 @@ equations remain simultaneous constraints. The resolved equation is checked agai
 and enters the usual acausal analysis pipeline; the independent boundary defines
 the derivative, not the inputs required at evaluation time.
 
+For automatic differentiation, the same model can have different derivatives
+under different supplied input boundaries. If mass is supplied with velocity,
+it is held fixed. If mass is computed from velocity and supplied parameters,
+its dependency is included by the chain rule. Previously computed/cached
+intermediates never become independent variables. For an inverse calculation
+where velocity is not supplied, explicitly declare the mathematical boundary
+with `independent=(mass, velocity)` as in the first example.
+
 This initial resolver accepts local scalar acyclic equality systems only.
 It excludes every deferred-gradient equation from the source set and rejects
 implementations containing transforms or subsystems. It does not resolve
-coupled blocks, nested deferred gradients or derivative-defined dependencies.
+coupled blocks or derivative-defined dependencies. Nested automatic `grad`
+calls use the same request boundary; nested explicitly bounded gradients
+remain unsupported. All automatic rows in the implementation must resolve
+for the request, even if a particular output does not use every such row.
+Boundary-free structural inspection is not supported for these implementations.
 Missing or overconstrained source dependencies fail explicitly. Expressions
 may grow through substitution; plan-level tangent propagation is future work.
 
@@ -121,11 +136,10 @@ may grow through substitution; plan-level tangent propagation is future work.
   dimensional checks apply to the resulting derivative. Zero has Bilt's
   usual context-dependent dimensionality. The original expression must be
   defined and differentiable at the values used; no domain proof is made.
-- Local derivatives without an explicit `independent` boundary do not acquire
-  dependencies from separate equations. For example, differentiating the parameter `energy`
-  with respect to a distinct parameter `velocity` returns zero, even if
-  another equation relates them. Differentiate the explicit energy
-  expression instead.
+- Outside equation tracing, symbolic `grad` with no explicit boundary treats
+  symbols as independent. The `jacobian` and `hessian` helpers still use
+  local expression derivatives; use nested automatic `grad` inside an equation
+  for model-dependent higher derivatives.
 - Bilt uses its existing simplifications; it does not guarantee a canonical
   polynomial form or automatically establish physical correctness.
 - These APIs are for symbolic tracing, not direct calls on ordinary

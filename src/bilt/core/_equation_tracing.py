@@ -1,4 +1,6 @@
 import ast
+import contextlib
+import contextvars
 import types
 import typing
 
@@ -7,6 +9,23 @@ from bilt.symbolic._expressions import conditional_expr
 
 if typing.TYPE_CHECKING:
     import collections.abc
+
+
+_tracing_equation: contextvars.ContextVar[bool] = contextvars.ContextVar("bilt_tracing_equation", default=False)
+
+
+def is_tracing_equation() -> bool:
+    """Whether symbolic parameters belong to a model equation definition."""
+    return _tracing_equation.get()
+
+
+@contextlib.contextmanager
+def equation_tracing_scope() -> collections.abc.Generator[None]:
+    token = _tracing_equation.set(True)
+    try:
+        yield
+    finally:
+        _tracing_equation.reset(token)
 
 
 def validated_symbolic_function(

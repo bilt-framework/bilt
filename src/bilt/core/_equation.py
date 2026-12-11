@@ -11,7 +11,7 @@ import types
 import typing
 
 from bilt.core._dimensional_analysis import absoluteness_of, dimensionality_of
-from bilt.core._equation_tracing import validated_symbolic_function
+from bilt.core._equation_tracing import equation_tracing_scope, validated_symbolic_function
 from bilt.core._errors import (
     BiltEquationDimensionalityError,
     BiltEquationReturnError,
@@ -236,7 +236,8 @@ def _build_equation_tree[R, **P](
         "collections.abc.Callable[..., object]",
         function,
     )
-    result = symbolic_function(**symbols)
+    with equation_tracing_scope():
+        result = symbolic_function(**symbols)
 
     if not isinstance(result, Tree):
         raise BiltEquationReturnError(_equation_return_error_message(name, result))

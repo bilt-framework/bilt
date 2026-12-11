@@ -8,8 +8,9 @@ import dataclasses
 import types
 import typing
 
-from bilt.core._deferred_gradients import resolve_deferred_gradients
+from bilt.core._deferred_gradients import needs_gradient_boundary, resolve_deferred_gradients
 from bilt.core._equation import BasicEquation
+from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import mangle_inputs, mangle_name
@@ -80,6 +81,7 @@ class Implementation:
         self._components: types.MappingProxyType[str, BiltModelConstituent] = types.MappingProxyType(
             resolve_deferred_gradients(named_components | sub_systems)
         )
+        self._needs_gradient_boundary = needs_gradient_boundary(self._components)
         self._port_declarations: dict[str, PortDeclaration] = {
             port: declaration
             for component in self._components.values()
@@ -109,17 +111,32 @@ class Implementation:
 
     def structural_analysis(self) -> StructuralAnalysis:
         """Return backend-independent analysis of this implementation's structure."""
+        if self._needs_gradient_boundary:
+            msg = "Automatic gradients require an evaluation input boundary for structural analysis."
+            raise BiltAnalysisError(msg)
         if self._structural_analysis is None:
             self._structural_analysis = StructuralAnalysis(tuple(self._components.values()))
         return self._structural_analysis
 
     def analyser_for(self, backend: Backend) -> StructuralAnalyser:
         """The structural analyser for this implementation's components under ``backend``."""
+        if self._needs_gradient_boundary:
+            msg = "Automatic gradients require an evaluation input boundary for planning."
+            raise BiltAnalysisError(msg)
         analyser = self._analysers.get(backend)
         if analyser is None:
             analyser = CausalizationStructuralAnalyzer(tuple(self._components.values()), backend)
             self._analysers[backend] = analyser
         return analyser
+
+    def _request_analyser(self, request: EvaluationRequest, backend: Backend) -> StructuralAnalyser:
+        if not self._needs_gradient_boundary:
+            return self.analyser_for(backend)
+        if any(not domain.is_scalar for domain in request.input_domains.values()):
+            msg = "Automatic gradient resolution currently requires scalar input domains."
+            raise BiltAnalysisError(msg)
+        components = resolve_deferred_gradients(self._components, inputs=frozenset(request.input_domains))
+        return CausalizationStructuralAnalyzer(tuple(components.values()), backend)
 
     def evaluate(self, inputs: dict[str, object], output: str, backend: Backend) -> object:
         """Calculate one output without retaining intermediate results."""
@@ -225,7 +242,7 @@ class Implementation:
             key = (missing, frozenset(request.input_domains.items()), backend, context)
             plan = self._multi_plan_cache.get(key)
             if plan is None:
-                analyser = self.analyser_for(backend)
+                analyser = self._request_analyser(request, backend)
                 if isinstance(analyser, CausalizationStructuralAnalyzer) and hasattr(analyser, "analyse_many"):
                     # An incompatible joint matching can still have valid
                     # independent routes; the existing cache provides fallback.
@@ -299,7 +316,7 @@ class Implementation:
         plan_key = (request.output, frozenset(request.input_domains.items()), backend, compilation_context)
         planned_case = self._plan_cache.get(plan_key)
         if planned_case is None:
-            planned_case = self.analyser_for(backend).analyse(request)
+            planned_case = self._request_analyser(request, backend).analyse(request)
             self._plan_cache[plan_key] = planned_case
 
         case = reuse_plan_outputs(planned_case, available_intermediates) if expose_intermediates else planned_case

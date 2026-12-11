@@ -1,4 +1,4 @@
-"""Resolve explicitly bounded scalar model derivatives before ordinary planning."""
+"""Resolve fixed or request-bounded scalar model derivatives before ordinary planning."""
 
 import typing
 
@@ -10,7 +10,7 @@ from bilt.core._structural_analysis._causalization_block_solver._matching import
 from bilt.core._structural_analysis._causalization_block_solver._planning import plan_blocks
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.symbolic._atoms import SymbolType
-from bilt.symbolic._differential import DEFERRED_GRAD, has_deferred_gradient
+from bilt.symbolic._differential import DEFERRED_GRAD, has_automatic_gradient, has_deferred_gradient
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._errors import BiltSymbolicError
 from bilt.symbolic._expressions import Expr, TensorExpr
@@ -93,7 +93,7 @@ class _BoundaryResolver:
             self.expanded[step.output] = _substitute(rhs, self.expanded)
 
 
-def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph) -> Tree:
+def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph, inputs: frozenset[str] | None) -> Tree:
     cache: dict[Tree, Tree] = {}
     resolvers: dict[frozenset[str], _BoundaryResolver] = {}
 
@@ -102,12 +102,15 @@ def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph) -> Tree:
             return cache[node]
         if node.head is DEFERRED_GRAD:
             expression, selector, *independent = node.args
-            boundary = frozenset(map(_name, independent))
+            boundary = frozenset(map(_name, independent)) if independent else inputs
+            if boundary is None or _name(selector) not in boundary:
+                msg = f"Gradient selector {_name(selector)!r} must be a supplied independent input or explicitly declared."
+                raise BiltDefinitionError(msg)
             resolver = resolvers.get(boundary)
             if resolver is None:
                 resolver = _BoundaryResolver(incidence, set(boundary))
                 resolvers[boundary] = resolver
-            result = jvp_tree(resolver.expand(expression), {_name(selector): int_tree(1)})
+            result = jvp_tree(resolver.expand(visit(expression)), {_name(selector): int_tree(1)})
         elif node.is_leaf:
             result = node
         else:
@@ -118,8 +121,18 @@ def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph) -> Tree:
     return visit(tree)
 
 
+def needs_gradient_boundary(components: collections.abc.Mapping[str, BiltModelConstituent]) -> bool:
+    """Return whether an implementation must be resolved per input boundary."""
+    return any(
+        isinstance(component, BasicEquation) and has_automatic_gradient(component.__bilt_equation_tree__)
+        for component in components.values()
+    )
+
+
 def resolve_deferred_gradients(
     components: collections.abc.Mapping[str, BiltModelConstituent],
+    *,
+    inputs: frozenset[str] | None = None,
 ) -> dict[str, BiltModelConstituent]:
     """Expand local scalar model derivatives and return ordinary equations.
 
@@ -141,6 +154,11 @@ def resolve_deferred_gradients(
         msg = "Deferred gradient resolution currently requires an implementation of local equations only."
         raise BiltDefinitionError(msg)
 
+    if inputs is None and needs_gradient_boundary(components):
+        # Keep the original source equations, including fixed-boundary derivatives,
+        # so no derivative-derived row can become a source on the later request.
+        return dict(components)
+
     incidence = FullIncidenceGraph(component for name, component in components.items() if name not in deferred)
     declarations = {
         name: declaration
@@ -150,7 +168,7 @@ def resolve_deferred_gradients(
     resolved = dict(components)
     for name, equation in deferred.items():
         try:
-            tree = _resolve_tree(equation.__bilt_equation_tree__, incidence)
+            tree = _resolve_tree(equation.__bilt_equation_tree__, incidence, inputs)
             resolved[name] = equation.with_resolved_tree(tree, declarations)
         except (BiltAnalysisError, BiltIsolationError, BiltSymbolicError) as error:
             msg = f"Cannot resolve deferred gradient in equation {name!r}: {error}"
