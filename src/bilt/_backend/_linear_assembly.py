@@ -11,9 +11,7 @@ if typing.TYPE_CHECKING:
 
 # Each axis tuple names the canonical axes present in an unknown or equation.
 type LinearAxes = tuple[tuple[int, ...], ...]
-type LinearLayout = (
-    tuple[LinearAxes, LinearAxes, int] | tuple[LinearAxes, LinearAxes, int, tuple[int | None, ...]]
-)
+type LinearLayout = tuple[LinearAxes, LinearAxes, int] | tuple[LinearAxes, LinearAxes, int, tuple[int | None, ...]]
 
 
 def assemble_pointwise(matrix: object, rhs: object, rank: int, *, xp: types.ModuleType) -> tuple[object, object]:

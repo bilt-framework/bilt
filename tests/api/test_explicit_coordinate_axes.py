@@ -112,8 +112,9 @@ def test_axes_is_a_constructor_keyword_not_a_port() -> None:
 
 def test_conflicting_explicit_coordinates_are_rejected() -> None:
     make_selection = typing.cast("typing.Callable[..., Selection]", Selection)
-    with preview("coordinate_connectivity"), pytest.raises(
-        BiltDomainRegistryError, match="conflicting coordinate definitions"
+    with (
+        preview("coordinate_connectivity"),
+        pytest.raises(BiltDomainRegistryError, match="conflicting coordinate definitions"),
     ):
         make_selection(
             axes=(coordinate_axis(SITE, ("a", "b")), coordinate_axis(SITE, ("b", "a"))),
