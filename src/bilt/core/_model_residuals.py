@@ -27,6 +27,9 @@ def scalar_polynomial_residuals(
     groups: dict[Dimension, list[tuple[str, Polynomial]]] = {}
     skipped: dict[str, str] = {}
     for name, component in implementation._components.items():  # noqa: SLF001
+        if name in implementation._gradient_equation_names:  # noqa: SLF001
+            skipped[name] = "Gradient-derived equation is not independent verification evidence."
+            continue
         if not isinstance(component, BasicEquation) or component.__bilt_sub_systems__:
             skipped[name] = "Not a direct primitive equation."
             continue
@@ -45,6 +48,9 @@ def scalar_polynomial_residuals(
                 continue
             if dimension is not None and actual != dimension:
                 continue
+            # Check both sides before normalising their difference.
+            as_polynomial(tree.left, max_degree=max_degree, max_terms=max_terms)
+            as_polynomial(tree.right, max_degree=max_degree, max_terms=max_terms)
             polynomial = as_polynomial(residual, max_degree=max_degree, max_terms=max_terms)
         except (BiltDimensionalityError, NotImplementedError, PolynomialAnalysisError) as error:
             skipped[name] = str(error)

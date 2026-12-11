@@ -119,3 +119,21 @@ for the separate proof method and budgets.
 For reusable properties independent of field names, see [physical theories](physical-theories.md).
 The [elastic rod](verified-elastic-rod.md) combines several properties,
 deliberate errors and a spatial solve.
+
+## Soundness and scope
+
+Verification is conditional on the declared physical applicability,
+independent coordinates and explicit domain assumptions. A proof of a
+necessary property is not a proof that the entire model is physically
+correct or has a feasible solution. For example, consistently scaling
+both Newtonian particle kinetic energy and momentum by the same factor
+satisfies the current mechanics properties but gives incorrect magnitudes.
+Additional constitutive expectations are needed to detect this case.
+
+Gradient-derived equations are not currently independent verification
+evidence: a fixed-boundary gradient is resolved into an ordinary equation
+for solving, but its source provenance is retained for verification.
+Scalar property expansion conservatively excludes implementations with
+these equations; conservation discovery skips the gradient-derived rows.
+Point and local-coordinate certificates require complete supported
+equation coverage. These restrictions do not affect numerical solving.

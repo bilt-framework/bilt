@@ -48,6 +48,9 @@ def expand_property_quantities(
     if not (set(quantities) | boundary) <= implementation.system.__bilt_port_declarations__.keys():
         msg = "Property expansion requires declared interface quantities."
         raise ValueError(msg)
+    if implementation._gradient_equation_names:  # noqa: SLF001
+        msg = "Independent property verification does not yet support gradient-derived equations."
+        raise PolynomialAnalysisError(msg)
     components = implementation._components  # noqa: SLF001
     declarations = implementation._port_declarations  # noqa: SLF001
     if any(

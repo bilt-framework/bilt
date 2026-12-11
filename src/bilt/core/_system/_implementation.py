@@ -32,6 +32,7 @@ from bilt.core._system._partial_execution import execute_partial_plan
 from bilt.core._system._partial_planning import plan_partial_inputs
 from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.core._tensors._tensors import _TensorBase
+from bilt.symbolic._differential import has_deferred_gradient
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
@@ -83,6 +84,12 @@ class Implementation:
         sub_systems = _build_sub_system_constituents(named_components, internal)
         _validate_sub_systems(named_components, internal, sub_systems)
         check_dimensional_consistency(system, (named_components | sub_systems).values())
+        # Preserve source provenance before fixed-boundary gradients are resolved.
+        self._gradient_equation_names = frozenset(
+            name
+            for name, component in named_components.items()
+            if isinstance(component, BasicEquation) and has_deferred_gradient(component.__bilt_equation_tree__)
+        )
         self._components: types.MappingProxyType[str, BiltModelConstituent] = types.MappingProxyType(
             resolve_deferred_gradients(named_components | sub_systems)
         )
