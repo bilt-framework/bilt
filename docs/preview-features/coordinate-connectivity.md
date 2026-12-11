@@ -213,3 +213,19 @@ initial implementation supports scalar and one-axis layouts only. Assembly
 and validation are host-side; this path is not end-to-end JIT compiled.
 Transforms, nested systems, unresolved automatic gradients, nonlinear unknowns,
 and sparse execution remain unsupported.
+
+
+## Integrated spatial example
+
+The engineering examples workspace includes an energy-derived fixed-end
+elastic rod (`packages/examples/src/examples/elastic_rod.py`). The same
+three equations apply at all resolutions: relative gather for extension,
+local `grad` of quadratic elastic energy for force, and grouped summation
+for nodal equilibrium. Partial inputs prescribe the endpoint displacements
+and interior loads; the incidence planner discovers the unknown coordinates
+and the existing linear backend solves them.
+
+The accompanying tests compare the result with the analytical displacement,
+element force, reactions and global force balance at 4, 16 and 64 elements
+on Python and JAX. This is a bounded demonstration of coordinate connectivity,
+not a general PDE or finite-element solver.
