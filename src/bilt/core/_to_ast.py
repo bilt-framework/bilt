@@ -2,7 +2,7 @@ import ast
 import typing
 
 from bilt.symbolic import _atoms as ops
-from bilt.symbolic._atoms import AxisType, FloatType, IntType, QuantityType, SymbolType
+from bilt.symbolic._atoms import AxisType, CoordinateType, FloatType, IntType, QuantityType, SymbolType
 from bilt.symbolic._isolation._errors import BiltUnsupportedIsolationError
 
 if typing.TYPE_CHECKING:
@@ -25,6 +25,7 @@ MIN_INTRINSIC_NAME = "__bilt_min__"
 MAX_INTRINSIC_NAME = "__bilt_max__"
 PROD_INTRINSIC_NAME = "__bilt_prod__"
 
+GROUP_SUM_INTRINSIC_NAME = "__bilt_group_sum__"
 ISEL_INTRINSIC_NAME = "__bilt_isel__"
 WHERE_INTRINSIC_NAME = "__bilt_where__"
 MASK_AND_INTRINSIC_NAME = "__bilt_mask_and__"
@@ -73,6 +74,9 @@ def _tree_to_ast_expr(tree: Tree) -> ast.expr:
     """Convert a symbolic tree to Python AST."""
     if tree.is_leaf:
         return _leaf_to_ast(tree)
+
+    if tree.head is ops.GROUP_SUM:
+        return _grouped_sum_to_ast(tree)
 
     if tree.head in _REDUCTION_INTRINSICS:
         return _reduction_to_ast(tree, _REDUCTION_INTRINSICS[tree.head])
@@ -201,6 +205,23 @@ def _reduction_to_ast(
     )
 
 
+def _grouped_sum_to_ast(tree: Tree) -> ast.Call:
+    value, axis, metadata = tree.args
+    positions, target, size = typing.cast("tuple[tuple[int, ...], int, int]", metadata.head.value)
+    return ast.Call(
+        func=ast.Name(id=GROUP_SUM_INTRINSIC_NAME, ctx=ast.Load()),
+        args=[
+            _tree_to_ast_expr(value),
+            ast.Tuple(elts=[ast.Constant(value=position) for position in positions], ctx=ast.Load()),
+        ],
+        keywords=[
+            ast.keyword(arg="axis", value=ast.Constant(value=typing.cast("int", axis.head.value))),
+            ast.keyword(arg="target_axis", value=ast.Constant(value=target)),
+            ast.keyword(arg="size", value=ast.Constant(value=size)),
+        ],
+    )
+
+
 def _isel_to_ast(tree: Tree) -> ast.expr:
     value_tree, axis_tree, selector_tree = tree.args
 
@@ -209,6 +230,16 @@ def _isel_to_ast(tree: Tree) -> ast.expr:
         raise BiltUnsupportedIsolationError(message)
 
     axis = typing.cast("int", axis_tree.head.value)
+
+    if selector_tree.is_leaf and selector_tree.head.atom_type is CoordinateType:
+        positions, target_axis = typing.cast("tuple[tuple[int, ...], int]", selector_tree.head.value)
+        call = isel_intrinsic_ast(
+            _tree_to_ast_expr(value_tree),
+            ast.Tuple(elts=[ast.Constant(value=position) for position in positions], ctx=ast.Load()),
+            axis,
+        )
+        call.keywords.append(ast.keyword(arg="target_axis", value=ast.Constant(value=target_axis)))
+        return call
 
     return isel_intrinsic_ast(
         _tree_to_ast_expr(value_tree),

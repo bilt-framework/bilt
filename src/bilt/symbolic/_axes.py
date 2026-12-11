@@ -37,6 +37,22 @@ class CoordinateAxis:
         return len(self.coordinates)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class CoordinateSelection:
+    """Internal immutable snapshot of a literal coordinate-valued tensor.
+
+    The source axis is supplied to sel(). Repeated references are permitted.
+    The result axis must be bound with exactly one coordinate per reference.
+    """
+
+    axis: Axis
+    references: tuple[Coordinate, ...]
+    labels: CoordinateAxis | None = None
+
+
+type CoordinateSelector = Coordinate | CoordinateSelection
+
+
 def axis(name: str) -> Axis:
     """Create a named symbolic axis."""
     return Axis(name)
