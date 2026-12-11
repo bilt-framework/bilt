@@ -83,6 +83,17 @@ class PropertyMatch:
         return "missing" if self.missing else "matched"
 
 
+def quantity_candidates(
+    kind: QuantityKind, declarations: Mapping[str, PortDeclaration], scope: frozenset[str]
+) -> tuple[str, ...]:
+    """Find exact semantic matches; the caller validates the scope."""
+    return tuple(
+        name
+        for name in sorted(scope)
+        if declarations[name].quantity_kind == kind and declarations[name].dimensionality == kind.dimension
+    )
+
+
 def match_property(
     template: MathematicalProperty[QuantityKind],
     declarations: Mapping[str, PortDeclaration],
@@ -106,11 +117,7 @@ def match_property(
     ambiguous: dict[QuantityKind, tuple[str, ...]] = {}
 
     def select(kind: QuantityKind) -> str:
-        candidates = tuple(
-            name
-            for name in sorted(scope)
-            if declarations[name].quantity_kind == kind and declarations[name].dimensionality == kind.dimension
-        )
+        candidates = quantity_candidates(kind, declarations, scope)
         if not candidates:
             missing[kind] = None
             return ""
