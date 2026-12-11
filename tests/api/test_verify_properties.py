@@ -62,3 +62,43 @@ def test_context_opt_in_and_empty_report() -> None:
         report = verify_properties(model, (NonNegative("e"),), independent=BOUNDARY, assumptions={"m": "nonnegative"})
         assert report.all_proven
         assert not verify_properties(model, (), independent=BOUNDARY).all_proven
+
+
+def test_opt_in_counterexample_retains_symbolic_result() -> None:
+    model = Implementation(Particle, [energy, momentum])
+    report = verify_properties(
+        model, PROPERTIES, independent=BOUNDARY, assumptions={"m": "nonnegative"}, counterexamples=True, preview=True
+    )
+    assert tuple(result.status for result in report.results) == ("disproven", "proven", "proven")
+    result = report.results[0]
+    assert result.symbolic_status == "different"
+    assert result.counterexample is not None
+    assert result.counterexample.validation is not None
+    assert result.counterexample.validation.status == "violated"
+    assert result.source_equations == frozenset({"energy", "momentum"})
+    assert report.results[1].counterexample is None
+
+
+def test_limited_search_preserves_formal_mismatch() -> None:
+    report = verify_properties(
+        Implementation(Particle, [energy, momentum]),
+        PROPERTIES,
+        independent=BOUNDARY,
+        assumptions={"m": "nonnegative"},
+        counterexamples=True,
+        max_counterexample_points=1,
+        preview=True,
+    )
+    result = report.results[0]
+    assert result.status == "different"
+    assert result.counterexample is not None
+    assert result.counterexample.status == "unknown"
+    assert result.counterexample.examined == 1
+    assert not result.counterexample.exhausted
+
+
+def test_default_does_not_search() -> None:
+    report = verify_properties(
+        Implementation(Particle, [energy, momentum]), PROPERTIES, independent=BOUNDARY, preview=True
+    )
+    assert all(result.counterexample is None for result in report.results)

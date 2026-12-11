@@ -128,6 +128,10 @@ Call `verify(implementation, theory=..., scope=..., independent=..., assertions=
 The experimental `bilt.physics.mechanics` library provides
 `newtonian_mechanics` and `linear_elasticity`.
 
+Pass `counterexamples=True` to search unresolved matched properties for
+validated conditional violations. Unmatched or inapplicable properties are
+not searched. The search result is retained in `result.verification.counterexample`.
+
 The report retains every theory property. In addition to the
 [ordinary verification statuses](property-declarations.md), it can report:
 

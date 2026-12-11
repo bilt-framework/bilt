@@ -121,3 +121,33 @@ def test_preview_required() -> None:
             independent=BOUNDARY,
             assertions=ASSERTIONS,
         )
+
+
+def test_theory_counterexample_is_opt_in() -> None:
+    report = verify(
+        Implementation(Particle, [wrong_energy, momentum]),
+        theory=newtonian_mechanics,
+        scope=SCOPE,
+        independent=BOUNDARY,
+        assertions=ASSERTIONS,
+        counterexamples=True,
+        preview=True,
+    )
+    result = report.results[0]
+    assert result.status == "disproven"
+    assert result.verification is not None
+    assert result.verification.counterexample is not None
+    assert result.verification.counterexample.status == "disproven"
+
+
+def test_unresolved_applicability_does_not_search() -> None:
+    report = verify(
+        Implementation(Particle, [wrong_energy, momentum]),
+        theory=newtonian_mechanics,
+        scope=SCOPE,
+        independent=BOUNDARY,
+        assertions={},
+        counterexamples=True,
+        preview=True,
+    )
+    assert all(result.status == "unknown" and result.verification is None for result in report.results)
