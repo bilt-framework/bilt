@@ -62,8 +62,8 @@ def extract_supported_linear_block(block: PlanBlock) -> LinearBlock | LinearOper
             message = "Linear operator blocks require binary equalities and declared outputs."
             raise BiltLinearBlockError(message)
         try:
-            _validate_linear(tree.left, frozenset(unknowns))
-            _validate_linear(tree.right, frozenset(unknowns))
+            validate_linear_operator(tree.left, frozenset(unknowns))
+            validate_linear_operator(tree.right, frozenset(unknowns))
         except AffineAnalysisError as error:
             message = f"Cannot extract supported linear tensor operators for {equation.__bilt_name__!r}."
             raise BiltLinearBlockError(message) from error
@@ -85,8 +85,8 @@ def extract_supported_qualified_block(block: QualifiedBlock) -> LinearBlock | Li
             message = f"Qualified linear operator row {row.label!r} is not a binary equality."
             raise BiltLinearBlockError(message)
         try:
-            _validate_linear(tree.left, frozenset(block.unknowns))
-            _validate_linear(tree.right, frozenset(block.unknowns))
+            validate_linear_operator(tree.left, frozenset(block.unknowns))
+            validate_linear_operator(tree.right, frozenset(block.unknowns))
         except AffineAnalysisError as error:
             message = f"Cannot extract supported linear tensor operators for {row.label!r}."
             raise BiltLinearBlockError(message) from error
@@ -100,21 +100,21 @@ def _depends(tree: Tree, symbols: frozenset[str]) -> bool:
     )
 
 
-def _validate_linear(tree: Tree, symbols: frozenset[str]) -> None:
+def validate_linear_operator(tree: Tree, symbols: frozenset[str]) -> None:
     if not _depends(tree, symbols) or tree.is_leaf:
         return
     if tree.head in (ADD, NEG):
         for child in tree.args:
-            _validate_linear(child, symbols)
+            validate_linear_operator(child, symbols)
         return
     if tree.head is MUL:
         dependent = [child for child in tree.args if _depends(child, symbols)]
         if len(dependent) == 1:
-            _validate_linear(dependent[0], symbols)
+            validate_linear_operator(dependent[0], symbols)
             return
     if tree.head in (SUM, MEAN, ISEL, SEL, GROUP_SUM) and not any(_depends(child, symbols) for child in tree.args[1:]):
         _validate_selection(tree)
-        _validate_linear(tree.args[0], symbols)
+        validate_linear_operator(tree.args[0], symbols)
         return
     message = f"Unsupported unknown-dependent linear operator: {tree!s}."
     raise AffineAnalysisError(message)
