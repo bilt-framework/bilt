@@ -7,7 +7,7 @@ from bilt.units._protocols import Quantity
 if typing.TYPE_CHECKING:
     import numpy as np
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis
     from bilt.symbolic._domains import Domain
     from bilt.units._units import Unit
 
@@ -20,6 +20,9 @@ class _Tensorial(typing.Protocol):
 
     @property
     def domain(self) -> Domain: ...
+
+    @property
+    def coordinate_axes(self) -> tuple[CoordinateAxis, ...]: ...
 
     @property
     def shape(self) -> tuple[int, ...]: ...
