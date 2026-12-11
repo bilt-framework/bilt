@@ -19,7 +19,7 @@ def test_negative_energy_has_sign_admissible_witness() -> None:
     )
     assert search.witness is not None
     assert search.witness.coordinates == (("m", Fraction(2)), ("v", Fraction(3)))
-    assert search.witness.residual == -9
+    assert search.witness.residual == Fraction(-9)
     assert search.examined == 1
 
 
@@ -33,7 +33,7 @@ def test_nonzero_identity_residual_is_exact() -> None:
     )
     assert search.witness is not None
     assert search.witness.residual == Fraction(1, 9)
-    assert search.examined == 2
+    assert search.examined == len((0, 1))
 
 
 def test_budget_is_distinct_from_exhaustion() -> None:
@@ -54,7 +54,7 @@ def test_exhausted_grid_does_not_prove_property() -> None:
     )
     assert search.witness is None
     assert search.exhausted
-    assert search.examined == 2
+    assert search.examined == len((0, 1))
 
 
 def test_empty_filtered_grid_and_constant_residual() -> None:
