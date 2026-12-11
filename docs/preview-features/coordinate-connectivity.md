@@ -29,6 +29,32 @@ labels supplied by a mapping tensor.
 
 Opt-in is needed only for mapping construction, not for evaluating a model
 with an already constructed labelled tensor. Ordinary tensor construction,
-positional selection and reductions remain unchanged. This increment does
-not add tensor-valued selectors, grouped sums, relative coordinate offsets
-or partial tensor inputs.
+positional selection and reductions remain unchanged. Grouped sums, relative coordinate offsets and partial tensor inputs are not supported.
+
+## Coordinate gather
+
+With `preview("coordinate_connectivity")` enabled at equation definition,
+`x.sel(source_axis, references)` accepts a captured one-dimensional tensor of
+coordinate labels on a distinct result axis. Each result coordinate selects
+one source coordinate; repeated references are allowed. Both axes must be
+bound before evaluation. The operation retains other axes and is lowered to
+a gather, not a dense connectivity matrix.
+
+```python exec="off"
+from bilt import Tensor, axis, equation, preview, tensor
+
+node = axis("node")
+element = axis("element")
+left = tensor(["n0", "n1"], over=element)
+
+with preview("coordinate_connectivity"):
+
+    @equation
+    def gather(u: Tensor, selected: Tensor) -> bool:
+        return selected == u.sel(node, left)
+```
+
+The reference tensor is fixed at tracing time. Its labels must resolve
+against the bound source coordinates; the result axis must have one
+coordinate per reference. The traced equation can be evaluated outside
+the preview context. Runtime topology and same-axis shifts are unsupported.
