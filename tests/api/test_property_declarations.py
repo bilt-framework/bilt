@@ -7,8 +7,8 @@ from bilt.units import joule
 from bilt.units.dimensions import ENERGY
 from bilt.verification.properties import BoundaryValue, DifferentialIdentity, NonNegative, QuantityKind
 
+Kinetic = Annotated[Quantity, QuantityKind("mechanics.kinetic_energy", ENERGY)]
 KINETIC = QuantityKind("mechanics.kinetic_energy", ENERGY)
-Kinetic = Annotated[Quantity, ENERGY, KINETIC]
 Energy = Annotated[Quantity, ENERGY]
 
 
