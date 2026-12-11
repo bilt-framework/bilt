@@ -32,7 +32,9 @@ type MathematicalProperty[T] = (
 )
 
 
-def map_property[T, U](template: MathematicalProperty[T], bind: Callable[[T], U]) -> MathematicalProperty[U]:
+def map_property[T, U](  # noqa: PLR0911
+    template: MathematicalProperty[T], bind: Callable[[T], U]
+) -> MathematicalProperty[U]:
     """Replace every selector, preserving the property's mathematical meaning."""
     if isinstance(template, DifferentialIdentity):
         return DifferentialIdentity(
