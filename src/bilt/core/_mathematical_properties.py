@@ -9,7 +9,6 @@ and the binding of selectors to actual quantities belong to a separate layer.
 from dataclasses import dataclass
 from fractions import Fraction
 
-
 type ExactValue = int | Fraction
 
 
