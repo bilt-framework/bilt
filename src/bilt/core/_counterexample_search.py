@@ -80,7 +80,9 @@ def search_counterexample(
         searches = () if result.search is None else (result.search,)
         reason = result.reason
     else:
-        properties = search_property_witnesses(verification, candidates=candidates, max_points=max_points, accept=accept)
+        properties = search_property_witnesses(
+            verification, candidates=candidates, max_points=max_points, accept=accept
+        )
         searches = tuple(search for _, search in properties.searches)
         reason = properties.reason
     examined = sum(search.examined for search in searches)
