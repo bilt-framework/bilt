@@ -44,6 +44,7 @@ nav = [
         { "Tensors" = "api/tensors.md" },
         { "Backends" = "api/backends.md" },
         { "Preview features" = "api/preview.md" },
+        { "Conservation verification (preview)" = "api/conservation-verification.md" },
         { "Symbolic differentiation (preview)" = "api/symbolic-derivatives.md" },
     ] },
 
