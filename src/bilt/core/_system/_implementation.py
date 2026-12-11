@@ -8,7 +8,11 @@ import dataclasses
 import types
 import typing
 
-from bilt.core._deferred_gradients import has_model_dependent_gradient, needs_gradient_boundary, resolve_deferred_gradients
+from bilt.core._deferred_gradients import (
+    has_model_dependent_gradient,
+    needs_gradient_boundary,
+    resolve_deferred_gradients,
+)
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
