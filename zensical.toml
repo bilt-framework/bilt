@@ -46,12 +46,17 @@ nav = [
     ] },
 
     { "Preview features" = [
-        { "Overview and opt-in" = "preview-features/index.md" },
-        { "Coordinate connectivity" = "preview-features/coordinate-connectivity.md" },
-        { "Conservation verification" = "preview-features/conservation-verification.md" },
-        { "Mathematical property declarations" = "preview-features/property-declarations.md" },
+        { "Overview" = "preview-features/index.md" },
         { "Symbolic differentiation" = "preview-features/symbolic-derivatives.md" },
-        { "Worked example: verifying an elastic rod" = "preview-features/verified-elastic-rod.md" },
+        { "Spatial and network modelling" = "preview-features/coordinate-connectivity.md" },
+        { "Mathematical verification" = [
+            { "Verifying mathematical properties" = "preview-features/property-declarations.md" },
+            { "Verifying conservation laws" = "preview-features/conservation-verification.md" },
+            { "Physical theories" = "preview-features/physical-theories.md" },
+        ] },
+        { "Worked examples" = [
+            { "Energy-based elastic rod" = "preview-features/verified-elastic-rod.md" },
+        ] },
     ] },
 
     { "Tools and configuration" = [

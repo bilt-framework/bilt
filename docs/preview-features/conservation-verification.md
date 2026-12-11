@@ -1,11 +1,16 @@
-# Conservation verification (preview)
+# Verifying conservation laws (preview)
 
-Bilt can discover dimensionally homogeneous scalar polynomial consequences of
-ordinary model equations and prove independently specified expected boundary
-laws using exact rational combinations of their residuals. Enable the
-`mathematical_verification` [preview](index.md).
+Check whether an expected conservation law follows from model equations,
+without running a simulation. Bilt can also discover candidate relationships
+between boundary quantities and assess a law at a numerical operating point.
+Enable `mathematical_verification` with a preview context or `preview=True`.
 
 ## Example: electrothermal energy balance
+
+Electrical input power should equal useful heat plus heat loss. An
+incorrect heat-loss equation can preserve dimensions but violate energy
+conservation. The example discovers relationships, checks the expected law
+and evaluates its residual for both models.
 
 ```python exec="on" source="above"
 from typing import Annotated
@@ -66,45 +71,58 @@ with preview("mathematical_verification"):
     )
 ```
 
-The expected law is not inserted into either model. Both models are
-dimensionally consistent; the second underreports the heat loss.
+The expected law is independent of the equations. The correct model has an
+exact conservation proof; the incorrect model has a 100 W imbalance at
+the chosen operating point.
 
-## API
+## Three ways to check a model
 
-- `discover_conservation(implementation, dimension=None, boundary_ports=None, preview=False)`
-  reports candidate identities, boundary fields and skipped equations. Each
-  balance has a dimension and an exact identity with polynomial coefficients
-  and source-equation weights. By default the boundary contains dimensioned,
-  relative scalar-compatible interface fields; specify a subset to eliminate
-  internal ports.
-- `verify_conservation(discovery, dimension=..., coefficients=..., preview=False)`
-  checks an expected law against the discovered span. Monomial keys are tuples
-  of field names (repetition represents powers); coefficients must be integers
-  or Fractions. The certificate is a mapping of source equation names to exact
-  weights multiplying their original left-minus-right residuals. Status is
-  `proven` or `unproven`.
-- `assess_expected_conservation(verification, inputs, observations=None, compute_missing=True, preview=False)`
-  checks the expected law at an operating point, including when unproven.
-  Computed, input and observation provenance is reported. Observations are
-  not passed into the solver. Set `compute_missing=False` for a no-solve
-  assessment. Status is `satisfied`, `violated` or `unavailable`.
+| API | Purpose | Result |
+| --- | --- | --- |
+| `discover_conservation` | Find candidate identities between selected boundary fields | Identities, equation weights, skipped equations |
+| `verify_conservation` | Check whether an expected identity follows from the discovered relationships | `proven` or `unproven` |
+| `assess_expected_conservation` | Evaluate an expected law at supplied or computed values | `satisfied`, `violated` or `unavailable` |
 
-## Scope
+### API details
 
-This first slice uses constant rational combinations of same-dimension
-polynomial residuals from direct primitive equalities. It does not search
-arbitrary polynomial multipliers or infer the physical boundary, signs,
-or missing physical laws. Candidate identities are not necessarily conservation
-laws. Float literals are interpreted using their stored decimal spelling.
-Proofs are conditional on the original equations and their domains of
-definition, not a proof of existence of a feasible operating point.
+- `discover_conservation(implementation, dimension=None, boundary_ports=None, preview=False)`:
+  select the physical dimension and boundary fields, or use the default
+  dimensioned, relative scalar-compatible fields. Select a boundary to
+  eliminate internal fields.
+- `verify_conservation(discovery, dimension=..., coefficients=..., preview=False)`:
+  coefficient keys are tuples of field names; repetition represents powers.
+  Coefficients must be integers or Fractions. The certificate gives exact
+  weights for the original equation residuals (left minus right).
+- `assess_expected_conservation(verification, inputs, observations=None, compute_missing=True, preview=False)`:
+  distinguish supplied, observed and computed values. Observations are not
+  passed into the solver. Set `compute_missing=False` to assess without solving.
 
-Limits include polynomial degree four, 256 terms per polynomial and 32
-equations per dimension group. Unsupported components, dimensionful
-coefficients, absolute quantities, explicit tensor domains and budget
-exclusions are reported; pointwise quantity annotations are scalar-compatible
-but numerical assessment supports scalar values only. No recursive subsystem
-analysis, transient balances, lifted bond certificates or general polynomial
-ideal membership in this preview. Failure to prove does not disprove the law;
-a numerical check does not establish a symbolic proof or independently
-validate every equation.
+For signed sums of named quantities, see also the `Conservation` declaration
+in [verifying mathematical properties](property-declarations.md).
+
+## How the proof works
+
+Bilt combines polynomial equation residuals of the same physical dimension
+using exact rational weights. The resulting certificate proves that the
+expected law follows from the equations. Float literals are interpreted using
+their stored decimal spelling. Candidate identities are not automatically
+physical conservation laws: the modeller selects the boundary and signs.
+
+## Supported cases and limitations
+
+The method supports direct scalar-compatible polynomial equalities, with
+degree up to four, 256 terms per polynomial and 32 equations per dimension
+group. Unsupported components, dimensionful coefficients, absolute quantities,
+explicit tensor domains and budget exclusions are reported. Numerical
+assessment is scalar only.
+
+The verifier does not prove conservation across subsystems or tensor
+connectivity, handle transient balances automatically, or search arbitrary
+polynomial multipliers. A proof assumes the original equations hold where
+defined; it does not establish a feasible solution exists.
+
+An unproven law is not necessarily false. A numerical check and a symbolic
+proof are distinct kinds of evidence.
+
+See the [elastic rod](verified-elastic-rod.md) for local conservation checks
+combined with other mathematical properties.

@@ -179,7 +179,16 @@ def test_preview_features_are_separate_from_stable_api() -> None:
     config = tomllib.loads((ROOT / "zensical.toml").read_text(encoding="utf-8"))
     navigation = {key: value for section in config["project"]["nav"] for key, value in section.items()}
     stable_pages = {page for item in navigation["API reference"] for page in item.values()}
-    preview_pages = {page for item in navigation["Preview features"] for page in item.values()}
+
+    def pages(items: list[dict[str, object]]) -> Iterator[str]:
+        for item in items:
+            for value in item.values():
+                if isinstance(value, str):
+                    yield value
+                elif isinstance(value, list):
+                    yield from pages(value)
+
+    preview_pages = set(pages(navigation["Preview features"]))
     assert all(page.startswith("api/") for page in stable_pages)
     assert all(page.startswith("preview-features/") for page in preview_pages)
     assert preview_pages == {path.relative_to(DOCS).as_posix() for path in (DOCS / "preview-features").glob("*.md")}
