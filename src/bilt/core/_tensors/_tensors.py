@@ -464,7 +464,9 @@ def tensor(
         if not isinstance(values, collections.abc.Mapping):
             message = "Partial tensor construction requires a mapping of coordinate labels to scalar values."
             raise BiltTensorDomainError(message)
-        partial_domain = domain if domain is not None else _domain_from_over(over) if over is not None else Domain.scalar()
+        partial_domain = (
+            domain if domain is not None else _domain_from_over(over) if over is not None else Domain.scalar()
+        )
         return _partial_tensor(values, partial_domain, unit)
 
     if isinstance(values, collections.abc.Mapping):

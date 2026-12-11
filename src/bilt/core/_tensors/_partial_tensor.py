@@ -31,8 +31,10 @@ class PartialTensor:
             ):
                 message = "Partial tensor keys must be supported finite coordinate labels."
                 raise BiltTensorDomainError(message)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or (
-                isinstance(value, float) and not math.isfinite(value)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or (isinstance(value, float) and not math.isfinite(value))
             ):
                 message = "Partial tensor values must be finite real scalars."
                 raise BiltTensorDomainError(message)
