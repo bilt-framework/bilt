@@ -6,7 +6,7 @@ from bilt.symbolic._errors import BiltAtomMutationError
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, CoordinateSelector
     from bilt.units import Dimension
 
 __all__ = [
@@ -15,6 +15,7 @@ __all__ = [
     "EQUALS",
     "GREATER_THAN",
     "GREATER_THAN_OR_EQUALS",
+    "GROUP_SUM",
     "INV",
     "ISEL",
     "LESS_THAN",
@@ -178,7 +179,7 @@ def axis(value: int) -> Atom:
     return Atom(AxisType, value)
 
 
-def coordinate(value: Coordinate) -> Atom:
+def coordinate(value: CoordinateSelector) -> Atom:
     return Atom(CoordinateType, value)
 
 
@@ -199,6 +200,7 @@ MASK_NOT = Atom(OpType, "mask_not")
 
 MEAN = Atom(ReductionOpType, "mean")
 SUM = Atom(ReductionOpType, "sum")
+GROUP_SUM = Atom(ReductionOpType, "group_sum")
 MIN = Atom(ReductionOpType, "min")
 MAX = Atom(ReductionOpType, "max")
 PROD = Atom(ReductionOpType, "prod")

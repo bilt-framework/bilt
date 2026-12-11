@@ -4,9 +4,23 @@ import typing
 import numpy as np
 import pytest
 
-from bilt import Quantity, QuantityTensor, Tensor, tensor
+from bilt import (
+    JAX_BACKEND,
+    PYTHON_BACKEND,
+    Implementation,
+    Interface,
+    Quantity,
+    QuantityTensor,
+    Tensor,
+    coordinate_axis,
+    equation,
+    field,
+    preview,
+    system,
+    tensor,
+)
 from bilt.core._tensors._tensors import _QuantityTensor, _Tensor
-from bilt.errors import BiltDimensionalityError, BiltTensorDomainError, BiltUnitError
+from bilt.errors import BiltDimensionalityError, BiltPreviewError, BiltTensorDomainError, BiltUnitError
 from bilt.symbolic._axes import axis
 from bilt.symbolic._domains import domain
 from bilt.units import (
@@ -20,6 +34,9 @@ from bilt.units import (
     meter,
     second,
 )
+
+if typing.TYPE_CHECKING:
+    from bilt._backend import Backend
 
 
 def test_scalar_tensor() -> None:
@@ -279,3 +296,48 @@ def test_quantity_tensor_preserves_concrete_type_and_rejects_missing_unit() -> N
 
     with pytest.raises(BiltUnitError, match="requires a physical unit"):
         dataclasses.replace(concrete, unit=typing.cast("Unit", None))
+
+
+NODE = axis("node")
+
+
+@system
+class Addition(metaclass=Interface):
+    a: Tensor = field()
+    b: Tensor = field()
+    result: Tensor = field()
+
+
+@equation
+def addition(a: Tensor, b: Tensor, result: Tensor) -> bool:
+    return result == a + b
+
+
+def test_mapping_preserves_labels_and_units() -> None:
+    with preview("coordinate_connectivity"):
+        value = tensor({"left": 2.0, "right": 3.0}, over=NODE) * meter
+    assert value.coordinate_axes == (coordinate_axis(NODE, ("left", "right")),)
+    assert value.value.coordinate_axes == value.coordinate_axes
+    assert value.unit == meter
+
+
+@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
+def test_named_inputs_align_by_label(backend: Backend) -> None:
+    with preview("coordinate_connectivity"):
+        a = tensor({"left": 2.0, "right": 3.0}, over=NODE)
+        b = tensor({"right": 10.0, "left": 20.0}, over=NODE)
+    with backend, Implementation(Addition, [addition]):
+        result = Addition(a=a, b=b).result
+    assert result.coordinate_axes == (coordinate_axis(NODE, ("left", "right")),)
+    np.testing.assert_allclose(result.values, [22.0, 13.0])
+
+
+def test_mapping_requires_one_axis() -> None:
+    with preview("coordinate_connectivity"), pytest.raises(BiltTensorDomainError, match="exactly one axis"):
+        tensor({"left": 2.0}, over=(NODE, axis("case")))
+
+
+def test_mapping_requires_preview() -> None:
+    with pytest.raises(BiltPreviewError, match="coordinate_connectivity"):
+        tensor({"left": 2.0}, over=NODE)
+    assert tensor([2.0], over=NODE).coordinate_axes == ()

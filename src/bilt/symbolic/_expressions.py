@@ -1,7 +1,11 @@
+import datetime as dt
 import typing
 
+from bilt._preview import require_preview
+from bilt.core._tensors._protocols import Tensor
 from bilt.symbolic._atoms import (
     ADD,
+    GROUP_SUM,
     INV,
     MUL,
     NEG,
@@ -10,6 +14,7 @@ from bilt.symbolic._atoms import (
     IntType,
     SymbolType,
 )
+from bilt.symbolic._axes import CoordinateSelection
 from bilt.symbolic._errors import BiltSymbolicConversionError, BiltUnknownPortError
 from bilt.symbolic._tree import (
     Tree,
@@ -21,6 +26,7 @@ from bilt.symbolic._tree import (
     max_tree,
     mean_tree,
     min_tree,
+    named_axis_tree,
     prod_tree,
     quantity_tree,
     relation_tree,
@@ -36,7 +42,7 @@ from bilt.units._units import BASE_UNIT_SYSTEM
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, Coordinate, CoordinateSelector
 
 __all__ = [
     "Expr",
@@ -233,9 +239,20 @@ class TensorExpr(Expr):
         """Return the symbolic mean over an axis."""
         return TensorExpr(mean_tree(self.tree, axis))
 
-    def sum(self, axis: Axis) -> TensorExpr:
-        """Return the symbolic sum over an axis."""
-        return TensorExpr(sum_tree(self.tree, axis))
+    def sum(self, axis: Axis, *, group_by: Tensor | None = None, into: Axis | None = None) -> TensorExpr:
+        """Sum along an axis, optionally grouping by known coordinate references."""
+        if group_by is None and into is None:
+            return TensorExpr(sum_tree(self.tree, axis))
+        require_preview("coordinate_connectivity")
+        if group_by is None or into is None:
+            message = "Grouped sum requires both group_by and into."
+            raise BiltSymbolicConversionError(message)
+        selector = _literal_selector(group_by)
+        if not isinstance(selector, CoordinateSelection) or selector.axis != axis or into == axis:
+            message = "Grouped sum requires a reference tensor over the reduced axis and a distinct result axis."
+            raise BiltSymbolicConversionError(message)
+        mapping = CoordinateSelection(into, selector.references, selector.labels)
+        return TensorExpr(Tree(GROUP_SUM, (self.tree, named_axis_tree(axis), coordinate_tree(mapping))))
 
     def min(self, axis: Axis) -> TensorExpr:
         """Return the symbolic minimum over an axis."""
@@ -253,15 +270,27 @@ class TensorExpr(Expr):
         """Select a position along a symbolic axis."""
         return TensorExpr(isel_tree(self.tree, axis, as_tree(index)))
 
-    def sel(self, axis: Axis, coordinate: Coordinate) -> TensorExpr:
-        """Select a coordinate along a symbolic axis."""
-        return TensorExpr(
-            sel_tree(
-                self.tree,
-                axis,
-                coordinate_tree(coordinate),
-            )
-        )
+    def sel(self, axis: Axis, coordinate: Coordinate | Tensor) -> TensorExpr:
+        """Select a literal label or a captured tensor of coordinate labels."""
+        return TensorExpr(sel_tree(self.tree, axis, coordinate_tree(_literal_selector(coordinate))))
+
+
+def _literal_selector(coordinate: Coordinate | Tensor) -> CoordinateSelector:
+    """Freeze topology metadata without retaining a mutable array in the tree."""
+    if isinstance(coordinate, Tensor):
+        require_preview("coordinate_connectivity")
+        if coordinate.ndim != 1:
+            message = "Coordinate selection currently requires a one-dimensional tensor."
+            raise BiltSymbolicConversionError(message)
+        labels = tuple(coordinate.values.tolist())
+        if not all(isinstance(label, (str, int, float, dt.date)) for label in labels):
+            message = "Selector tensor values must be supported coordinate labels."
+            raise BiltSymbolicConversionError(message)
+        return CoordinateSelection(coordinate.domain.axes[0], labels, next(iter(coordinate.coordinate_axes), None))
+    if isinstance(coordinate, (str, int, float, dt.date)):
+        return coordinate
+    message = "sel requires a literal coordinate or captured coordinate-valued tensor."
+    raise BiltSymbolicConversionError(message)
 
 
 class SubSystemExpr:

@@ -9,6 +9,7 @@ channel.
 
 | Feature name | APIs | Scope and examples |
 | --- | --- | --- |
+| `coordinate_connectivity` | Mapping-based `tensor`, tensor-valued `sel`, grouped `sum` | [Coordinate connectivity](tensors.md#coordinate-connectivity-preview) |
 | `mathematical_verification` | `discover_conservation`, `verify_conservation`, `assess_expected_conservation` | [Scalar conservation verification](conservation-verification.md) |
 | `symbolic_differentiation` | `grad`, `jacobian`, `hessian` | [Local symbolic partial derivatives](symbolic-derivatives.md) |
 

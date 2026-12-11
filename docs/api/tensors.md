@@ -99,9 +99,9 @@ Both select one element along an axis and remove that axis from the result.
 | `CoordinateAxis(axis, coordinates)` | Direct constructor with a coordinate tuple. |
 | `coordinates.axis`, `coordinates.coordinates`, `len(coordinates)` | Axis, labels and length. |
 
-Creating a coordinate axis does not bind it to a model evaluation. The
-public API does not currently provide a way to bind coordinate labels for
-`sel`. Use `isel` with a position resolved from the coordinate labels instead:
+Creating a coordinate axis alone does not bind it to a model evaluation.
+Without the coordinate connectivity preview, use `isel` with a position
+resolved from the coordinate labels instead:
 
 ```python exec="on" session="tensor-api" source="above"
 from bilt import coordinate_axis
@@ -115,6 +115,49 @@ Use that captured position in an equation, e.g. `x.isel(time, position)`.
 Keep the coordinate order consistent with the input tensor. See the
 [worked positional selection](../guide/dimensions-domains-and-tensors.md#select-by-position)
 example.
+
+### Coordinate connectivity (preview)
+
+Enable `preview("coordinate_connectivity")` when creating mapping-based
+tensors or tracing equations using tensor-valued selectors or grouped sums.
+An ordinary positional tensor, scalar selector or ungrouped reduction does
+not require opt-in. Already constructed labelled tensors and traced equations
+can be evaluated outside the preview context.
+
+```python exec="off"
+from bilt import Tensor, axis, equation, preview, tensor
+
+node = axis("node")
+edge = axis("edge")
+
+with preview("coordinate_connectivity"):
+    potentials = tensor({"left": 2.0, "right": 3.0}, over=node)
+    source = tensor({"e0": "left"}, over=edge)
+
+    @equation
+    def gather(potential: Tensor, selected: Tensor) -> bool:
+        return selected == potential.sel(node, source)
+
+    @equation
+    def scatter(flow: Tensor, total: Tensor) -> bool:
+        return total == flow.sum(edge, group_by=source, into=node)
+```
+
+Mapping construction supports one axis with scalar values and literal
+coordinate labels. The labels are available as `t.coordinate_axes` and are
+retained through unit conversion. Shared labelled input axes align by
+coordinate label; complete compatible label sets are required.
+
+A captured one-axis reference tensor selects a source label for each result
+coordinate. Grouped summation reduces the reference axis into a distinct
+destination axis, summing contributions with the same destination label.
+The destination coordinate set must be established before evaluation.
+Empty groups contribute zero. Grouped sums of absolute readings are rejected.
+
+This preview supports fixed captured topology only. It does not expose
+partially prescribed tensor coordinates, runtime topology, relative offsets,
+or general inverse network solving. Gather and grouped sum are equation
+operations, not concrete tensor methods or transform operations.
 
 ### Intermediate values
 

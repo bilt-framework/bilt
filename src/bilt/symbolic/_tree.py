@@ -31,7 +31,7 @@ from bilt.symbolic._atoms import (
 from bilt.symbolic._errors import BiltTreeMutationError
 
 if typing.TYPE_CHECKING:
-    from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._axes import Axis, CoordinateSelector
     from bilt.units import Dimension
 
 _tree_cache: weakref.WeakValueDictionary[
@@ -216,7 +216,7 @@ def named_axis_tree(axis: Axis) -> Tree:
     return Tree(named_axis(axis))
 
 
-def coordinate_tree(value: Coordinate) -> Tree:
+def coordinate_tree(value: CoordinateSelector) -> Tree:
     return Tree(coordinate(value))
 
 
