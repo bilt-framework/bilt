@@ -192,7 +192,11 @@ class _TensorBase:
         raise _symbolic_operation_only()
 
     def sum(
-        self, axis: Axis, *, group_by: Tensor | CoordinateOffset | None = None, into: Axis | None = None  # noqa: ARG002
+        self,
+        axis: Axis,  # noqa: ARG002
+        *,
+        group_by: Tensor | CoordinateOffset | None = None,  # noqa: ARG002
+        into: Axis | None = None,  # noqa: ARG002
     ) -> typing.Self:
         """Return the sum over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
