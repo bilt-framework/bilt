@@ -41,9 +41,7 @@ with preview("coordinate_connectivity"):
 
     @equation
     def equilibrium(force: ElementForce, load: NodalLoad) -> bool:
-        return load == force.sum(ELEMENT, group_by=RIGHT, into=NODE) - force.sum(
-            ELEMENT, group_by=LEFT, into=NODE
-        )
+        return load == force.sum(ELEMENT, group_by=RIGHT, into=NODE) - force.sum(ELEMENT, group_by=LEFT, into=NODE)
 
 
 @equation
@@ -74,7 +72,11 @@ stiffness is nonnegative.
 from examples.elastic_rod_verification import element_model
 from bilt.verification import verify_properties
 from bilt.verification.properties import (
-    BoundaryValue, Convexity, DifferentialIdentity, Monotonicity, NonNegative,
+    BoundaryValue,
+    Convexity,
+    DifferentialIdentity,
+    Monotonicity,
+    NonNegative,
 )
 
 properties = (
@@ -115,15 +117,24 @@ from examples.elastic_rod_verification import negative_energy_model, reversed_fo
 
 cases = {
     "reversed force": verify_properties(
-        reversed_force_model(), properties, independent=report.independent,
-        assumptions={"stiffness": "nonnegative"}, preview=True,
+        reversed_force_model(),
+        properties,
+        independent=report.independent,
+        assumptions={"stiffness": "nonnegative"},
+        preview=True,
     ),
     "negative energy": verify_properties(
-        negative_energy_model(), properties, independent=report.independent,
-        assumptions={"stiffness": "nonnegative"}, preview=True,
+        negative_energy_model(),
+        properties,
+        independent=report.independent,
+        assumptions={"stiffness": "nonnegative"},
+        preview=True,
     ),
     "no sign assumption": verify_properties(
-        element_model(), properties, independent=report.independent, preview=True,
+        element_model(),
+        properties,
+        independent=report.independent,
+        preview=True,
     ),
 }
 for name, check in cases.items():
