@@ -20,11 +20,11 @@ The typed local is deliberate: Python equality is generally allowed between unre
 From a synced Bilt checkout, install the checker and its experimental extensions into the dev environment (not a Bilt runtime dependency):
 
 ```sh
-uv pip install --python .venv/bin/python pyrefly==1.5.3 pyrefly-shape-extensions==1.4.0
+uv pip install --no-config --python .venv/bin/python pyrefly==1.5.3 pyrefly-shape-extensions==1.4.0
 uv run --no-sync python experiments/static_dimensions/prepare.py.txt /tmp/bilt-static-dimensions --check
 ```
 
-Use a fresh output directory each time. Open the generated directory in a Pyrefly-enabled editor to try diagnostics interactively. The fixture templates use .txt to keep this opt-in experiment out of the ordinary type checkers. CI has a separate job to run it.
+The explicitly pinned experimental checker installation uses `--no-config` to avoid the workspace's dependency cooldown; normal Bilt dependency resolution is unchanged. Use a fresh output directory each time. Open the generated directory in a Pyrefly-enabled editor to try diagnostics interactively. The fixture templates use .txt to keep this opt-in experiment out of the ordinary type checkers. CI has a separate job to run it.
 
 ## Scope
 
