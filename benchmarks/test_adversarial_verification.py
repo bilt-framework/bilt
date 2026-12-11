@@ -4,6 +4,7 @@ from typing import Annotated
 
 import pytest
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
+from verification_comparison import record_search
 from verification_metrics import record_outcomes
 
 from bilt import Implementation, Interface, Quantity, equation, field, grad, system
@@ -14,6 +15,9 @@ from bilt.verification import verify, verify_properties
 from bilt.verification.properties import DifferentialIdentity, NonNegative, Symmetry
 
 Length = Annotated[Quantity, LENGTH]
+
+
+pytestmark = pytest.mark.parametrize("counterexamples", (False, True), ids=("proof", "search"))
 
 
 @system
@@ -53,7 +57,7 @@ def doubled_momentum(p: Momentum, m: Mass, v: Velocity) -> bool:
     ),
 )
 def test_correlated_mechanics(
-    benchmark: BenchmarkFixture, case: str, energy: float, momentum: float, origin: str
+    benchmark: BenchmarkFixture, case: str, energy: float, momentum: float, origin: str, *, counterexamples: bool
 ) -> None:
     correct = case == "correct-derived"
     model = Implementation(
@@ -75,11 +79,13 @@ def test_correlated_mechanics(
             "independent": frozenset({"m", "v"}),
             "assertions": {condition.key: True for condition in newtonian_mechanics.conditions},
             "preview": True,
+            "counterexamples": counterexamples,
         },
         rounds=5,
         iterations=1,
     )
     actual = tuple(result.status for result in report.results)
+    record_search(benchmark.extra_info, counterexamples, tuple(result.verification for result in report.results))
     assert report.all_proven
     evidence = report.results[0].verification
     assert evidence is not None
@@ -115,7 +121,7 @@ def held_speed_momentum(p: Momentum, e: KineticEnergy, m: Mass, v: Velocity, w: 
     return p == grad(e, wrt=v, independent=(m, v, w), preview=True)
 
 
-def test_incorrect_derivative_boundary(benchmark: BenchmarkFixture) -> None:
+def test_incorrect_derivative_boundary(benchmark: BenchmarkFixture, *, counterexamples: bool) -> None:
     model = Implementation(MovingParticle, [linked_speed, mixed_energy, held_speed_momentum])
     with model:
         particle = MovingParticle(m=2.0 * kilogram, v=3.0 * meter / second)
@@ -126,12 +132,13 @@ def test_incorrect_derivative_boundary(benchmark: BenchmarkFixture) -> None:
     report = benchmark.pedantic(
         verify_properties,
         args=(model, (DifferentialIdentity("e", "v", "p", ("m",)),)),
-        kwargs={"independent": frozenset({"m", "v"}), "preview": True},
+        kwargs={"independent": frozenset({"m", "v"}), "preview": True, "counterexamples": counterexamples},
         rounds=5,
         iterations=1,
     )
     result = report.results[0]
-    assert result.status == "different"
+    record_search(benchmark.extra_info, counterexamples, report.results)
+    assert result.status == ("disproven" if counterexamples else "different")
     assert result.evidence_origin == "gradient_derived"
     record_outcomes(benchmark.extra_info, (False,), (result.status,))
     benchmark.extra_info["evidence_origins"] = [result.evidence_origin]
@@ -155,7 +162,9 @@ def asymmetric(x: Length, y: Length, z: Length) -> bool:
 
 
 @pytest.mark.parametrize(("correct", "expected", "value"), ((True, "proven", 5.0), (False, "different", 7.0)))
-def test_exchange_symmetry(benchmark: BenchmarkFixture, expected: str, value: float, *, correct: bool) -> None:
+def test_exchange_symmetry(
+    benchmark: BenchmarkFixture, expected: str, value: float, *, counterexamples: bool, correct: bool
+) -> None:
     model = Implementation(Link, [symmetric if correct else asymmetric])
     with model:
         assert Link(x=2.0 * meter, y=3.0 * meter).z == value * meter
@@ -164,12 +173,13 @@ def test_exchange_symmetry(benchmark: BenchmarkFixture, expected: str, value: fl
     report = benchmark.pedantic(
         verify_properties,
         args=(model, (Symmetry("z", ("x", "y")),)),
-        kwargs={"independent": frozenset({"x", "y"}), "preview": True},
+        kwargs={"independent": frozenset({"x", "y"}), "preview": True, "counterexamples": counterexamples},
         rounds=5,
         iterations=1,
     )
     result = report.results[0]
-    assert result.status == expected
+    record_search(benchmark.extra_info, counterexamples, report.results)
+    assert result.status == ("disproven" if counterexamples and not correct else expected)
     record_outcomes(benchmark.extra_info, (correct,), (result.status,))
     benchmark.extra_info["evidence_origins"] = [result.evidence_origin]
 
@@ -191,7 +201,9 @@ def negative_reciprocal(x: Length, y: Length) -> bool:
 
 
 @pytest.mark.parametrize(("correct", "value"), ((True, 0.5), (False, -0.5)))
-def test_unsupported_but_numerically_solvable(benchmark: BenchmarkFixture, value: float, *, correct: bool) -> None:
+def test_unsupported_but_numerically_solvable(
+    benchmark: BenchmarkFixture, value: float, *, counterexamples: bool, correct: bool
+) -> None:
     model = Implementation(Reciprocal, [reciprocal if correct else negative_reciprocal])
     with model:
         assert Reciprocal(x=2.0 * meter).y == value * meter
@@ -202,11 +214,17 @@ def test_unsupported_but_numerically_solvable(benchmark: BenchmarkFixture, value
     report = benchmark.pedantic(
         verify_properties,
         args=(model, (NonNegative("y"),)),
-        kwargs={"independent": frozenset({"x"}), "assumptions": {"x": "nonnegative"}, "preview": True},
+        kwargs={
+            "independent": frozenset({"x"}),
+            "assumptions": {"x": "nonnegative"},
+            "preview": True,
+            "counterexamples": counterexamples,
+        },
         rounds=5,
         iterations=1,
     )
     result = report.results[0]
+    record_search(benchmark.extra_info, counterexamples, report.results)
     assert result.status == "unknown"
     record_outcomes(benchmark.extra_info, (correct,), (result.status,))
     benchmark.extra_info["evidence_origins"] = [result.evidence_origin]
