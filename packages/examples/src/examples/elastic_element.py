@@ -1,4 +1,4 @@
-"""Energy-based linear elastic element for a future spatial rod model."""
+"""Energy-based linear elastic element for local acausal evaluation."""
 
 import typing
 
