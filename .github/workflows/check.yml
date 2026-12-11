@@ -95,6 +95,10 @@ jobs:
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py --benchmark-disable --timeout=30
 
+      - name: Verify physical and adversarial verification benchmarks
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
+        run: uv run pytest benchmarks/test_physical_verification.py benchmarks/test_adversarial_verification.py benchmarks/test_verification_metrics.py --benchmark-disable --timeout=30
+
       - name: Format with rustfmt
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'rust' }}
         run: cargo fmt --all -- --check
