@@ -9,6 +9,7 @@ from bilt.core._equation import equation
 from bilt.core._interface import Interface
 from bilt.core._symbolic_derivatives import grad, hessian, jacobian
 from bilt.core._system import Implementation, field, system
+from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.core._tensors._protocols import Number, QuantityTensor, Tensor
 from bilt.core._tensors._tensors import tensor
 from bilt.core._transform import transform
@@ -29,6 +30,7 @@ __all__ = [
     "Implementation",
     "Interface",
     "Number",
+    "PartialTensor",
     "Quantity",
     "QuantityTensor",
     "Tensor",

@@ -4,6 +4,8 @@ import typing
 
 from bilt.core._system._errors import BiltInputDimensionalityError
 from bilt.core._system._sentinel import MISSING
+from bilt.core._tensors._errors import BiltTensorDomainError
+from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.core._tensors._tensors import _TensorBase
 from bilt.units._category import UnitCategory
 from bilt.units._quantities import _Quantity
@@ -23,6 +25,10 @@ def validate_inputs(
     for port, value in values.items():
         if value is MISSING:
             continue
+
+        if isinstance(value, PartialTensor):
+            message = f"Partial tensor input {port!r} is not yet supported by system evaluation."
+            raise BiltTensorDomainError(message)
 
         unit = value.unit if isinstance(value, _Quantity | _TensorBase) else None
         expected = declarations.get(port)

@@ -29,7 +29,7 @@ labels supplied by a mapping tensor.
 
 Opt-in is needed only for mapping construction, not for evaluating a model
 with an already constructed labelled tensor. Ordinary tensor construction,
-positional selection and reductions remain unchanged. Partial tensor inputs are not supported.
+positional selection and reductions remain unchanged.
 
 ## Coordinate gather
 
@@ -167,3 +167,33 @@ constant-size metadata; the shared gather/transpose machinery resolves
 linear-size indices and reverse adjacency at evaluation, not dense matrices.
 Same-axis shifts, partial mappings, periodic boundaries, arbitrary
 coordinate arithmetic and sparse inverse solves remain unsupported.
+
+## Partial tensor construction
+
+Explicitly opt in to a partial coordinate mapping using `partial=True`.
+This constructs a `PartialTensor`, not an ordinary numerical tensor.
+
+```python exec="on" source="above"
+from bilt import axis, coordinate_axis, preview, tensor
+
+node = axis("node")
+grid = coordinate_axis(node, range(5))
+with preview("coordinate_connectivity"):
+    displacement = tensor({0: 0.0, 4: 0.0}, over=node, partial=True)
+
+assert displacement.resolve(grid) == ((0, 0.0), (4, 0.0))
+```
+
+Only supplied labels and real finite scalar magnitudes are stored; missing
+coordinates are not assigned zeros or NaNs. An optional `unit=` labels the
+prescribed magnitudes. The full coordinate space is provided separately.
+`resolve` validates the labels against a concrete axis and returns immutable
+(position, value) pairs in its order; positions are zero-based and omitted
+positions remain unspecified. Duplicate axis labels and labels outside the
+axis are rejected. Empty and complete partial mappings are permitted.
+Ordinary mappings retain their complete-tensor semantics.
+
+This increment supports construction and validation only. Partial tensors
+cannot yet be passed as system inputs or used as numerical tensors or
+coordinate selectors. The production planner and solver are unchanged.
+Multi-axis partial inputs are outside this increment.
