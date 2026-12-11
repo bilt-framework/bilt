@@ -95,7 +95,7 @@ def _derivative(polynomial: Polynomial, coordinate: str) -> Polynomial:
     return Polynomial(terms)
 
 
-def _residual(  # noqa: C901
+def _residual(
     implementation: Implementation,
     property_: BoundaryValue[str] | DifferentialIdentity[str] | Symmetry[str],
     family: Mapping[str, Polynomial],
