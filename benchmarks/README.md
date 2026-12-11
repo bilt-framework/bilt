@@ -620,3 +620,21 @@ dimensionally consistent. An unknown outcome is not a detected violation or
 a false positive, and this suite does not yet measure validated counterexample
 coverage. It is a regression workload, not a representative statistical
 sample of industrial modelling errors.
+
+
+After exporting the physical verification benchmark JSON, summarise it with:
+
+```sh
+uv run python benchmarks/verification_metrics.py verification.json
+```
+
+The benchmark metadata records property-level ground truth independently
+of the actual status. The summary reports separate valid/invalid counts,
+proof and disproof coverage, formal mismatches, unknowns, false proofs,
+false disproofs and model-level detection, plus each case's median latency.
+No invalid property is considered detected merely because its proof is
+unknown; formal differences are not counted as validated disproofs. Empty
+denominators produce JSON null, not zero. The median of case medians is
+not a pooled distribution or a comparison with solver runtime. Run all
+cases for the full fixture-set baseline; counterexample search and separate
+solver timing are future workloads.
