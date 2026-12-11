@@ -25,6 +25,7 @@ from bilt.core._tensors._protocols import QuantityTensor, Tensor
 from bilt.core._validation import validate_independently
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._atoms import QuantityType, SymbolType
+from bilt.symbolic._differential import DEFERRED_GRAD
 from bilt.symbolic._expressions import Expr, SubSystemExpr, symbol_expr, tensor_symbol_expr
 from bilt.symbolic._tree import Tree, symbol_tree
 from bilt.symbolic._walk import subtrees
@@ -298,6 +299,8 @@ def _carried_under(
         return frozenset(), frozenset()
     if tree.head in (ops.CONDITIONAL, ops.WHERE):
         carried = under[1:]
+    elif tree.head is DEFERRED_GRAD:
+        carried = under[:2]
     elif tree.head in (ops.POW, ops.ISEL):
         carried = under[:1]
     else:

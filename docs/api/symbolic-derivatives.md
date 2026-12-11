@@ -67,6 +67,20 @@ def curvature(x: float, y: float, result: float) -> bool:
     return result == hessian(x**3 + x * y + y**2, wrt=(x, y), preview=True)[0][0]
 ```
 
+## Deferred model derivatives (representation only)
+
+An explicit `independent` tuple on `grad` records a model-dependent partial
+rather than assuming all other symbols in the local expression are independent.
+For example, `grad(energy, wrt=velocity, independent=(mass, velocity), preview=True)`
+means the derivative with respect to velocity at fixed mass. The tuple must
+contain every selector and have unique symbolic parameters. Without it, the
+existing local differentiation semantics are unchanged.
+
+This intermediate implementation preserves the derivative and checks its physical
+dimensions during tracing, but deliberately rejects unresolved gradients at
+implementation construction. Resolution will be added separately. Nested deferred
+gradients are not supported.
+
 ## Current limitations
 
 - Supported expression operations are addition, multiplication, negation,

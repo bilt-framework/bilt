@@ -4,9 +4,10 @@ import typing
 
 from bilt._preview import require_preview
 from bilt.symbolic._atoms import SymbolType
+from bilt.symbolic._differential import DEFERRED_GRAD, has_deferred_gradient
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._expressions import Expr, TensorExpr, as_tree
-from bilt.symbolic._tree import Tree, int_tree
+from bilt.symbolic._tree import Tree, int_tree, symbol_tree
 
 __all__ = ["grad", "hessian", "jacobian"]
 
@@ -44,25 +45,43 @@ def _partial(expression: Tree, parameter: str) -> Tree:
 
 
 @typing.overload
-def grad(expression: object, *, wrt: tuple[object, ...], preview: bool = False) -> tuple[Expr, ...]: ...
+def grad(
+    expression: object, *, wrt: tuple[object, ...], independent: tuple[object, ...] | None = None, preview: bool = False
+) -> tuple[Expr, ...]: ...
 
 
 @typing.overload
-def grad(expression: object, *, wrt: object, preview: bool = False) -> Expr: ...
+def grad(
+    expression: object, *, wrt: object, independent: tuple[object, ...] | None = None, preview: bool = False
+) -> Expr: ...
 
 
-def grad(expression: object, *, wrt: object, preview: bool = False) -> Expr | tuple[Expr, ...]:
+def grad(
+    expression: object, *, wrt: object, independent: tuple[object, ...] | None = None, preview: bool = False
+) -> Expr | tuple[Expr, ...]:
     """Differentiate a local symbolic expression with respect to equation parameters.
 
     A scalar selector returns an expression; a tuple returns an ordered tuple.
-    Other parameters remain independent. This does not differentiate through
-    separate equations or implementation solves. Explicit preview opt-in is required.
+    Without independent, other parameters remain independent local symbols.
+    With an explicit independent boundary, retain a deferred model derivative.
+    Explicit preview opt-in is required.
     """
     require_preview("symbolic_differentiation", enabled=preview)
     tree = _expression_tree(expression)
-    if isinstance(wrt, tuple):
-        return tuple(Expr(_partial(tree, name)) for name in _selectors(wrt))
-    return Expr(_partial(tree, _symbol_name(wrt)))
+    names = _selectors(wrt) if isinstance(wrt, tuple) else (_symbol_name(wrt),)
+    if independent is None:
+        derivatives = tuple(Expr(_partial(tree, name)) for name in names)
+    else:
+        boundary = _selectors(independent)
+        if not set(names) <= set(boundary):
+            msg = "independent must include every wrt selector."
+            raise ValueError(msg)
+        if has_deferred_gradient(tree):
+            msg = "Nested deferred gradients are not supported yet."
+            raise ValueError(msg)
+        boundary_trees = tuple(symbol_tree(name) for name in boundary)
+        derivatives = tuple(Expr(Tree(DEFERRED_GRAD, (tree, symbol_tree(name), *boundary_trees))) for name in names)
+    return derivatives if isinstance(wrt, tuple) else derivatives[0]
 
 
 def jacobian(
