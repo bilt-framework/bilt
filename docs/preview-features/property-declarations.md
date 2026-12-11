@@ -77,11 +77,74 @@ Exact numerical values are integers or Fractions in coherent units.
 
 Importing or constructing these inert preview declarations does not require
 an opt-in and does not activate any verification. They may change before
-graduation. This namespace does not yet provide a public dispatcher for
-these properties. The existing
+graduation. The public `verify_properties` operation and existing
 [conservation verification](conservation-verification.md) operations require
 explicit `mathematical_verification` opt-in.
 
 Semantic kinds do not establish a shared physical object, reference frame,
 regime, admissible domain, independence, or the truth of a property.
 These require separate applicability and mathematical evidence.
+
+
+## Verify explicitly bound properties
+
+```python exec="on" source="above"
+from typing import Annotated
+
+from bilt import Implementation, Interface, Quantity, equation, field, system
+from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
+from bilt.verification import verify_properties
+from bilt.verification.properties import Convexity, DifferentialIdentity, NonNegative
+
+Mass = Annotated[Quantity, MASS]
+Velocity = Annotated[Quantity, LENGTH / TIME]
+Energy = Annotated[Quantity, ENERGY]
+Momentum = Annotated[Quantity, MASS * LENGTH / TIME]
+
+
+@system
+class Particle(metaclass=Interface):
+    m: Mass = field()
+    v: Velocity = field()
+    e: Energy = field()
+    p: Momentum = field()
+
+
+@equation
+def energy(e: Energy, m: Mass, v: Velocity) -> bool:
+    return e == m * v**2
+
+
+@equation
+def momentum(p: Momentum, m: Mass, v: Velocity) -> bool:
+    return p == m * v
+
+
+report = verify_properties(
+    Implementation(Particle, [energy, momentum]),
+    (
+        DifferentialIdentity("e", "v", "p", ("m",)),
+        NonNegative("e"),
+        Convexity("e", ("v",), ("m",)),
+    ),
+    independent=frozenset({"m", "v"}),
+    assumptions={"m": "nonnegative"},
+    preview=True,
+)
+assert tuple(result.status for result in report.results) == ("different", "proven", "proven")
+assert not report.all_proven
+```
+
+The wrong kinetic energy coefficient preserves dimensions, non-negativity
+and convexity, but not the differential identity. Each result retains
+the requested property, mathematical evidence, independent coordinates,
+assumptions and source equation names where available. Status is
+`proven`, `different` (formal mismatch), or `unknown`.
+A nonempty report with all requested properties proven has
+`all_proven=True`; this does not imply overall physical correctness.
+
+The initial model-level verifier is restricted to supported local scalar
+polynomial equations with constant-coefficient isolation. The caller
+selects independent fields, applicability and assumptions. Properties
+not supported by the dispatcher return unknown. This API does not yet
+automatically select or bind a physical theory.
