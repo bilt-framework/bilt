@@ -43,7 +43,9 @@ _MAX_DENSE_EXTENT = 2048
 
 def _shape(domain: Domain) -> tuple[int, ...]:
     registry = current_evaluation().domains
-    return tuple(registry.size(axis) if axis in domain.axes else 1 for axis in current_evaluation().canonical_order.axes)
+    return tuple(
+        registry.size(axis) if axis in domain.axes else 1 for axis in current_evaluation().canonical_order.axes
+    )
 
 
 def _indices(domain: Domain) -> Iterator[tuple[int, ...]]:
@@ -100,7 +102,9 @@ def _compile_coefficients(
         elts=[ast.Tuple(elts=rows, ctx=ast.Load()), ast.Tuple(elts=constants, ctx=ast.Load())], ctx=ast.Load()
     )
     function = _function(
-        "__bilt_coordinate_coefficients", tuple(map(mangle_name, parameters)), [basis, builder.zeros(), ast.Return(result)]
+        "__bilt_coordinate_coefficients",
+        tuple(map(mangle_name, parameters)),
+        [basis, builder.zeros(), ast.Return(result)],
     )
     return backend.transpile_linear_solve(function)
 
@@ -143,7 +147,11 @@ def _solve_route(  # noqa: PLR0913, PLR0917
     selected = [rows[step.residual] for step in steps]
     checks = [rows[row] for row in plan.known_only_residuals]
     relevant = selected + checks
-    if not np.isfinite(matrix[relevant]).all() or not np.isfinite(rhs[relevant]).all() or not np.isfinite(solution).all():
+    if (
+        not np.isfinite(matrix[relevant]).all()
+        or not np.isfinite(rhs[relevant]).all()
+        or not np.isfinite(solution).all()
+    ):
         msg = "coordinate coefficients and prescribed values must be finite"
         raise BiltLinearSolveError(msg)
     omitted = sorted(set(range(len(columns))) - set(active) - {columns[c] for c in prescribed})
@@ -158,7 +166,9 @@ def _solve_route(  # noqa: PLR0913, PLR0917
             raise BiltLinearSolveError(msg)
         solve = typing.cast(
             "ast.FunctionDef",
-            ast.parse(f"def __bilt_coordinate_solve(matrix, rhs): return {LINEAR_SOLVE_INTRINSIC_NAME}(matrix, rhs)").body[0],
+            ast.parse(
+                f"def __bilt_coordinate_solve(matrix, rhs): return {LINEAR_SOLVE_INTRINSIC_NAME}(matrix, rhs)"
+            ).body[0],
         )
         solved = backend.transpile_linear_solve(solve).evaluate({"matrix": coefficients, "rhs": vector})
         solution[active] = np.asarray(solved)
