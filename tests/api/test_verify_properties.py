@@ -6,7 +6,7 @@ import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, preview, system
 from bilt.errors import BiltPreviewError
-from bilt.units import joule, kilogram, metre, second
+from bilt.units import joule, kilogram, meter, second
 from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
 from bilt.verification import verify_properties
 from bilt.verification.properties import Convexity, DifferentialIdentity, NonNegative
@@ -53,7 +53,7 @@ def test_report_retains_independent_outcomes() -> None:
     assert report.assumptions == (("m", "nonnegative"),)
     assert report.results[0].source_equations == frozenset({"energy", "momentum"})
     with model:
-        assert Particle(m=2.0 * kilogram, v=3.0 * metre / second).e == 18.0 * joule
+        assert Particle(m=2.0 * kilogram, v=3.0 * meter / second).e == 18.0 * joule
 
 
 def test_context_opt_in_and_empty_report() -> None:
