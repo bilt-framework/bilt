@@ -46,7 +46,7 @@ def compare_boundary_value(
     """
     if not isinstance(expected, (int, Fraction)):
         msg = "Expected boundary value must be an integer or Fraction."
-        raise ValueError(msg)
+        raise TypeError(msg)
     try:
         polynomial = as_polynomial(expression)
     except PolynomialAnalysisError as error:
