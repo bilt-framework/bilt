@@ -1,0 +1,86 @@
+"""Materialise an isolated Pyrefly experiment from real Bilt declarations."""
+
+import argparse
+import importlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import typing
+
+from bilt import Quantity
+from bilt.units import Dimension, Unit
+
+HERE = Path(__file__).resolve().parent
+
+
+def render(name, dimension):
+    if dimension.tagged:
+        raise ValueError(f"{name}: tagged dimensions are not supported")
+    return ", ".join(map(str, dimension.dimensions))
+
+
+def generate_aliases(output):
+    sys.path.insert(0, str(output))
+    aliases = importlib.import_module("aliases")
+    lines = ["# Generated from the real Bilt declarations. Do not edit.",
+             "from dimension_types import Quantity, Unit", ""]
+    for name, value in vars(aliases).items():
+        if isinstance(value, typing.TypeAliasType):
+            base, *metadata = typing.get_args(value.__value__)
+            if base is not Quantity or len(metadata) != 1 or not isinstance(metadata[0], Dimension):
+                raise ValueError(f"{name}: expected an ordinary pointwise quantity dimension")
+            lines.append(f"type {name} = Quantity[{render(name, metadata[0])}]")
+        elif isinstance(value, Unit):
+            lines.append(f"{name}: Unit[{render(name, value.dimension)}]")
+    (output / "aliases.pyi").write_text("\n".join(lines) + "\n")
+
+
+def check(output):
+    subprocess.run([sys.executable, "model.py"], cwd=output, check=True)
+    runtime = subprocess.run([sys.executable, "invalid.py"], cwd=output,
+                             capture_output=True, text=True)
+    if runtime.returncode == 0 or "BiltEquationDimensionalityError" not in runtime.stderr:
+        raise AssertionError(runtime.stderr)
+
+    executable = Path(sys.executable).with_name("pyrefly")
+    subprocess.run([str(executable), "check", "model.py"], cwd=output, check=True)
+    result = subprocess.run([str(executable), "check", "--output-format", "min-text", "invalid.py"],
+                            cwd=output, capture_output=True, text=True)
+    report = result.stdout + result.stderr
+    print(report)
+    source = (output / "invalid.py").read_text().splitlines()
+    expected = {i for i, line in enumerate(source, 1) if "# expect" in line}
+    probe = {i for i, line in enumerate(source, 1) if "# probe" in line}
+    actual = {int(m.group(1)) for m in re.finditer(r"(?m)^ERROR .*invalid\.py:(\d+):\d+", report)}
+    if result.returncode != 1 or not expected <= actual or actual - expected - probe:
+        raise AssertionError(f"Expected errors on {expected}, optional on {probe}; got {actual}")
+    print("Bare equality:", "diagnosed" if actual & probe else "not diagnosed")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    if output.exists():
+        raise FileExistsError(f"Choose a fresh directory: {output}")
+    output.mkdir(parents=True)
+    for name in ("aliases.py", "dimension_types.pyi", "model.py", "invalid.py"):
+        shutil.copyfile(HERE / (name + ".txt"), output / name)
+    generate_aliases(output)
+    (output / "pyrefly.toml").write_text(
+        'project-includes = ["model.py", "invalid.py"]\n'
+        'search-path = ["."]\n'
+        f'python-interpreter-path = {json.dumps(sys.executable)}\n'
+    )
+    print(f"Open {output} in your Pyrefly-enabled editor.")
+    if args.check:
+        check(output)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,26 @@
+name: Static dimensional typing experiment
+
+on:
+  pull_request:
+    paths:
+      - 'experiments/static_dimensions/**'
+      - '.github/workflows/static-dimensions.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-dimensions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: '3.15'
+          enable-cache: true
+      - run: rustup toolchain install
+      - run: uv sync --locked --all-extras --all-groups
+      # Only this explicitly pinned experiment bypasses the workspace dependency cooldown.
+      - run: uv pip install --no-config --python .venv/bin/python pyrefly==1.5.3 pyrefly-shape-extensions==1.4.0
+      - run: uv run --no-sync python experiments/static_dimensions/prepare.py.txt "$RUNNER_TEMP/bilt-static-dimensions" --check

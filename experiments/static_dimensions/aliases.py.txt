@@ -1,0 +1,13 @@
+"""Ordinary Bilt declarations, used unchanged at runtime."""
+
+from typing import Annotated
+
+from bilt import Quantity
+from bilt.units import joule, kilogram, kilometer, meter, second
+from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
+
+type Mass = Annotated[Quantity, MASS]
+type Length = Annotated[Quantity, LENGTH]
+type Duration = Annotated[Quantity, TIME]
+type Speed = Annotated[Quantity, LENGTH / TIME]
+type Energy = Annotated[Quantity, ENERGY]
