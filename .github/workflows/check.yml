@@ -15,15 +15,18 @@ defaults:
 
 jobs:
   matrix-check:
-    name: Matrix checks (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    name: ${{ matrix.check }} (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
 
+    # Each lane has a locked environment and reports independently. Within a
+    # lane, independent checks still run after a failure, but not after failed setup.
     strategy:
       fail-fast: false
       matrix:
         os:
           - ubuntu-latest
         python-version: ["3.15"]
+        check: [quality, typing, python-tests, benchmarks, rust, docs]
 
     steps:
       - name: Check out code
@@ -39,63 +42,96 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
-      - name: Check development skill script syntax
-        run: bash -n .agents/skills/bilt-development/scripts/check.sh
-
       - name: Install dependencies
         run: uv sync --all-extras --all-groups
 
       - name: Configure PyO3 Python
+        id: configure
         run: |
-          echo "PYO3_PYTHON=$(uv run python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          python=$(uv run python -c 'import sys; print(sys.executable)')
+          printf 'PYO3_PYTHON=%s\n' "$python" >> "$GITHUB_ENV"
+
+      - name: Check development skill script syntax
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'quality' }}
+        run: bash -n .agents/skills/bilt-development/scripts/check.sh
 
       - name: Verify generated README illustrations
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'quality' }}
         run: uv run python scripts/generate_readme_svgs.py --check
 
       - name: Lint with Ruff
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'quality' }}
         run: uv run ruff check
 
       - name: Format with Ruff
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'quality' }}
         run: uv run ruff format --check
 
       - name: Type check with Pyrefly
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'typing' }}
         run: uv run pyrefly check
 
       - name: Type check with ty
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'typing' }}
         run: uv run ty check
 
       - name: Test with pytest
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'python-tests' }}
         run: uv run pytest --durations=100 --durations-min=0.01
 
       - name: Verify bounded subsystem planning benchmarks
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_nested_coupled_plan_search.py benchmarks/test_subsystem_boundary_search.py benchmarks/test_recycle_settlement.py --benchmark-disable --search-rounds=1 --timeout=30
 
       - name: Verify larger coupled linear benchmarks
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_group_planning.py --benchmark-disable --search-rounds=1 --timeout=30
 
       - name: Verify coupled linear analysis and evaluation benchmarks
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_coupled_linear_evaluation.py benchmarks/test_linear_benchmark.py --benchmark-disable --search-rounds=1 --timeout=30
 
       - name: Verify compact incidence scaling benchmarks
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py --benchmark-disable --timeout=30
 
       - name: Format with rustfmt
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'rust' }}
         run: cargo fmt --all -- --check
 
       - name: Lint with Clippy
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'rust' }}
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Test with cargo
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'rust' }}
         run: cargo test --all-targets --all-features
 
+      # Previously pytest ran before the documentation build and populated the
+      # Matplotlib font cache. Initialise it explicitly in the standalone lane
+      # rather than letting executable examples initialise it during rendering.
+      - name: Initialise documentation plotting environment
+        id: docs-setup
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' }}
+        env:
+          MPLBACKEND: Agg
+        run: |
+          uv run python -c 'import matplotlib.font_manager'
+
       - name: Build docs with Zensical
+        id: docs-build
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' && steps.docs-setup.outcome == 'success' }}
+        env:
+          MPLBACKEND: Agg
         run: uv run zensical build --clean --strict
 
       - name: Verify rendered documentation math and diagrams
+        id: docs-rendering
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' && steps.docs-build.outcome == 'success' }}
         run: uv run python scripts/check_docs_rendering.py
 
       - name: Upload documentation preview
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' && steps.docs-build.outcome == 'success' && steps.docs-rendering.outcome == 'success' && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4
         with:
           name: docs-preview
@@ -104,6 +140,7 @@ jobs:
           retention-days: 7
 
       - name: Check with prek
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'quality' }}
         run: uv run prek run --all-files
 
   check:
@@ -117,8 +154,8 @@ jobs:
       - name: Check matrix result
         run: |
           if [[ "${{ needs.matrix-check.result }}" != "success" ]]; then
-            echo "Matrix checks failed or were cancelled."
+            echo "One or more validation lanes failed or were cancelled."
             exit 1
           fi
 
-          echo "All matrix checks passed."
+          echo "All validation lanes passed."

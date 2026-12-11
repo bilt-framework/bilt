@@ -10,11 +10,23 @@ if [[ ! -f pyproject.toml || ! -f prek.toml ]]; then
   exit 1
 fi
 
+collect_failures=false
+failed_checks=()
+last_status=0
+
 run() {
   printf '\n> '
   printf '%q ' "$@"
   printf '\n'
-  "$@"
+  last_status=0
+  "$@" || last_status=$?
+  if (( last_status != 0 )); then
+    if [[ "$collect_failures" == false ]]; then
+      return "$last_status"
+    fi
+    failed_checks+=("$* (exit $last_status)")
+  fi
+  return 0
 }
 
 # Match CI's locked environment and point PyO3 at uv's Python.
@@ -22,6 +34,7 @@ export UV_LOCKED=1
 run uv sync --all-extras --all-groups
 export PYO3_PYTHON
 PYO3_PYTHON="$(uv run python -c 'import sys; print(sys.executable)')"
+collect_failures=true
 
 run uv run python scripts/generate_readme_svgs.py --check
 run uv run ruff check
@@ -40,7 +53,17 @@ run cargo fmt --all -- --check
 run cargo clippy --all-targets --all-features -- -D warnings
 run cargo test --all-targets --all-features
 run uv run zensical build --clean --strict
-run uv run python scripts/check_docs_rendering.py
+if (( last_status == 0 )); then
+  run uv run python scripts/check_docs_rendering.py
+else
+  printf '\nSkipping rendered documentation checks because the build failed.\n'
+fi
 run uv run prek run --all-files
+
+if (( ${#failed_checks[@]} > 0 )); then
+  printf '\nFailed Bilt development checks:\n' >&2
+  printf '  %s\n' "${failed_checks[@]}" >&2
+  exit 1
+fi
 
 printf '\nAll Bilt development checks passed.\n'
