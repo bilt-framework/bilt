@@ -166,3 +166,79 @@ Point and local-coordinate certificates require complete supported
 equation and gradient derivation coverage. Automatic gradient boundaries
 and unsupported or nested derivative expansions remain outside the
 current verification subset. These checks do not change numerical solving.
+
+
+## Constitutive coefficient identification
+
+Use `identify_constitutive` to ask whether equality properties determine
+constant coefficients of a supplied polynomial family, instead of checking
+a particular numeric model. The model below has two independent coefficient
+fields. The energy–momentum identity determines their ratio but does not
+determine their absolute magnitudes.
+
+```python exec="on" source="above"
+from fractions import Fraction
+from typing import Annotated
+
+from bilt import Implementation, Interface, Quantity, equation, field, system
+from bilt.physics.mechanics import KineticEnergy, Mass, Momentum, Velocity
+from bilt.units.dimensions import DIMENSIONLESS
+from bilt.verification import identify_constitutive
+from bilt.verification.properties import DifferentialIdentity
+
+Coefficient = Annotated[Quantity, DIMENSIONLESS]
+
+
+@system
+class Family(metaclass=Interface):
+    m: Mass = field()
+    v: Velocity = field()
+    a: Coefficient = field()
+    b: Coefficient = field()
+    e: KineticEnergy = field()
+    p: Momentum = field()
+
+
+@equation
+def energy(e: KineticEnergy, a: Coefficient, m: Mass, v: Velocity) -> bool:
+    return e == a * m * v**2
+
+
+@equation
+def momentum(p: Momentum, b: Coefficient, m: Mass, v: Velocity) -> bool:
+    return p == b * m * v
+
+
+model = Implementation(Family, [energy, momentum])
+identity = DifferentialIdentity("e", "v", "p", ("m",))
+options = dict(parameters=frozenset({"a", "b"}), independent=frozenset({"m", "v"}))
+
+report = identify_constitutive(model, (identity,), **options, preview=True)
+solution = report.equality_solution
+assert solution is not None
+assert solution.status == "underdetermined"
+assert solution.directions == ((Fraction(1), Fraction(2)),)
+
+inertia = DifferentialIdentity("p", "v", "m", ("m",))
+report = identify_constitutive(model, (identity, inertia), **options, preview=True)
+solution = report.equality_solution
+assert solution is not None
+assert solution.status == "identified"
+assert solution.particular == (Fraction(1, 2), Fraction(1))
+```
+
+Parameters are ordered lexicographically. The exact solution is a particular
+coefficient vector plus arbitrary linear combinations of its free directions.
+Constraint rows contain coefficients in that order followed by the constant
+term. The engine certifies the complete local polynomial model family over
+the specified state and parameter boundary before collecting coefficients.
+
+This is equality-only identification **within the supplied family**, not
+general constitutive model discovery. The state domain must have nonempty
+interior; the caller establishes physical applicability and boundary
+admissibility. Only differential identities and boundary values are
+currently processed. Inequalities, conservation and exchange symmetry
+are explicitly listed in `unchecked_properties`. A unique equality
+solution does not imply physical admissibility. Nonlinear coefficient
+constraints, unsupported model expansions and incomplete equation
+coverage return no equality solution and an explanatory reason.
