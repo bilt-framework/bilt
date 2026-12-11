@@ -13,6 +13,10 @@ channel.
 | `mathematical_verification` | `discover_conservation`, `verify_conservation`, `assess_expected_conservation` | [Scalar conservation verification](conservation-verification.md) |
 | `symbolic_differentiation` | `grad`, `jacobian`, `hessian` | [Local symbolic partial derivatives](symbolic-derivatives.md) |
 
+Inert [mathematical property declarations](property-declarations.md) are
+also available in the experimental verification namespace. Constructing these
+objects does not enable verification or modify model solving.
+
 ## Opting in
 
 The public `bilt.preview(*features: str)` context manager enables named
