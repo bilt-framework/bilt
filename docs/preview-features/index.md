@@ -17,6 +17,9 @@ Inert [mathematical property declarations](property-declarations.md) are
 also available in the experimental verification namespace. Constructing these
 objects does not enable verification or modify model solving.
 
+See the [verified elastic rod worked example](verified-elastic-rod.md) for a
+combined spatial modelling and mathematical verification demonstration.
+
 ## Opting in
 
 The public `bilt.preview(*features: str)` context manager enables named

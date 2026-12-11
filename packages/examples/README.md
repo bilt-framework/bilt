@@ -47,10 +47,14 @@ strain energy; it does not require a tensor derivative or an extra nonlinear
 energy equation. No explicit incidence matrix is written in the model.
 The bounded dense solver is intended for demonstration, not large meshes.
 
+The [preview worked example](../../docs/preview-features/verified-elastic-rod.md)
+adds pre-solve scalar property and conservation certificates, including
+incorrect sign variants. These are not full-grid tensor proofs.
+
 Run this specific example's validation with:
 
 ```sh
-uv run pytest packages/examples/tests/test_elastic_rod.py
+uv run pytest packages/examples/tests/test_elastic_rod.py packages/examples/tests/test_elastic_rod_verification.py
 ```
 
 ## Run the examples

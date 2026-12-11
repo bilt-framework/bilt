@@ -229,3 +229,6 @@ The accompanying tests compare the result with the analytical displacement,
 element force, reactions and global force balance at 4, 16 and 64 elements
 on Python and JAX. This is a bounded demonstration of coordinate connectivity,
 not a general PDE or finite-element solver.
+
+See the [verified elastic rod worked example](verified-elastic-rod.md) for the
+local constitutive proofs, deliberate mistakes and numerical validation.

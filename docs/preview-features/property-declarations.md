@@ -213,3 +213,6 @@ libraries can construct `PhysicalTheory`, `ApplicabilityCondition` and
 `CoordinateSign` from `bilt.verification.properties`. Select a separate
 scope for each physical entity. No automatic theory selection, general
 feasibility analysis or validated counterexample generation is performed.
+
+The [verified elastic rod worked example](verified-elastic-rod.md) applies
+these checks to the actual local constitutive equation of a spatial model.
