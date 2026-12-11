@@ -12,7 +12,11 @@ from bilt._backend._errors import BiltLinearSolveError
 from bilt._backend._linear_solve import LINEAR_BASIS_INTRINSIC_NAME, LINEAR_SOLVE_INTRINSIC_NAME
 from bilt.core._evaluation_context import current_evaluation
 from bilt.core._port import mangle_inputs, mangle_name
-from bilt.core._structural_analysis._compact_incidence import ResidualCoordinate, UnknownCoordinate, build_compact_incidence
+from bilt.core._structural_analysis._compact_incidence import (
+    ResidualCoordinate,
+    UnknownCoordinate,
+    build_compact_incidence,
+)
 from bilt.core._structural_analysis._linear_operator import validate_linear_operator
 from bilt.core._structural_analysis._linear_operator_lowering import OperatorLowering
 from bilt.core._system._lowering_and_lifting import generate_lifting_plan, lift_output, lower_inputs
