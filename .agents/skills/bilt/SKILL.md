@@ -14,6 +14,8 @@ Preview features are distinct from release-candidate documentation. Use only fea
 
 The symbolic differentiation preview offers local `grad`, `jacobian` and `hessian` in equations. It requires explicit opt-in, supports scalar arithmetic and integer powers, and does not infer dependencies through other equations. See the [reference](https://bilt-framework.github.io/bilt/api/symbolic-derivatives/).
 
+The `mathematical_verification` preview exposes `discover_conservation`, `verify_conservation` and `assess_expected_conservation` from `bilt.verification`. It discovers exact scalar boundary identities from supported dimensioned equations, verifies independently specified expected laws and assesses their residuals without adding constraints to the model. An unproven law is not necessarily violated; a numerical residual is an operating-point diagnostic rather than a symbolic proof. See the [reference](https://bilt-framework.github.io/bilt/api/conservation-verification/).
+
 ## Typical workflow
 
 1. Identify system boundaries, named values, physical dimensions and relationships. Prefer unit-bearing quantities for physical values; keep categorical values and genuinely unitless interfaces plain.
