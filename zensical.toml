@@ -49,6 +49,7 @@ nav = [
         { "Overview and opt-in" = "preview-features/index.md" },
         { "Coordinate connectivity" = "preview-features/coordinate-connectivity.md" },
         { "Conservation verification" = "preview-features/conservation-verification.md" },
+        { "Mathematical property declarations" = "preview-features/property-declarations.md" },
         { "Symbolic differentiation" = "preview-features/symbolic-derivatives.md" },
     ] },
 
