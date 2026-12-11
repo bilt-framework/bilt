@@ -1,0 +1,179 @@
+"""Preview equality-based identification of scalar constitutive families."""
+
+from dataclasses import dataclass
+from fractions import Fraction
+from typing import TYPE_CHECKING
+
+from bilt._base_error import BiltError
+from bilt._preview import require_preview
+from bilt.core._equation import BasicEquation
+from bilt.core._mathematical_properties import BoundaryValue, DifferentialIdentity
+from bilt.core._property_expansion import expand_property_quantities, require_certified_gradient_sources
+from bilt.core._symbolic_boundary import substitute_symbols
+from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
+from bilt.symbolic._algebra._coefficient_identification import identify_coefficients
+from bilt.symbolic._algebra._equivalence import compare_polynomial_expressions
+from bilt.symbolic._algebra._polynomial import Polynomial, PolynomialAnalysisError, as_polynomial
+from bilt.symbolic._tree import symbol_tree
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+    from bilt.core._property_matching import MathematicalProperty
+    from bilt.core._system._implementation import Implementation
+    from bilt.symbolic._algebra._coefficient_identification import CoefficientSolution
+    from bilt.symbolic._algebra._polynomial import Monomial
+
+
+@dataclass(frozen=True, slots=True)
+class ConstitutiveIdentification:
+    """An equality-only solution and explicit coverage of requested properties.
+
+    A unique coefficient vector is not evidence of physical admissibility.
+    Unchecked laws, including inequalities, may further restrict the family.
+    An absent equality solution indicates unsupported analysis.
+    """
+
+    equality_solution: CoefficientSolution | None
+    checked_properties: tuple[MathematicalProperty[str], ...] = ()
+    unchecked_properties: tuple[MathematicalProperty[str], ...] = ()
+    reason: str | None = None
+
+
+def _family(implementation: Implementation, boundary: frozenset[str]) -> dict[str, Polynomial]:
+    """Expand and replay the complete family, not merely selected outputs."""
+    declared = implementation.system.__bilt_port_declarations__
+    declarations = implementation._port_declarations  # noqa: SLF001
+    components = implementation._components  # noqa: SLF001
+    if declarations.keys() != declared.keys() or any(
+        declaration.absolute or declaration.over_a_domain for declaration in declarations.values()
+    ):
+        msg = "Identification requires local relative scalar-compatible fields."
+        raise PolynomialAnalysisError(msg)
+    require_certified_gradient_sources(implementation, frozenset(components))
+    expanded = expand_property_quantities(implementation, tuple(sorted(declared.keys() - boundary)), boundary)
+    expressions = {name: symbol_tree(name) for name in boundary}
+    expressions.update((item.quantity, item.expression) for item in expanded)
+    for name, component in components.items():
+        if not isinstance(component, BasicEquation) or component.__bilt_sub_systems__:
+            msg = f"Unsupported constitutive family component {name!r}."
+            raise PolynomialAnalysisError(msg)
+        tree = component.__bilt_equation_tree__
+        if not tree.is_equality:
+            msg = f"Unsupported constitutive family relation {name!r}."
+            raise PolynomialAnalysisError(msg)
+        as_polynomial(tree.left)
+        as_polynomial(tree.right)
+        comparison = compare_polynomial_expressions(
+            substitute_symbols(tree.left, expressions), substitute_symbols(tree.right, expressions)
+        )
+        if comparison.status != "identical":
+            msg = f"Family is not certified over the entire boundary: {name!r}."
+            raise PolynomialAnalysisError(msg)
+    polynomials = {name: as_polynomial(expression) for name, expression in expressions.items()}
+    if any(not set(term) <= boundary for poly in polynomials.values() for term in poly.coefficients):
+        msg = "Constitutive family contains unresolved fields."
+        raise PolynomialAnalysisError(msg)
+    return polynomials
+
+
+def _subtract(left: Polynomial, right: Polynomial) -> Polynomial:
+    terms = dict(left.coefficients)
+    for term, value in right.coefficients.items():
+        terms[term] = terms.get(term, Fraction()) - value
+    return Polynomial(terms)
+
+
+def _derivative(polynomial: Polynomial, coordinate: str) -> Polynomial:
+    terms: dict[Monomial, Fraction] = {}
+    for term, value in polynomial.coefficients.items():
+        power = term.count(coordinate)
+        if power:
+            reduced = list(term)
+            reduced.remove(coordinate)
+            terms[tuple(reduced)] = value * power
+    return Polynomial(terms)
+
+
+def _residual(
+    implementation: Implementation,
+    property_: BoundaryValue[str] | DifferentialIdentity[str],
+    family: Mapping[str, Polynomial],
+    independent: frozenset[str],
+) -> Polynomial:
+    declarations = implementation.system.__bilt_port_declarations__
+    coordinates = (
+        (property_.wrt,) if isinstance(property_, DifferentialIdentity) else tuple(name for name, _ in property_.at)
+    )
+    roles = (*coordinates, *property_.held_constant)
+    if not coordinates or frozenset(roles) != independent or len(set(roles)) != len(roles):
+        msg = "Property must specify the complete distinct state boundary; parameters are held fixed implicitly."
+        raise ValueError(msg)
+    if property_.quantity not in family or property_.quantity in independent:
+        msg = "Property requires a declared dependent quantity."
+        raise ValueError(msg)
+    if isinstance(property_, DifferentialIdentity):
+        if property_.equals not in family or (
+            declarations[property_.quantity].dimensionality / declarations[property_.wrt].dimensionality
+            != declarations[property_.equals].dimensionality
+        ):
+            msg = "Differential identity requires dimensionally compatible declared roles."
+            raise ValueError(msg)
+        return _subtract(_derivative(family[property_.quantity], property_.wrt), family[property_.equals])
+    if not isinstance(property_.equals, (int, Fraction)):
+        msg = "Boundary values must be exact integers or Fractions."
+        raise TypeError(msg)
+    return _subtract(
+        substitute_polynomial_values(family[property_.quantity], dict(property_.at)),
+        Polynomial({(): Fraction(property_.equals)}),
+    )
+
+
+def identify_constitutive(
+    implementation: Implementation,
+    properties: Iterable[MathematicalProperty[str]],
+    *,
+    parameters: frozenset[str],
+    independent: frozenset[str],
+    preview: bool = False,
+) -> ConstitutiveIdentification:
+    """Identify constant coefficients from differential and boundary identities.
+
+    The model must be a complete polynomial family over the disjoint state
+    coordinates and coefficient fields. State coordinates vary over a domain
+    with nonempty interior; the caller establishes physical applicability
+    and admissibility of specified boundary values. All selected parameters
+    are held fixed during differentiation. Quantities use coherent units.
+    Only affine coefficient constraints are solved. Other properties are
+    listed as unchecked, not silently assumed or used to infer uniqueness.
+    """
+    require_preview("mathematical_verification", enabled=preview)
+    requested = tuple(properties)
+    parameters = frozenset(parameters)
+    independent = frozenset(independent)
+    boundary = parameters | independent
+    if (
+        not parameters
+        or parameters & independent
+        or not boundary <= implementation.system.__bilt_port_declarations__.keys()
+    ):
+        msg = "Parameters and independent state coordinates must be disjoint declared fields."
+        raise ValueError(msg)
+    checked: list[MathematicalProperty[str]] = []
+    unchecked: list[MathematicalProperty[str]] = []
+    residuals: list[Polynomial] = []
+    try:
+        family = _family(implementation, boundary)
+        for property_ in requested:
+            if not isinstance(property_, (BoundaryValue, DifferentialIdentity)):
+                unchecked.append(property_)
+                continue
+            if property_.quantity in parameters:
+                msg = "A constitutive property must check a dependent quantity, not a parameter."
+                raise ValueError(msg)
+            residuals.append(_residual(implementation, property_, family, independent))
+            checked.append(property_)
+        solution = identify_coefficients(tuple(residuals), tuple(sorted(parameters)))
+    except (BiltError, PolynomialAnalysisError, NotImplementedError) as error:
+        return ConstitutiveIdentification(None, unchecked_properties=requested, reason=str(error))
+    return ConstitutiveIdentification(solution, tuple(checked), tuple(unchecked))

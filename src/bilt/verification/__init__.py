@@ -7,6 +7,7 @@ from bilt.core._derivative_counterexample import DerivativeCounterexample
 from bilt.core._homogeneous_invariants import HomogeneousInvariant
 from bilt.core._point_counterexample import PointCounterexample
 from bilt.core._property_verification import PropertyVerification
+from bilt.symbolic._algebra._coefficient_identification import CoefficientSolution
 
 from ._conservation import (
     ConservationDiscovery,
@@ -15,13 +16,16 @@ from ._conservation import (
     discover_conservation,
     verify_conservation,
 )
+from ._identification import ConstitutiveIdentification, identify_constitutive
 from ._properties import PropertyReport, verify_properties
 from ._theory import TheoryPropertyResult, TheoryReport, verify
 
 __all__ = [
     "BalanceEvaluation",
+    "CoefficientSolution",
     "ConservationDiscovery",
     "ConservationVerification",
+    "ConstitutiveIdentification",
     "CounterexampleSearch",
     "DerivativeCounterexample",
     "GradientDerivation",
@@ -34,6 +38,7 @@ __all__ = [
     "TheoryReport",
     "assess_expected_conservation",
     "discover_conservation",
+    "identify_constitutive",
     "verify",
     "verify_conservation",
     "verify_properties",
