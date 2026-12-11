@@ -27,7 +27,7 @@ def _row(mode: str, status: str, latency: float, *, valid: bool = False) -> dict
 def test_paired_report() -> None:
     result = compare({"benchmarks": [_row("proof", "different", 0.01), _row("search", "disproven", 0.02)]})
     assert result["paired_models"] == 1
-    assert result["median_paired_runtime_ratio"] == 2.0
+    assert result["median_paired_runtime_ratio"] == 0.02 / 0.01
     assert result["modes"]["proof"]["property_metrics"]["invalid_disproof_coverage"] == 0
     assert result["modes"]["search"]["property_metrics"]["invalid_disproof_coverage"] == 1
     assert result["search_work"]["validated_witnesses"] == 1

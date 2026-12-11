@@ -1,6 +1,6 @@
 """Generate a reproducible paired verification research report."""
 
-# ruff: noqa: INP001, ANN401 - standalone JSON reporting module.
+# ruff: noqa: INP001 - standalone JSON reporting module.
 
 import argparse
 import json
@@ -110,7 +110,13 @@ def render_markdown(report: dict[str, Any]) -> str:
         proof, search = (_percentage(report["modes"][mode]["property_metrics"][key]) for mode in ("proof", "search"))
         lines.append(f"| {label} | {proof} | {search} |")
     lines.extend(
-        ("", "## Physical model correctness and evidence", "", "| Metric | Proof only | With search |", "| --- | ---: | ---: |")
+        (
+            "",
+            "## Physical model correctness and evidence",
+            "",
+            "| Metric | Proof only | With search |",
+            "| --- | ---: | ---: |",
+        )
     )
     for label, key in (
         ("Incorrect models with all properties proven", "incorrect_all_proven"),
