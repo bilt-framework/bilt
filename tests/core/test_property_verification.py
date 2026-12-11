@@ -1,14 +1,16 @@
 """Model-level verification retains mathematical evidence and equation provenance."""
 
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.core._mathematical_properties import BoundaryValue, Convexity, DifferentialIdentity, NonNegative
 from bilt.core._property_verification import verify_bound_property
-from bilt.symbolic._algebra._sign import SignAssumption
 from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
+
+if TYPE_CHECKING:
+    from bilt.symbolic._algebra._sign import SignAssumption
 
 Mass = Annotated[Quantity, MASS]
 Velocity = Annotated[Quantity, LENGTH / TIME]
