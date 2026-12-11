@@ -45,7 +45,9 @@ def map_property[T, U](  # noqa: PLR0911
             bind(template.quantity), bind(template.wrt), tuple(map(bind, template.held_constant)), template.increasing
         )
     if isinstance(template, Convexity):
-        return Convexity(bind(template.quantity), tuple(map(bind, template.wrt)), tuple(map(bind, template.held_constant)))
+        return Convexity(
+            bind(template.quantity), tuple(map(bind, template.wrt)), tuple(map(bind, template.held_constant))
+        )
     if isinstance(template, NonNegative):
         return NonNegative(bind(template.quantity))
     if isinstance(template, Bounds):
