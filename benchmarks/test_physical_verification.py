@@ -4,6 +4,7 @@ from typing import Annotated
 
 import pytest
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
+from verification_comparison import record_search
 from verification_metrics import record_evidence_origins, record_outcomes
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
@@ -27,6 +28,9 @@ from bilt.verification.properties import Bounds, Conservation
 MassFlow = Annotated[Quantity, MASS / TIME]
 Power = Annotated[Quantity, POWER]
 Efficiency = Annotated[Quantity, DIMENSIONLESS]
+
+
+pytestmark = pytest.mark.parametrize("counterexamples", (False, True), ids=("proof", "search"))
 
 
 @system
@@ -72,7 +76,7 @@ def momentum(p: Momentum, m: Mass, v: Velocity) -> bool:
     ),
 )
 def test_particle_verification(
-    benchmark: BenchmarkFixture, case: str, expected: tuple[str, ...], energy: float
+    benchmark: BenchmarkFixture, case: str, expected: tuple[str, ...], energy: float, *, counterexamples: bool
 ) -> None:
     equations = {"correct": kinetic, "coefficient": doubled, "negative": negative, "offset": offset}
     model = Implementation(Particle, [equations[case], momentum])
@@ -90,12 +94,14 @@ def test_particle_verification(
             "independent": frozenset({"m", "v"}),
             "assertions": {condition.key: True for condition in newtonian_mechanics.conditions},
             "preview": True,
+            "counterexamples": counterexamples,
         },
         rounds=5,
         iterations=1,
     )
     actual = tuple(result.status for result in report.results)
-    assert actual == expected
+    record_search(benchmark.extra_info, counterexamples, tuple(result.verification for result in report.results))
+    assert actual == tuple("disproven" if counterexamples and status != "proven" else status for status in expected)
     truth = {
         "correct": (True, True, True, True, True),
         "coefficient": (False, True, True, True, True),
@@ -142,7 +148,7 @@ def wrong_force(f: ElasticForce, k: Stiffness, x: Displacement) -> bool:
     ),
 )
 def test_elastic_verification(
-    benchmark: BenchmarkFixture, expected: tuple[str, ...], force: float, *, incorrect: bool
+    benchmark: BenchmarkFixture, expected: tuple[str, ...], force: float, *, counterexamples: bool, incorrect: bool
 ) -> None:
     model = Implementation(Spring, [elastic_energy, wrong_force if incorrect else applied_force])
     with model:
@@ -159,12 +165,14 @@ def test_elastic_verification(
             "independent": frozenset({"k", "x"}),
             "assertions": {condition.key: True for condition in linear_elasticity.conditions},
             "preview": True,
+            "counterexamples": counterexamples,
         },
         rounds=5,
         iterations=1,
     )
     actual = tuple(result.status for result in report.results)
-    assert actual == expected
+    record_search(benchmark.extra_info, counterexamples, tuple(result.verification for result in report.results))
+    assert actual == tuple("disproven" if counterexamples and status != "proven" else status for status in expected)
     record_outcomes(benchmark.extra_info, (not incorrect, True, True, True, not incorrect), actual)
     record_evidence_origins(
         benchmark.extra_info,
@@ -192,7 +200,9 @@ def wrong_balance(inlet: MassFlow, first: MassFlow, second: MassFlow) -> bool:
 
 
 @pytest.mark.parametrize(("incorrect", "expected", "inlet"), ((False, "proven", 5.0), (True, "unknown", 8.0)))
-def test_flow_verification(benchmark: BenchmarkFixture, expected: str, inlet: float, *, incorrect: bool) -> None:
+def test_flow_verification(
+    benchmark: BenchmarkFixture, expected: str, inlet: float, *, counterexamples: bool, incorrect: bool
+) -> None:
     model = Implementation(Junction, [wrong_balance if incorrect else flow_balance])
     with model:
         assert (
@@ -204,12 +214,13 @@ def test_flow_verification(benchmark: BenchmarkFixture, expected: str, inlet: fl
     report = benchmark.pedantic(
         verify_properties,
         args=(model, (Conservation((("inlet", 1), ("first", -1), ("second", -1))),)),
-        kwargs={"independent": frozenset({"first", "second"}), "preview": True},
+        kwargs={"independent": frozenset({"first", "second"}), "preview": True, "counterexamples": counterexamples},
         rounds=5,
         iterations=1,
     )
     actual = report.results[0].status
-    assert actual == expected
+    record_search(benchmark.extra_info, counterexamples, report.results)
+    assert actual == ("disproven" if counterexamples and incorrect else expected)
     record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
     record_evidence_origins(benchmark.extra_info, (report.results[0].evidence_origin,))
 
@@ -232,7 +243,9 @@ def wrong_heat_balance(power: Power, loss: Power, useful: Power) -> bool:
 
 
 @pytest.mark.parametrize(("incorrect", "expected", "useful"), ((False, "proven", 80.0), (True, "unknown", 90.0)))
-def test_heat_verification(benchmark: BenchmarkFixture, expected: str, useful: float, *, incorrect: bool) -> None:
+def test_heat_verification(
+    benchmark: BenchmarkFixture, expected: str, useful: float, *, counterexamples: bool, incorrect: bool
+) -> None:
     model = Implementation(Heater, [wrong_heat_balance if incorrect else heat_balance])
     with model:
         assert Heater(power=100.0 * watt, loss=20.0 * watt).useful == useful * watt
@@ -242,12 +255,13 @@ def test_heat_verification(benchmark: BenchmarkFixture, expected: str, useful: f
     report = benchmark.pedantic(
         verify_properties,
         args=(model, (Conservation((("power", 1), ("useful", -1), ("loss", -1))),)),
-        kwargs={"independent": frozenset({"power", "loss"}), "preview": True},
+        kwargs={"independent": frozenset({"power", "loss"}), "preview": True, "counterexamples": counterexamples},
         rounds=5,
         iterations=1,
     )
     actual = report.results[0].status
-    assert actual == expected
+    record_search(benchmark.extra_info, counterexamples, report.results)
+    assert actual == ("disproven" if counterexamples and incorrect else expected)
     record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
     record_evidence_origins(benchmark.extra_info, (report.results[0].evidence_origin,))
 
@@ -268,7 +282,9 @@ def wrong_efficiency(eta: Efficiency) -> bool:
 
 
 @pytest.mark.parametrize(("incorrect", "expected"), ((False, "proven"), (True, "unknown")))
-def test_efficiency_bounds(benchmark: BenchmarkFixture, expected: str, *, incorrect: bool) -> None:
+def test_efficiency_bounds(
+    benchmark: BenchmarkFixture, expected: str, *, counterexamples: bool, incorrect: bool
+) -> None:
     model = Implementation(Device, [wrong_efficiency if incorrect else efficiency])
     benchmark.group = "physical-verification"
     benchmark.extra_info["family"] = "efficiency"
@@ -276,11 +292,12 @@ def test_efficiency_bounds(benchmark: BenchmarkFixture, expected: str, *, incorr
     report = benchmark.pedantic(
         verify_properties,
         args=(model, (Bounds("eta", 0, 1),)),
-        kwargs={"independent": frozenset(), "preview": True},
+        kwargs={"independent": frozenset(), "preview": True, "counterexamples": counterexamples},
         rounds=5,
         iterations=1,
     )
     actual = report.results[0].status
-    assert actual == expected
+    record_search(benchmark.extra_info, counterexamples, report.results)
+    assert actual == ("disproven" if counterexamples and incorrect else expected)
     record_outcomes(benchmark.extra_info, (not incorrect,), (actual,))
     record_evidence_origins(benchmark.extra_info, (report.results[0].evidence_origin,))
