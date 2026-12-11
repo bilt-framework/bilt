@@ -22,9 +22,7 @@ class SignAnalysis:
     unresolved_terms: tuple[Monomial, ...] = ()
 
 
-def _term_sign(
-    term: Monomial, negative: bool, assumptions: Mapping[str, SignAssumption]
-) -> PolynomialSign:
+def _term_sign(term: Monomial, assumptions: Mapping[str, SignAssumption], *, negative: bool) -> PolynomialSign:
     for symbol, power in Counter(term).items():
         if power % 2 == 0:
             continue
@@ -54,7 +52,7 @@ def analyze_polynomial_sign(
     if polynomial.is_zero:
         return SignAnalysis("zero", recorded)
     signs = {
-        term: _term_sign(term, coefficient < 0, assumptions) for term, coefficient in polynomial.coefficients.items()
+        term: _term_sign(term, assumptions, negative=coefficient < 0) for term, coefficient in polynomial.coefficients.items()
     }
     distinct = set(signs.values())
     if distinct == {"nonnegative"}:
