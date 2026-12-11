@@ -38,6 +38,7 @@ def _dispatch_evaluation[T](instance: SystemInstance, attribute: Attribute[T]) -
         output=attribute.name,
         backend=backend,
         cached={name: value for name, value in cached_inputs.items() if name not in fixed_inputs},
+        axes=instance.__bilt_system_coordinate_axes__,
     )
     if attribute.name not in outputs:
         msg = f"Evaluating {attribute.name!r} did not produce the requested value."
@@ -87,6 +88,7 @@ def _prefetch_outputs(instance: SystemInstance, outputs: tuple[str, ...]) -> Non
         missing,
         backend,
         cached={name: value for name, value in known.items() if name not in fixed_inputs},
+        axes=instance.__bilt_system_coordinate_axes__,
     )
     if missing_outputs := set(missing) - (computed.keys() | known.keys()):
         msg = f"Multi-output evaluation omitted: {sorted(missing_outputs)}."

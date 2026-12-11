@@ -5,11 +5,14 @@ import enum
 import inspect
 import typing
 
+from bilt._preview import require_preview
+from bilt.core._domain_registry import DomainRegistry
 from bilt.core._errors import BiltUnresolvedAnnotationError
 from bilt.core._interface import Interface
 from bilt.core._port_declaration import port_declarations
 from bilt.core._system._errors import BiltSystemDefinitionError
 from bilt.core._system._input_validation import validate_inputs
+from bilt.symbolic._axes import CoordinateAxis
 
 from ._dispatch import _dispatch_evaluation
 from ._sentinel import MISSING
@@ -67,10 +70,15 @@ def _create_bilt_system_class_attribute(cls: Interface) -> None:
 def _create_initialize_method(cls: Interface) -> None:
     parameters = cls.__bilt_system_attributes__
     args = ["self", "*", *(f"{parameter}=MISSING" for parameter in parameters)]
+    # An existing mathematical port takes precedence over the preview keyword.
+    if "axes" not in parameters:
+        args.append("axes: tuple[CoordinateAxis, ...] = ()")
+    binding_expression = "()" if "axes" in parameters else "_check_axes(axes, self.__bilt_system_instance_variables__)"
     body = [
         "self.__bilt_system_implementation__ = MISSING",
         f"self.__bilt_system_instance_variables__ = {{{', '.join(f'"{parameter}": {parameter}' for parameter in parameters)}}}",
         "_check_inputs(type(self), self.__bilt_system_instance_variables__)",
+        f"self.__bilt_system_coordinate_axes__ = {binding_expression}",
         "self.__bilt_system_instance_inputs__ = self.__bilt_system_instance_variables__.copy()",
     ]
     _create_method(
@@ -80,13 +88,30 @@ def _create_initialize_method(cls: Interface) -> None:
         args=args,
         body=body,
         global_namespace=globals(),
-        local_namespace={"MISSING": MISSING, "_check_inputs": _check_inputs},
+        local_namespace={"MISSING": MISSING, "_check_inputs": _check_inputs, "_check_axes": _check_axes},
     )
 
 
 def _check_inputs(cls: Interface, values: collections.abc.Mapping[str, object]) -> None:
     """Ensure supplied values satisfy the declarations on the system interface."""
     validate_inputs(cls.__bilt_name__, cls.__bilt_port_declarations__, values)
+
+
+def _check_axes(
+    axes: collections.abc.Iterable[CoordinateAxis], values: collections.abc.Mapping[str, object]
+) -> tuple[CoordinateAxis, ...]:
+    """Snapshot explicit coordinates and validate them against supplied extents."""
+    bindings = tuple(axes)
+    if bindings:
+        require_preview("coordinate_connectivity")
+        registry = DomainRegistry()
+        for coordinates in bindings:
+            if not isinstance(coordinates, CoordinateAxis):
+                msg = "axes= must contain CoordinateAxis objects."
+                raise TypeError(msg)
+            registry.bind_axis(coordinates)
+        registry.bind_all(values.values())
+    return bindings
 
 
 def _create_properties(cls: Interface) -> None:
@@ -112,7 +137,8 @@ def _create_eq_method(cls: Interface) -> None:
     body = [
         "if other.__class__ is not self.__class__:",
         "    return NotImplemented",
-        "return (tuple(self.__bilt_system_instance_variables__[name] for name in self.__bilt_system_attributes__)",
+        "return (self.__bilt_system_coordinate_axes__ == other.__bilt_system_coordinate_axes__",
+        " and tuple(self.__bilt_system_instance_variables__[name] for name in self.__bilt_system_attributes__)",
         " == tuple(other.__bilt_system_instance_variables__[name] for name in other.__bilt_system_attributes__))",
     ]
     _create_method(
@@ -133,6 +159,8 @@ def _create_repr_method(cls: Interface) -> None:
         "    for name in self.__bilt_system_attributes__",
         "    if not self.__bilt_system_instance_variables__[name] is MISSING",
         "}",
+        "if self.__bilt_system_coordinate_axes__:",
+        "    known_variables['axes'] = self.__bilt_system_coordinate_axes__",
         "formatted_variables = ', '.join(f'{name}={value!r}' for name, value in known_variables.items())",
         "return f'{self.__class__.__name__}({formatted_variables})'",
     ]

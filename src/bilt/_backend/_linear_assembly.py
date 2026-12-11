@@ -10,7 +10,8 @@ if typing.TYPE_CHECKING:
     import types
 
 # Each axis tuple names the canonical axes present in an unknown or equation.
-type LinearLayout = tuple[tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...], int]
+type LinearAxes = tuple[tuple[int, ...], ...]
+type LinearLayout = tuple[LinearAxes, LinearAxes, int] | tuple[LinearAxes, LinearAxes, int, tuple[int | None, ...]]
 
 
 def assemble_pointwise(matrix: object, rhs: object, rank: int, *, xp: types.ModuleType) -> tuple[object, object]:
@@ -24,12 +25,17 @@ def assemble_pointwise(matrix: object, rhs: object, rank: int, *, xp: types.Modu
     return coefficients, xp.stack(entries[width * width :], axis=-1)
 
 
+_LAYOUT_WITH_EXTENTS = 4
+
+
 def _shapes(
     values: tuple[object, ...], layout: LinearLayout, xp: types.ModuleType
 ) -> tuple[tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...]]:
-    unknown_axes, row_axes, rank = layout
+    unknown_axes, row_axes, rank = layout[0], layout[1], layout[2]
     shape = tuple(xp.broadcast_shapes(*[xp.shape(value) for value in values])) if values else ()
     shape = (1,) * (rank - len(shape)) + shape
+    if len(layout) == _LAYOUT_WITH_EXTENTS:
+        shape = tuple(size if size is not None else actual for size, actual in zip(layout[3], shape, strict=True))
 
     def shape_for(axes: tuple[int, ...]) -> tuple[int, ...]:
         return tuple(shape[i] if i in axes else 1 for i in range(rank))
