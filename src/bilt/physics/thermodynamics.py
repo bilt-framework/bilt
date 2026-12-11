@@ -75,7 +75,9 @@ steady_mass_balance = PhysicalTheory(
     conditions=(
         ApplicabilityCondition("thermodynamics.mass_scope", "All rates refer to the same control volume."),
         ApplicabilityCondition("thermodynamics.steady_mass", "No mass accumulation or unaccounted mass transfer."),
-        ApplicabilityCondition("thermodynamics.mass_totals", "All inlet and outlet mass rates are aggregated separately."),
+        ApplicabilityCondition(
+            "thermodynamics.mass_totals", "All inlet and outlet mass rates are aggregated separately."
+        ),
     ),
 )
 
@@ -124,9 +126,7 @@ conversion_efficiency = PhysicalTheory(
 enthalpy_identities = PhysicalTheory(
     name="Fixed-composition simple compressible specific enthalpy identities",
     properties=(
-        DifferentialIdentity(
-            SPECIFIC_ENTHALPY, SPECIFIC_ENTROPY, THERMODYNAMIC_TEMPERATURE, (THERMODYNAMIC_PRESSURE,)
-        ),
+        DifferentialIdentity(SPECIFIC_ENTHALPY, SPECIFIC_ENTROPY, THERMODYNAMIC_TEMPERATURE, (THERMODYNAMIC_PRESSURE,)),
         DifferentialIdentity(SPECIFIC_ENTHALPY, THERMODYNAMIC_PRESSURE, SPECIFIC_VOLUME, (SPECIFIC_ENTROPY,)),
     ),
     conditions=(
