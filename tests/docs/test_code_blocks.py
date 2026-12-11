@@ -182,9 +182,7 @@ def test_preview_features_are_separate_from_stable_api() -> None:
     preview_pages = {page for item in navigation["Preview features"] for page in item.values()}
     assert all(page.startswith("api/") for page in stable_pages)
     assert all(page.startswith("preview-features/") for page in preview_pages)
-    assert preview_pages == {
-        path.relative_to(DOCS).as_posix() for path in (DOCS / "preview-features").glob("*.md")
-    }
+    assert preview_pages == {path.relative_to(DOCS).as_posix() for path in (DOCS / "preview-features").glob("*.md")}
     assert not (DOCS / "preview").exists(), "preview is reserved for the release-candidate site"
     for page in stable_pages:
         for line, _, code in python_blocks(DOCS / page):
