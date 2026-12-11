@@ -7,8 +7,8 @@ from bilt._preview._errors import BiltPreviewError
 type FeatureStatus = Literal["preview", "graduated"]
 
 # Register a name only when the corresponding feature ships. Retain graduated
-# names for the documented compatibility period. No features ship in this PR.
-_FEATURES: dict[str, FeatureStatus] = {}
+# names for the documented compatibility period.
+_FEATURES: dict[str, FeatureStatus] = {"mathematical_verification": "preview"}
 
 
 def feature_status(feature: str) -> FeatureStatus:

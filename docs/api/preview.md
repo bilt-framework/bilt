@@ -7,9 +7,9 @@ channel.
 
 ## Available features
 
-No preview features are registered yet. This page establishes the policy and
-opt-in mechanism. Future releases will list the implemented feature names,
-supported APIs, limitations and examples here.
+| Feature name | APIs | Scope and examples |
+| --- | --- | --- |
+| `mathematical_verification` | `discover_conservation`, `verify_conservation`, `assess_expected_conservation` | [Scalar conservation verification](conservation-verification.md) |
 
 ## Opting in
 
