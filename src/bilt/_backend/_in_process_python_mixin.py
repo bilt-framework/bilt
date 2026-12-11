@@ -15,6 +15,7 @@ from bilt._backend._linear_solve import (
     LINEAR_ZERO_INTRINSIC_NAME,
 )
 from bilt.core._to_ast import (
+    GROUP_SUM_INTRINSIC_NAME,
     ISEL_INTRINSIC_NAME,
     MASK_AND_INTRINSIC_NAME,
     MASK_NOT_INTRINSIC_NAME,
@@ -42,6 +43,7 @@ class PythonIntrinsicBindings:
     mask_and: typing.Callable[..., typing.Any]
     mask_or: typing.Callable[..., typing.Any]
     mask_not: typing.Callable[..., typing.Any]
+    group_sum: typing.Callable[..., typing.Any] | None = None
     linear_solve: typing.Callable[..., typing.Any] | None = None
 
     linear_basis: typing.Callable[..., typing.Any] | None = None
@@ -61,6 +63,8 @@ class PythonIntrinsicBindings:
             MASK_OR_INTRINSIC_NAME: self.mask_or,
             MASK_NOT_INTRINSIC_NAME: self.mask_not,
         }
+        if self.group_sum is not None:
+            namespace[GROUP_SUM_INTRINSIC_NAME] = self.group_sum
         if self.linear_solve is not None:
             namespace[LINEAR_SOLVE_INTRINSIC_NAME] = self.linear_solve
         if self.linear_basis is not None:

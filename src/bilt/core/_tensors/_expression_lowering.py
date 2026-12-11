@@ -13,6 +13,7 @@ from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDoma
 from bilt.symbolic._atoms import (
     ADD,
     CONDITIONAL,
+    GROUP_SUM,
     INV,
     ISEL,
     MASK_AND,
@@ -289,7 +290,7 @@ def _lower_reduction(
     symbol_domains: Mapping[str, Domain],
     canonical_order: Domain,
 ) -> LoweredExpression:
-    value_tree, named_axis_node = tree.args
+    value_tree, named_axis_node, *metadata = tree.args
 
     if not named_axis_node.is_leaf or named_axis_node.head.atom_type is not NamedAxisType:
         message = f"{tree.head} reduction requires a symbolic axis."
@@ -302,6 +303,10 @@ def _lower_reduction(
         symbol_domains=symbol_domains,
         canonical_order=canonical_order,
     )
+
+    if tree.head is GROUP_SUM:
+        mapping = typing.cast("CoordinateSelection", metadata[0].head.value)
+        return _lower_grouped_sum(tree, value, named_axis, mapping, canonical_order)
 
     output_domain, axis = reduce_axis(
         value.domain,
@@ -408,6 +413,24 @@ def _lower_coordinate_map(
     selector = Tree(Atom(CoordinateType, (positions, target_position)))
     return LoweredExpression(
         Tree(ISEL, (value.tree, axis_tree(source_position), selector)),
+        canonicalized(output, canonical_order).domain,
+    )
+
+
+def _lower_grouped_sum(
+    tree: Tree,
+    value: LoweredExpression,
+    source: Axis,
+    mapping: CoordinateSelection,
+    canonical_order: Domain,
+) -> LoweredExpression:
+    registry = current_evaluation().domains
+    output = describe_operator(tree, (value.domain, Domain.scalar(), Domain.scalar())).output_domain
+    positions = registry.reference_positions(mapping.axis, source, mapping.references, mapping.labels)
+    target = canonical_order.axes.index(mapping.axis)
+    metadata = Tree(Atom(CoordinateType, (positions, target, registry.size(mapping.axis))))
+    return LoweredExpression(
+        Tree(GROUP_SUM, (value.tree, axis_tree(canonical_order.axes.index(source)), metadata)),
         canonicalized(output, canonical_order).domain,
     )
 

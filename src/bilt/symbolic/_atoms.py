@@ -15,6 +15,7 @@ __all__ = [
     "EQUALS",
     "GREATER_THAN",
     "GREATER_THAN_OR_EQUALS",
+    "GROUP_SUM",
     "INV",
     "ISEL",
     "LESS_THAN",
@@ -199,6 +200,7 @@ MASK_NOT = Atom(OpType, "mask_not")
 
 MEAN = Atom(ReductionOpType, "mean")
 SUM = Atom(ReductionOpType, "sum")
+GROUP_SUM = Atom(ReductionOpType, "group_sum")
 MIN = Atom(ReductionOpType, "min")
 MAX = Atom(ReductionOpType, "max")
 PROD = Atom(ReductionOpType, "prod")

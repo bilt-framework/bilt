@@ -29,7 +29,7 @@ labels supplied by a mapping tensor.
 
 Opt-in is needed only for mapping construction, not for evaluating a model
 with an already constructed labelled tensor. Ordinary tensor construction,
-positional selection and reductions remain unchanged. Grouped sums, relative coordinate offsets and partial tensor inputs are not supported.
+positional selection and reductions remain unchanged. Relative coordinate offsets and partial tensor inputs are not supported.
 
 ## Coordinate gather
 
@@ -58,3 +58,33 @@ The reference tensor is fixed at tracing time. Its labels must resolve
 against the bound source coordinates; the result axis must have one
 coordinate per reference. The traced equation can be evaluated outside
 the preview context. Runtime topology and same-axis shifts are unsupported.
+
+## Grouped summation
+
+With `preview("coordinate_connectivity")` enabled during equation tracing,
+`x.sum(source, group_by=references, into=destination)` sums contributions
+from a source axis into a distinct destination axis. The captured reference
+tensor has one destination label per source coordinate. Repeated
+destinations accumulate and empty groups contribute zero. Other axes
+are preserved.
+
+```python exec="off"
+from bilt import Tensor, axis, equation, preview, tensor
+
+element = axis("element")
+node = axis("node")
+left = tensor(["n0", "n1"], over=element)
+
+with preview("coordinate_connectivity"):
+
+    @equation
+    def scatter(force: Tensor, load: Tensor) -> bool:
+        return load == force.sum(element, group_by=left, into=node)
+```
+
+The destination coordinate axis must be bound before evaluation.
+The reference tensor is fixed at tracing time. Grouped summation
+preserves physical dimensionality and rejects absolute readings.
+Ordinary sums are unchanged; traced equations execute outside the
+preview context. Runtime topology and general inverse network solving
+are not part of this increment.
