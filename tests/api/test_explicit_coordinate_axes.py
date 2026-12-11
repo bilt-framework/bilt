@@ -125,7 +125,8 @@ def test_existing_axes_port_remains_supported() -> None:
     class Existing(metaclass=Interface):
         axes: float = field()
 
-    assert Existing(axes=2.0).axes == 2.0
+    expected = 2.0
+    assert Existing(axes=expected).axes == expected
 
 
 def test_nonempty_axes_requires_preview() -> None:
