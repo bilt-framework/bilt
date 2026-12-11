@@ -96,12 +96,28 @@ Do not assume the property you want to prove.
 | --- | --- |
 | `proven` | The property follows from the equations under the stated assumptions |
 | `different` | An exact symbolic mismatch was found |
+| `disproven` | An opt-in search found a validated conditional counterexample |
 | `unknown` | The verifier could not establish the property |
 
 `report.all_proven` is true only for a nonempty report with every property
 proven. A mismatch is not a validated counterexample on a feasible physical
 domain; an unknown result does not establish a violation. Verification is
 explicit and does not automatically block solving.
+
+## Search for counterexamples
+
+Pass `counterexamples=True` to either verification API to search unresolved
+properties on a bounded rational grid. The default remains proof-only.
+`max_counterexample_points` (default 256) limits the search per residual.
+A validated violation changes the status to `disproven`; a failed search
+preserves the original status. `symbolic_status` retains the original
+symbolic result for searched properties. The `counterexample` record
+contains the candidate, validation, examined and rejected counts and
+grid exhaustion information. Pointwise checks replay all supported model
+equations; derivative checks require a certified local coordinate slice.
+Symmetry checks require both points to be feasible. Absence of a witness
+does not prove a property, and additional physical restrictions not
+represented by the equations and sign assumptions remain caller obligations.
 
 ## Supported cases and limitations
 
@@ -112,8 +128,7 @@ isolation (the unknown being isolated has a constant nonzero coefficient).
 The caller establishes the physical context and variable domain.
 
 General nonlinear verification, explicit tensor proofs, joint convexity,
-automatic feasibility checks and validated counterexamples are outside
-the current scope. See [conservation verification](conservation-verification.md)
+and general feasibility checks are outside the current scope. See [conservation verification](conservation-verification.md)
 for the separate proof method and budgets.
 
 For reusable properties independent of field names, see [physical theories](physical-theories.md).

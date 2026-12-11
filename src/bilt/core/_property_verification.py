@@ -26,6 +26,7 @@ from bilt.symbolic._tree import symbol_tree
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from bilt.core._counterexample_search import CounterexampleSearch
     from bilt.core._deferred_gradients import GradientDerivation
     from bilt.core._differential_verification import DifferentialVerification
     from bilt.core._polynomial_bounds import BoundsVerification
@@ -42,7 +43,8 @@ type PropertyEvidence = (
     | PolynomialComparison
     | SignedConservationEvidence
 )
-type PropertyStatus = Literal["proven", "different", "unknown"]
+type SymbolicPropertyStatus = Literal["proven", "different", "unknown"]
+type PropertyStatus = Literal["proven", "different", "unknown", "disproven"]
 type EvidenceOrigin = Literal["direct_equations", "gradient_derived", "by_construction", "unavailable"]
 
 
@@ -62,6 +64,8 @@ class PropertyVerification:
     reason: str | None = None
     evidence_origin: EvidenceOrigin = "unavailable"
     gradient_derivations: tuple[tuple[str, GradientDerivation], ...] = ()
+    counterexample: CounterexampleSearch | None = None
+    symbolic_status: SymbolicPropertyStatus | None = None
 
 
 def verify_bound_property(
