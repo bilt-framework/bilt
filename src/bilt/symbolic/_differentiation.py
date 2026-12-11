@@ -4,7 +4,7 @@ __all__ = ["jvp_tree"]
 
 import typing
 
-from bilt.symbolic._algebra._expr_ops import add, divide, is_zero, multiply, multiply_many, negate, zero
+from bilt.symbolic._algebra._expr_ops import add, divide, is_zero, multiply_many, negate, zero
 from bilt.symbolic._atoms import ADD, INV, MUL, NEG, POW, FloatType, IntType, QuantityType, SymbolType
 from bilt.symbolic._errors import BiltSymbolicError
 from bilt.symbolic._tree import Tree, int_tree
