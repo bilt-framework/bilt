@@ -7,6 +7,7 @@ import types
 import typing
 
 from bilt.core._errors import BiltPortDeclarationError
+from bilt.core._quantity_kind import QuantityKind
 from bilt.core._tensors._protocols import QuantityTensor, Tensor
 from bilt.core._validation import validate_independently
 from bilt.symbolic._domains import Domain
@@ -33,6 +34,7 @@ class PortDeclaration:
     absolute: bool = False
     over_a_domain: bool = dataclasses.field(default=False, compare=False)
     required_domain: Domain | None = dataclasses.field(default=None, compare=False)
+    quantity_kind: QuantityKind | None = dataclasses.field(default=None, compare=False)
 
     @property
     def coherent_unit(self) -> Unit:
@@ -79,7 +81,7 @@ def quantity_magnitude_kind(base_type: object) -> typing.Literal["tensor", "any"
     return None
 
 
-_DECLARING_METADATA = (Dimension, Domain, Metadata, Unit)
+_DECLARING_METADATA = (Dimension, Domain, Metadata, QuantityKind, Unit)
 
 
 def _hides_a_declaration(annotation: object, seen: frozenset[int] = frozenset()) -> bool:
@@ -167,10 +169,26 @@ def _reject_dimensioned_tensor_annotation(
         raise BiltPortDeclarationError(owner_name, port, msg)
 
 
+def _quantity_kind(
+    owner_name: str, port: str, metadata: list[object], dimensionality: Dimension | None
+) -> QuantityKind | None:
+    kinds = [item for item in metadata if isinstance(item, QuantityKind)]
+    if len(kinds) > 1:
+        msg = "declares more than one quantity kind."
+        raise BiltPortDeclarationError(owner_name, port, msg)
+    if not kinds:
+        return None
+    kind = kinds[0]
+    if kind.dimension != dimensionality:
+        msg = f"quantity kind {kind.name!r} requires dimensionality {kind.dimension}."
+        raise BiltPortDeclarationError(owner_name, port, msg)
+    return kind
+
+
 def _declaration(
     owner_name: str, port: str, annotation: object, *, system_boundary: bool = False
 ) -> PortDeclaration | None:
-    """Classify one annotation, ignoring `Annotated` metadata that is neither a dimensionality nor the absolute marker."""
+    """Classify a quantity annotation, including optional semantic metadata."""
     base_type, metadata = annotated_parts(annotation)
     if _hides_a_declaration(base_type):
         msg = (
@@ -227,6 +245,7 @@ def _declaration(
         )
         raise BiltPortDeclarationError(owner_name, port, msg)
 
+    kind = _quantity_kind(owner_name, port, metadata, dimensionality)
     if dimensionality is None:
         return None
 
@@ -235,6 +254,7 @@ def _declaration(
         absolute=absolute,
         over_a_domain=over_a_domain,
         required_domain=required_domain,
+        quantity_kind=kind,
     )
     if absolute:
         try:
