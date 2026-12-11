@@ -11,12 +11,12 @@ from bilt.symbolic._algebra._polynomial import Polynomial, PolynomialAnalysisErr
 from bilt.symbolic._algebra._witness import find_polynomial_witness
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from bilt.core._property_verification import PropertyVerification
     from bilt.core._system._implementation import Implementation
     from bilt.symbolic._algebra._polynomial import Monomial
-    from bilt.symbolic._algebra._witness import ExactCoordinate, WitnessSearch
+    from bilt.symbolic._algebra._witness import ExactCoordinate, PolynomialWitness, WitnessSearch
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +35,7 @@ def search_conservation_witness(
     *,
     candidates: Mapping[str, tuple[ExactCoordinate, ...]] | None = None,
     max_points: int = 256,
+    accept: Callable[[PolynomialWitness], bool] | None = None,
 ) -> ConservationWitnessSearch:
     """Expand a signed sum into the declared independent boundary and search.
 
@@ -64,6 +65,7 @@ def search_conservation_witness(
             assumptions=dict(verification.assumptions),
             candidates=candidates,
             max_points=max_points,
+            accept=accept,
         ),
     )
 

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from bilt.symbolic._algebra._polynomial import Polynomial
     from bilt.symbolic._algebra._sign import SignAssumption
@@ -62,6 +62,7 @@ def find_polynomial_witness(  # noqa: PLR0913
     assumptions: Mapping[str, SignAssumption],
     candidates: Mapping[str, tuple[ExactCoordinate, ...]] | None = None,
     max_points: int = 256,
+    accept: Callable[[PolynomialWitness], bool] | None = None,
 ) -> WitnessSearch:
     """Search a finite rational grid for a residual violation.
 
@@ -70,7 +71,8 @@ def find_polynomial_witness(  # noqa: PLR0913
     Optional per-coordinate candidate tuples replace the default grid. Empty
     tuples mean no admissible candidate for that coordinate. Search is
     deterministic, lexicographic in coordinate names and stable in supplied
-    value order, and stops at the first violation or budget limit. A witness
+    value order, and stops at the first accepted violation or budget limit. An optional
+    acceptance predicate can reject a formal violation and continue the search. A witness
     satisfies the stated sign assumptions, not necessarily the original
     model equations or physical domain. No-witness results never prove a law.
     """
@@ -98,5 +100,7 @@ def find_polynomial_witness(  # noqa: PLR0913
         value = evaluated.coefficients.get((), Fraction())
         examined += 1
         if _violates(value, requirement):
-            return WitnessSearch(PolynomialWitness(coordinates, value, requirement), examined, exhausted=False)
+            witness = PolynomialWitness(coordinates, value, requirement)
+            if accept is None or accept(witness):
+                return WitnessSearch(witness, examined, exhausted=False)
     return WitnessSearch(None, examined, exhausted=next(points, None) is None)
