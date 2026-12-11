@@ -14,16 +14,20 @@ from bilt.core._mathematical_properties import (
     NonNegative,
     Symmetry,
 )
+from bilt.core._physical_theory import ApplicabilityCondition, CoordinateSign, PhysicalTheory
 from bilt.core._quantity_kind import QuantityKind
 
 __all__ = [
+    "ApplicabilityCondition",
     "BoundaryValue",
     "Bounds",
     "Conservation",
     "Convexity",
+    "CoordinateSign",
     "DifferentialIdentity",
     "Monotonicity",
     "NonNegative",
+    "PhysicalTheory",
     "QuantityKind",
     "Symmetry",
 ]
