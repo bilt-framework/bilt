@@ -61,7 +61,9 @@ with preview("mathematical_verification"):
     assert result.status == "violated"
     assert result.residual is not None
     assert abs(result.residual.convert_to(watt).value - 100.0) < 1e-8
-    print(f"Correct model: {proof.status}; incorrect model: {result.status}, {result.residual.convert_to(watt).value:.0f} W residual")
+    print(
+        f"Correct model: {proof.status}; incorrect model: {result.status}, {result.residual.convert_to(watt).value:.0f} W residual"
+    )
 ```
 
 The expected law is not inserted into either model. Both models are
