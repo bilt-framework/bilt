@@ -90,7 +90,12 @@ def plan_partial_inputs(
         (axis, bindings.size(axis)) for domain in (*known.values(), *unknown.values()) for axis in domain.axes
     )
     key = PartialPlanKey(
-        output, frozenset(known.items()), frozenset(unknown.items()), extents, bindings.coordinate_signature(), prescribed
+        output,
+        frozenset(known.items()),
+        frozenset(unknown.items()),
+        extents,
+        bindings.coordinate_signature(),
+        prescribed,
     )
     if key not in cache:
         incidence = build_compact_incidence(
