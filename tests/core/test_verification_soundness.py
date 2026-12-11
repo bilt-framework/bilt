@@ -1,6 +1,8 @@
 """Adversarial regression cases for conditional mathematical verification."""
 
-from bilt import Implementation, Interface, equation, field, grad, system
+from typing import Annotated
+
+from bilt import Implementation, Interface, Quantity, equation, field, grad, system
 from bilt.core._local_admissibility import certify_local_coordinate
 from bilt.core._mathematical_properties import Conservation, DifferentialIdentity, NonNegative
 from bilt.core._model_residuals import scalar_polynomial_residuals
@@ -8,7 +10,11 @@ from bilt.core._point_admissibility import assess_exact_point
 from bilt.core._point_counterexample import validate_point_counterexample
 from bilt.core._property_verification import verify_bound_property
 from bilt.physics.mechanics import KineticEnergy, Mass, Momentum, Velocity, newtonian_mechanics
+from bilt.units import meter
+from bilt.units.dimensions import LENGTH
 from bilt.verification import verify
+
+Length = Annotated[Quantity, LENGTH]
 
 
 @system
@@ -63,33 +69,33 @@ def test_consistent_scaling_is_not_detected_by_current_mechanics_laws() -> None:
 
 @system
 class Link(metaclass=Interface):
-    x: float = field()
-    y: float = field()
+    x: Length = field()
+    y: Length = field()
 
 
 @equation
-def negative(x: float, y: float) -> bool:
+def negative(x: Length, y: Length) -> bool:
     return y == -x
 
 
 @equation
-def fixed(x: float) -> bool:
-    return x == 0
+def fixed(x: Length) -> bool:
+    return x == 0.0 * meter
 
 
 @equation
-def contradictory(x: float) -> bool:
-    return x == 1
+def contradictory(x: Length) -> bool:
+    return x == 1.0 * meter
 
 
 @equation
-def singular(x: float, y: float) -> bool:
-    return x * y == x
+def singular(x: Length, y: Length) -> bool:
+    return x * y == x * meter
 
 
 @equation
-def rational(x: float, y: float) -> bool:
-    return y == 1 / x
+def rational(x: Length, y: Length) -> bool:
+    return y == 1.0 * meter**2 / x
 
 
 def test_restricted_coordinate_rejects_formal_violation() -> None:
