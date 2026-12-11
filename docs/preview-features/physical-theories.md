@@ -145,3 +145,32 @@ Quantity kinds do not establish that fields refer to the same object,
 reference frame, physical regime or admissible domain. Theory selection
 and applicability are explicit. The underlying
 [scalar verification limitations](property-declarations.md) still apply.
+
+
+## Thermodynamics
+
+The experimental `bilt.physics.thermodynamics` module provides scoped,
+necessary properties rather than a complete constitutive library.
+
+| Theory | Expectation |
+| --- | --- |
+| `steady_mass_balance` | Total mass inflow equals total outflow without accumulation |
+| `steady_energy_balance` | Total energy input equals useful output plus accounted losses |
+| `entropy_admissibility` | Total irreversible entropy generation is nonnegative |
+| `conversion_efficiency` | Useful output divided by total energy input lies between zero and one |
+| `enthalpy_identities` | Specific enthalpy derivatives with respect to specific entropy and pressure equal temperature and specific volume |
+
+Aggregate inlet and outlet roles explicitly; individual streams are not
+automatically summed by semantic matching. The energy theory requires
+complete, non-overlapping accounting of all transfers, including work,
+heat and flow energy as applicable. Efficiency bounds do not apply to
+a heat-pump coefficient of performance. These theories do not establish
+the efficiency definition or compute entropy generation from other fields.
+
+The enthalpy identities apply to simple compressible equilibrium states
+with fixed composition. Temperature and pressure use coherent magnitudes
+measured from absolute zero, represented with ordinary scalar quantities
+(e.g. `kelvin`, not affine `absolute_kelvin` annotations). Specific
+quantities share a mass basis. General equations of state, nonlinear
+thermodynamic stability and strict positivity domains are not yet verified.
+The caller must establish applicability and admissibility of the state.
