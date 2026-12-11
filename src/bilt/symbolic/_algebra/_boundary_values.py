@@ -22,7 +22,7 @@ def substitute_polynomial_values(polynomial: Polynomial, values: Mapping[str, in
     """
     if any(not isinstance(value, (int, Fraction)) for value in values.values()):
         msg = "Boundary values must be integers or Fractions."
-        raise ValueError(msg)
+        raise TypeError(msg)
     result: dict[Monomial, Fraction] = {}
     for term, coefficient in polynomial.coefficients.items():
         remaining = tuple(symbol for symbol in term if symbol not in values)
