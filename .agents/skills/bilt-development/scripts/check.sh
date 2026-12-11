@@ -54,7 +54,7 @@ run uv run pytest benchmarks/test_physical_verification.py benchmarks/test_adver
 run cargo fmt --all -- --check
 run cargo clippy --all-targets --all-features -- -D warnings
 run cargo test --all-targets --all-features
-run uv run zensical build --clean --strict
+run uv run python scripts/build_docs.py
 if (( last_status == 0 )); then
   run uv run python scripts/check_docs_rendering.py
 else
