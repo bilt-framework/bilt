@@ -22,6 +22,7 @@ from bilt.units._validation import validate_cast
 
 if typing.TYPE_CHECKING:
     from bilt.core._tensors._protocols import QuantityTensor, Tensor
+    from bilt.symbolic._axes import CoordinateOffset
     from bilt.units._protocols import Quantity
 
 OverArg = Axis | collections.abc.Iterable[Axis]
@@ -190,7 +191,9 @@ class _TensorBase:
         """Return the mean over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def sum(self, axis: Axis, *, group_by: Tensor | None = None, into: Axis | None = None) -> typing.Self:  # noqa: ARG002
+    def sum(
+        self, axis: Axis, *, group_by: Tensor | CoordinateOffset | None = None, into: Axis | None = None  # noqa: ARG002
+    ) -> typing.Self:
         """Return the sum over a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
@@ -210,7 +213,7 @@ class _TensorBase:
         """Select a position along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 
-    def sel(self, axis: Axis, coordinate: Coordinate | Tensor) -> typing.Self:  # noqa: ARG002
+    def sel(self, axis: Axis, coordinate: Coordinate | Tensor | CoordinateOffset) -> typing.Self:  # noqa: ARG002
         """Select a coordinate along a named axis in a Bilt model."""
         raise _symbolic_operation_only()
 

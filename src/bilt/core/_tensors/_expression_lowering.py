@@ -403,7 +403,10 @@ def _lower_coordinate_map(
     canonical_order: Domain,
 ) -> LoweredExpression:
     registry = current_evaluation().domains
-    if mapping.axis not in canonical_order.axes or len(mapping.references) != registry.size(mapping.axis):
+    if mapping.axis not in canonical_order.axes:
+        message = "Coordinate map requires a bound result axis with one reference per coordinate."
+        raise BiltTensorDomainError(message)
+    if mapping.offset is None and len(mapping.references) != registry.size(mapping.axis):
         message = "Coordinate map requires a bound result axis with one reference per coordinate."
         raise BiltTensorDomainError(message)
     output = describe_operator(tree, (value.domain, Domain.scalar(), Domain.scalar())).output_domain

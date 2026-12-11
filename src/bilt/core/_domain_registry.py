@@ -140,13 +140,28 @@ class DomainRegistry:
         """Resolve and share gather/scatter connectivity within this evaluation."""
         if operator not in self._coordinate_operators:
             mapping = operator.reference
-            positions = self.reference_positions(
-                operator.referenced_axis, mapping.axis, mapping.references, mapping.labels
+            positions = (
+                self.reference_positions(operator.referenced_axis, mapping.axis, mapping.references, mapping.labels)
+                if mapping.offset is None
+                else self._offset_positions(operator.referenced_axis, mapping.axis, mapping.offset)
             )
             self._coordinate_operators[operator] = ResolvedCoordinateOperator.from_positions(
                 positions, self.size(operator.referenced_axis)
             )
         return self._coordinate_operators[operator]
+
+    def _offset_positions(self, referenced_axis: Axis, reference_axis: Axis, offset: int) -> tuple[int, ...]:
+        # Require concrete coordinate axes: their lengths and order already
+        # participate in the compilation cache key. No implicit wrapping.
+        count = len(self.axis(reference_axis))
+        size = len(self.axis(referenced_axis))
+        if count and (offset < 0 or offset + count > size):
+            message = (
+                f"Coordinate offset {offset} from {reference_axis!s} (size {count}) "
+                f"is outside {referenced_axis!s} (size {size})."
+            )
+            raise BiltDomainBindingError(message)
+        return tuple(range(offset, offset + count))
 
     def coordinate_axes(self, domain: Domain) -> tuple[CoordinateAxis, ...]:
         """Return the labelled bindings belonging to a tensor domain."""
