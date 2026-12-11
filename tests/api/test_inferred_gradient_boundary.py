@@ -76,6 +76,8 @@ def test_explicit_boundary_overrides_model_inputs() -> None:
 
 
 def test_automatic_selector_must_be_a_supplied_input() -> None:
-    with Implementation(Particle, [mass_law, energy_law, sensitivity_law]):
-        with pytest.raises(BiltDefinitionError, match="supplied independent input"):
-            _ = Particle(m=120.0, energy=6000.0).sensitivity
+    with (
+        Implementation(Particle, [mass_law, energy_law, sensitivity_law]),
+        pytest.raises(BiltDefinitionError, match="supplied independent input"),
+    ):
+        _ = Particle(m=120.0, energy=6000.0).sensitivity
