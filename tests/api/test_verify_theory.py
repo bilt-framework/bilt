@@ -46,7 +46,7 @@ def test_correct_particle_is_proven() -> None:
         preview=True,
     )
     assert report.all_proven
-    assert len(report.results) == 5
+    assert len(report.results) == len(newtonian_mechanics.properties)
     assert report.binding.sign_assumptions == (("weight", "nonnegative"),)
 
 
