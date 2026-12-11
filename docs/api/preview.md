@@ -10,6 +10,7 @@ channel.
 | Feature name | APIs | Scope and examples |
 | --- | --- | --- |
 | `mathematical_verification` | `discover_conservation`, `verify_conservation`, `assess_expected_conservation` | [Scalar conservation verification](conservation-verification.md) |
+| `symbolic_differentiation` | `grad`, `jacobian`, `hessian` | [Local symbolic partial derivatives](symbolic-derivatives.md) |
 
 ## Opting in
 
@@ -17,18 +18,22 @@ The public `bilt.preview(*features: str)` context manager enables named
 features. Individual preview APIs may also expose a keyword-only
 `preview: bool = False` parameter.
 
-The following examples illustrate the intended syntax for a future feature;
-they are not runnable APIs in this release.
+See the [symbolic differentiation reference](symbolic-derivatives.md) for
+runnable examples. The following illustrate the opt-in syntax with symbolic
+parameters in an equation.
 
 ```python exec="off"
-result = future_api(value, preview=True)
+result = grad(x**2, wrt=x, preview=True)
 ```
 
 ```python exec="off"
-from bilt import preview
+from bilt import equation, grad, preview
 
-with preview("feature_name"):
-    result = future_api(value)
+with preview("symbolic_differentiation"):
+
+    @equation
+    def slope(x: float, result: float) -> bool:
+        return result == grad(x**2, wrt=x)
 ```
 
 For an API supporting both mechanisms, either is sufficient: the default

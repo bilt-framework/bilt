@@ -12,6 +12,8 @@ Bilt is equation-oriented: define relationships, provide known inputs, and reque
 
 Preview features are distinct from release-candidate documentation. Use only features listed in the installed version's [preview API reference](https://bilt-framework.github.io/bilt/api/preview/), explicitly opt in, and do not enable experimental features in a user's model without their agreement. Preview behaviour and signatures may change.
 
+The symbolic differentiation preview offers local `grad`, `jacobian` and `hessian` in equations. It requires explicit opt-in, supports scalar arithmetic and integer powers, and does not infer dependencies through other equations. See the [reference](https://bilt-framework.github.io/bilt/api/symbolic-derivatives/).
+
 ## Typical workflow
 
 1. Identify system boundaries, named values, physical dimensions and relationships. Prefer unit-bearing quantities for physical values; keep categorical values and genuinely unitless interfaces plain.
