@@ -43,9 +43,7 @@ def _violates(value: Fraction, requirement: ResidualRequirement) -> bool:
     return value < 0 if requirement == "nonnegative" else value > 0
 
 
-def _coordinate_values(
-    values: tuple[ExactCoordinate, ...], sign: SignAssumption | None
-) -> tuple[Fraction, ...]:
+def _coordinate_values(values: tuple[ExactCoordinate, ...], sign: SignAssumption | None) -> tuple[Fraction, ...]:
     if any(not isinstance(value, (int, Fraction)) for value in values):
         msg = "Witness coordinates must be integers or Fractions."
         raise TypeError(msg)
