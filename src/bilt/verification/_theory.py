@@ -39,14 +39,14 @@ class TheoryReport:
     @property
     def all_proven(self) -> bool:
         """Require an applicable theory and a proof for every declared property."""
-        return self.binding.status == "applicable" and bool(self.results) and all(
-            result.status == "proven" for result in self.results
+        return (
+            self.binding.status == "applicable"
+            and bool(self.results)
+            and all(result.status == "proven" for result in self.results)
         )
 
 
-def _verify_match(
-    implementation: Implementation, binding: TheoryBinding, match: PropertyMatch
-) -> TheoryPropertyResult:
+def _verify_match(implementation: Implementation, binding: TheoryBinding, match: PropertyMatch) -> TheoryPropertyResult:
     if binding.status == "not_applicable":
         return TheoryPropertyResult(match, "not_applicable", reason="A contextual requirement was rejected.")
     signs = binding.sign_assumptions
