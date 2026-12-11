@@ -66,7 +66,9 @@ with preview("coordinate_connectivity"):
 @equation
 def constitutive(force: LocalForce, stiffness: Stiffness, extension: LocalExtension) -> bool:
     """Differentiate the local elastic energy at fixed stiffness."""
-    return force == grad(0.5 * stiffness * extension**2, wrt=extension, independent=(stiffness, extension), preview=True)
+    return force == grad(
+        0.5 * stiffness * extension**2, wrt=extension, independent=(stiffness, extension), preview=True
+    )
 
 
 def elastic_rod() -> Implementation:
