@@ -37,6 +37,7 @@ from bilt.symbolic._atoms import (
     SymbolType,
 )
 from bilt.symbolic._axes import CoordinateSelection
+from bilt.symbolic._coordinate_operators import CoordinateOperator
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._operator_semantics import describe_operator, without_axis
 from bilt.symbolic._tree import Tree, axis_tree, int_tree, where_tree
@@ -406,11 +407,12 @@ def _lower_coordinate_map(
         message = "Coordinate map requires a bound result axis with one reference per coordinate."
         raise BiltTensorDomainError(message)
     output = describe_operator(tree, (value.domain, Domain.scalar(), Domain.scalar())).output_domain
-    positions = registry.reference_positions(source, mapping.axis, mapping.references, mapping.labels)
+    operator = CoordinateOperator(source, mapping)
+    resolved = registry.resolve_coordinate_operator(operator)
     source_position = canonical_order.axes.index(source)
     target_position = canonical_order.axes.index(mapping.axis)
     # A compact, positional selector is metadata, not a numerical matrix.
-    selector = Tree(Atom(CoordinateType, (positions, target_position)))
+    selector = Tree(Atom(CoordinateType, (resolved.positions, target_position)))
     return LoweredExpression(
         Tree(ISEL, (value.tree, axis_tree(source_position), selector)),
         canonicalized(output, canonical_order).domain,
@@ -426,9 +428,10 @@ def _lower_grouped_sum(
 ) -> LoweredExpression:
     registry = current_evaluation().domains
     output = describe_operator(tree, (value.domain, Domain.scalar(), Domain.scalar())).output_domain
-    positions = registry.reference_positions(mapping.axis, source, mapping.references, mapping.labels)
+    operator = CoordinateOperator.from_grouping(source, mapping)
+    resolved = registry.resolve_coordinate_operator(operator)
     target = canonical_order.axes.index(mapping.axis)
-    metadata = Tree(Atom(CoordinateType, (positions, target, registry.size(mapping.axis))))
+    metadata = Tree(Atom(CoordinateType, (resolved.positions, target, len(resolved.groups))))
     return LoweredExpression(
         Tree(GROUP_SUM, (value.tree, axis_tree(canonical_order.axes.index(source)), metadata)),
         canonicalized(output, canonical_order).domain,

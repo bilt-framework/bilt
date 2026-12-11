@@ -118,3 +118,17 @@ whose domain hints require them, without dummy input tensors.
 The runtime keyword is not yet described by dataclass-transform static
 constructor signatures; this is a typing limitation before graduation.
 Independent nested-system axis scopes and runtime topology remain unsupported.
+
+## Shared connectivity semantics
+
+For the same captured reference tensor, selection and grouped summation
+represent a gather and its transpose. Bilt internally shares an immutable
+symbolic descriptor and resolves forward indices and reverse adjacency
+once per evaluation. Structural dependency tracing and numerical lowering
+use the same resolution, including coordinate label alignment. Repeated
+references accumulate in the transpose and unused coordinates contribute
+zero. Neither operation requires constructing a dense incidence matrix.
+
+The existing preview APIs are unchanged. This does not introduce public
+operator algebra, runtime topology, general inverse solving or conservation
+proofs.

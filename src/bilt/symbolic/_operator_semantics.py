@@ -48,6 +48,7 @@ from bilt.symbolic._atoms import (
     SymbolType,
 )
 from bilt.symbolic._axes import CoordinateSelection
+from bilt.symbolic._coordinate_operators import CoordinateOperator
 from bilt.symbolic._domains import Domain, union
 
 if typing.TYPE_CHECKING:
@@ -71,19 +72,11 @@ class AxisSelector:
     """A literal position or coordinate label for one named axis."""
 
     axis: Axis
-    kind: typing.Literal["position", "label", "map"]
+    kind: typing.Literal["position", "label"]
     value: object
 
-    def position(self, bindings: DomainRegistry, result_position: int | None = None) -> int:
-        """Resolve an axis selection without evaluating tensor values."""
-        if self.kind == "map":
-            mapping = typing.cast("CoordinateSelection", self.value)
-            if result_position is None or len(mapping.references) != bindings.size(mapping.axis):
-                message = "Coordinate map requires one reference per result coordinate."
-                raise BiltOperatorSemanticsError(message)
-            if mapping.labels is not None:
-                result_position = bindings.alignment_positions(mapping.labels)[result_position]
-            return bindings.position(self.axis, mapping.references[result_position])
+    def position(self, bindings: DomainRegistry) -> int:
+        """Resolve a literal axis selection without evaluating tensor values."""
         if self.kind == "label":
             return bindings.position(self.axis, self.value)
         if not isinstance(self.value, int) or isinstance(self.value, bool):
@@ -109,7 +102,8 @@ class CoordinateRelation:
     output_domain: Domain
     reduced_axes: tuple[Axis, ...] = ()
     selector: AxisSelector | None = None
-    grouping: AxisSelector | None = None
+    coordinate_operator: CoordinateOperator | None = None
+    transposed: bool = False
 
     def inputs(
         self,
@@ -127,14 +121,16 @@ class CoordinateRelation:
                 raise BiltOperatorSemanticsError(message)
 
         axes: list[tuple[int, ...] | range] = []
+        operator = self.coordinate_operator
         for named_axis in self.operand_domain.axes:
-            if self.grouping is not None and named_axis == self.grouping.axis:
-                axes.append(self._group_inputs(positions, bindings))
+            if operator is not None and self.transposed and named_axis == operator.reference.axis:
+                resolved = bindings.resolve_coordinate_operator(operator)
+                axes.append(resolved.groups[positions[operator.referenced_axis]])
+            elif operator is not None and not self.transposed and named_axis == operator.referenced_axis:
+                resolved = bindings.resolve_coordinate_operator(operator)
+                axes.append((resolved.positions[positions[operator.reference.axis]],))
             elif self.selector is not None and named_axis == self.selector.axis:
-                mapping = self.selector.value
-                result_position = positions[mapping.axis] if isinstance(mapping, CoordinateSelection) else None
-                selected = self.selector.position(bindings, result_position)
-                axes.append((selected,))
+                axes.append((self.selector.position(bindings),))
             elif named_axis in positions:
                 axes.append((positions[named_axis],))
             elif named_axis in self.reduced_axes:
@@ -143,13 +139,6 @@ class CoordinateRelation:
                 message = f"No coordinate relation for operand axis {named_axis!s}."
                 raise BiltOperatorSemanticsError(message)
         yield from itertools.product(*axes)
-
-    def _group_inputs(self, positions: dict[Axis, int], bindings: DomainRegistry) -> tuple[int, ...]:
-        assert self.grouping is not None  # noqa: S101
-        mapping = typing.cast("CoordinateSelection", self.grouping.value)
-        references = bindings.reference_positions(mapping.axis, self.grouping.axis, mapping.references, mapping.labels)
-        target = positions[mapping.axis]
-        return tuple(index for index, destination in enumerate(references) if destination == target)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -327,10 +316,10 @@ def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics
                 message = "A coordinate map requires a distinct result axis absent from the receiver."
                 raise BiltOperatorSemanticsError(message)
             output = union(output, Domain((mapping.axis,)))
-            selection = AxisSelector(named_axis, "map", mapping)
+            relation = CoordinateRelation(source, output, coordinate_operator=CoordinateOperator(named_axis, mapping))
         else:
             selection = AxisSelector(named_axis, "position" if tree.head is ISEL else "label", selector.head.value)
-        relation = CoordinateRelation(source, output, selector=selection)
+            relation = CoordinateRelation(source, output, selector=selection)
     else:
         relation = CoordinateRelation(source, output, reduced_axes=(named_axis,))
     return OperatorSemantics(output, (relation, *(None for _ in range(count - 1))))
@@ -344,5 +333,6 @@ def _grouped_sum_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSe
         message = "Grouped sum requires a present source axis and an absent destination axis."
         raise BiltOperatorSemanticsError(message)
     output = union(without_axis(source, axis), Domain((mapping.axis,)))
-    grouping = AxisSelector(axis, "map", mapping)
-    return OperatorSemantics(output, (CoordinateRelation(source, output, grouping=grouping), None, None))
+    operator = CoordinateOperator.from_grouping(axis, mapping)
+    relation = CoordinateRelation(source, output, coordinate_operator=operator, transposed=True)
+    return OperatorSemantics(output, (relation, None, None))

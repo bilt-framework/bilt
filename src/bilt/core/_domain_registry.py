@@ -8,11 +8,13 @@ import numpy as np
 
 from bilt.core._errors import BiltDomainBindingError, BiltDomainRegistryLockedError
 from bilt.symbolic._axes import CoordinateAxis
+from bilt.symbolic._coordinate_operators import ResolvedCoordinateOperator
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt.symbolic._axes import Axis, Coordinate
+    from bilt.symbolic._coordinate_operators import CoordinateOperator
     from bilt.symbolic._domains import Domain
 
 
@@ -37,6 +39,7 @@ class DomainRegistry:
     def __init__(self) -> None:
         self._bindings: dict[Axis, int | CoordinateAxis] = {}
         self._locked_against_new_axes = False
+        self._coordinate_operators: dict[CoordinateOperator, ResolvedCoordinateOperator] = {}
 
     def bind(self, value: object) -> None:
         """Bind any domain information exposed by a value."""
@@ -132,6 +135,18 @@ class DomainRegistry:
             message = f"Axis {source!s} has duplicate coordinate labels."
             raise BiltDomainBindingError(message)
         return tuple(positions[label] if label in positions else self.position(source, label) for label in references)
+
+    def resolve_coordinate_operator(self, operator: CoordinateOperator) -> ResolvedCoordinateOperator:
+        """Resolve and share gather/scatter connectivity within this evaluation."""
+        if operator not in self._coordinate_operators:
+            mapping = operator.reference
+            positions = self.reference_positions(
+                operator.referenced_axis, mapping.axis, mapping.references, mapping.labels
+            )
+            self._coordinate_operators[operator] = ResolvedCoordinateOperator.from_positions(
+                positions, self.size(operator.referenced_axis)
+            )
+        return self._coordinate_operators[operator]
 
     def coordinate_axes(self, domain: Domain) -> tuple[CoordinateAxis, ...]:
         """Return the labelled bindings belonging to a tensor domain."""
