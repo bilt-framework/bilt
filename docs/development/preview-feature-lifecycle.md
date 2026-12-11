@@ -31,4 +31,3 @@ references in the same change. Do not remove or rewrite stable API material
 unless that API itself changes. Update references to the new documentation
 location directly; do not retain placeholder pages. Run the normal documentation
 checks and strict build for either transition.
-
