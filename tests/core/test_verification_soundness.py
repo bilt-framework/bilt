@@ -40,17 +40,46 @@ def derived_momentum(p: Momentum, e: KineticEnergy, m: Mass, v: Velocity) -> boo
     return p == grad(e, wrt=v, independent=(m, v), preview=True)
 
 
-def test_gradient_derived_momentum_cannot_certify_its_defining_identity() -> None:
+def test_gradient_derived_momentum_identity_is_proven_by_construction() -> None:
     model = Implementation(Particle, [doubled_energy, derived_momentum])
     result = verify_bound_property(
         model, DifferentialIdentity("e", "v", "p", ("m",)), independent=frozenset({"m", "v"}), assumptions={}
     )
-    assert result.status == "unknown"
-    assert result.reason is not None
-    assert "gradient-derived" in result.reason
+    assert result.status == "proven"
+    assert result.evidence_origin == "by_construction"
+    ((name, derivation),) = result.gradient_derivations
+    assert name == "derived_momentum"
+    assert derivation.source_equations == frozenset({"doubled_energy"})
+    assert derivation.independent == frozenset({"m", "v"})
+    assert derivation.wrt == "v"
     _, skipped = scalar_polynomial_residuals(model)
-    assert "derived_momentum" in skipped
-    assert assess_exact_point(model, {"m": 2, "v": 3}, assumptions={}).status == "unknown"
+    assert "derived_momentum" not in skipped
+    assert assess_exact_point(model, {"m": 2, "v": 3}, assumptions={}).status == "admissible"
+    assert certify_local_coordinate(model, {"m": 2, "v": 3}, varying="v", assumptions={}).status == "certified"
+
+
+def test_unrelated_energy_property_does_not_depend_on_gradient() -> None:
+    model = Implementation(Particle, [doubled_energy, derived_momentum])
+    result = verify_bound_property(
+        model, NonNegative("e"), independent=frozenset({"m", "v"}), assumptions={"m": "nonnegative"}
+    )
+    assert result.status == "proven"
+    assert result.evidence_origin == "direct_equations"
+    assert result.gradient_derivations == ()
+
+
+@equation
+def negative_energy(e: KineticEnergy, m: Mass, v: Velocity) -> bool:
+    return e == -0.5 * m * v**2
+
+
+def test_gradient_does_not_prevent_validated_negative_energy_counterexample() -> None:
+    model = Implementation(Particle, [negative_energy, derived_momentum])
+    verification = verify_bound_property(
+        model, NonNegative("e"), independent=frozenset({"m", "v"}), assumptions={"m": "nonnegative"}
+    )
+    result = validate_point_counterexample(model, verification, {"m": 2, "v": 3})
+    assert result.status == "violated"
 
 
 @equation
@@ -64,9 +93,26 @@ def test_explicit_formula_gradient_is_independent_evidence() -> None:
         model, DifferentialIdentity("e", "v", "p", ("m",)), independent=frozenset({"m", "v"}), assumptions={}
     )
     assert result.status == "different"
+    assert result.evidence_origin == "direct_equations"
     assert result.source_equations == frozenset({"doubled_energy", "explicit_momentum"})
     _, skipped = scalar_polynomial_residuals(model)
     assert "explicit_momentum" not in skipped
+
+
+@equation
+def singular_energy(e: KineticEnergy, m: Mass, v: Velocity) -> bool:
+    return m * e == m**2 * v**2
+
+
+def test_uncertified_gradient_source_remains_unknown() -> None:
+    model = Implementation(Particle, [singular_energy, derived_momentum])
+    result = verify_bound_property(
+        model, DifferentialIdentity("e", "v", "p", ("m",)), independent=frozenset({"m", "v"}), assumptions={}
+    )
+    assert result.status == "unknown"
+    _, skipped = scalar_polynomial_residuals(model)
+    assert "derived_momentum" in skipped
+    assert assess_exact_point(model, {"m": 2, "v": 3}, assumptions={}).status == "unknown"
 
 
 def test_consistent_scaling_is_not_detected_by_current_mechanics_laws() -> None:

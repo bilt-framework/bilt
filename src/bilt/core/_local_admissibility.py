@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 from bilt._base_error import BiltError
 from bilt.core._equation import BasicEquation
-from bilt.core._property_expansion import expand_property_quantities
+from bilt.core._property_expansion import expand_property_quantities, require_certified_gradient_sources
 from bilt.core._symbolic_boundary import substitute_symbols
 from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
 from bilt.symbolic._algebra._equivalence import compare_polynomial_expressions
@@ -94,6 +94,7 @@ def _slice_residuals(
     ):
         msg = "Local certification requires declared relative scalar-compatible quantities."
         raise PolynomialAnalysisError(msg)
+    require_certified_gradient_sources(implementation, frozenset(components))
     boundary = frozenset(coordinates)
     fixed = {name: value for name, value in coordinates.items() if name != varying}
     expanded = expand_property_quantities(implementation, tuple(sorted(declarations.keys() - boundary)), boundary)

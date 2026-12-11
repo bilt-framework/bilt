@@ -130,13 +130,24 @@ both Newtonian particle kinetic energy and momentum by the same factor
 satisfies the current mechanics properties but gives incorrect magnitudes.
 Additional constitutive expectations are needed to detect this case.
 
-Gradients derived from other model equations are not currently independent
-verification evidence. Source provenance is retained before gradient
-resolution. Scalar property expansion conservatively excludes implementations
-with model-dependent derivatives; conservation discovery skips those rows.
-A fixed-boundary derivative of an independently specified expression using
-only its explicit independent coordinates needs no other model equation and
-remains eligible for polynomial verification. Automatic gradient boundaries
-remain unsupported for verification.
+Gradient resolution retains the original derivative expression, independent
+coordinates, exact source equation names and symbolic isolation steps.
+A gradient-derived equation can participate in verification if those
+steps are certified as constant-coefficient polynomial isolations and
+the resolved derivative agrees with exact polynomial differentiation.
+Unsupported derivations remain unknown when needed for a property; they
+are not a reason to reject unrelated certified evidence.
+
+Each property result reports an `evidence_origin` alongside its mathematical
+status: `direct_equations`, `gradient_derived`, `by_construction` or
+`unavailable`. A proven differential identity explicitly defining its
+expected quantity by the same gradient is marked by construction.
+`gradient_derivations` records the relevant derivative evidence, including
+any original model equation dependencies. Direct equations are not a
+guarantee of independently sourced physical data. Proven properties
+can still share correlated modelling errors.
+
 Point and local-coordinate certificates require complete supported
-equation coverage. These restrictions do not affect numerical solving.
+equation and gradient derivation coverage. Automatic gradient boundaries
+and unsupported or nested derivative expansions remain outside the
+current verification subset. These checks do not change numerical solving.

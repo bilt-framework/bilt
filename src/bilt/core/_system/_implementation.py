@@ -8,11 +8,7 @@ import dataclasses
 import types
 import typing
 
-from bilt.core._deferred_gradients import (
-    has_model_dependent_gradient,
-    needs_gradient_boundary,
-    resolve_deferred_gradients,
-)
+from bilt.core._deferred_gradients import needs_gradient_boundary, resolve_deferred_gradients
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext, current_evaluation
@@ -42,6 +38,7 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import Backend, BackendCallable, BackendCase
+    from bilt.core._deferred_gradients import GradientDerivation
     from bilt.core._interface import Interface
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._port_declaration import PortDeclaration
@@ -87,15 +84,11 @@ class Implementation:
         sub_systems = _build_sub_system_constituents(named_components, internal)
         _validate_sub_systems(named_components, internal, sub_systems)
         check_dimensional_consistency(system, (named_components | sub_systems).values())
-        # Preserve model-dependent derivative provenance before resolution.
-        self._gradient_equation_names = frozenset(
-            name
-            for name, component in named_components.items()
-            if isinstance(component, BasicEquation) and has_model_dependent_gradient(component.__bilt_equation_tree__)
-        )
+        derivations: dict[str, tuple[GradientDerivation, ...]] = {}
         self._components: types.MappingProxyType[str, BiltModelConstituent] = types.MappingProxyType(
-            resolve_deferred_gradients(named_components | sub_systems)
+            resolve_deferred_gradients(named_components | sub_systems, derivations=derivations)
         )
+        self._gradient_derivations = types.MappingProxyType(derivations)
         self._needs_gradient_boundary = needs_gradient_boundary(self._components)
         self._port_declarations: dict[str, PortDeclaration] = {
             port: declaration

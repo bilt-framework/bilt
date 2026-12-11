@@ -1,17 +1,17 @@
 """Resolve fixed or request-bounded scalar model derivatives before ordinary planning."""
 
 import typing
+from dataclasses import dataclass
 
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError, BiltDefinitionError
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._symbolic_boundary import BoundaryResolver, symbol_name, symbol_names
+from bilt.core._symbolic_boundary import BoundaryResolver, symbol_name
 from bilt.symbolic._differential import DEFERRED_GRAD, has_automatic_gradient, has_deferred_gradient
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._errors import BiltSymbolicError
 from bilt.symbolic._isolation._errors import BiltIsolationError
 from bilt.symbolic._tree import Tree, int_tree
-from bilt.symbolic._walk import subtrees
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -19,7 +19,53 @@ if typing.TYPE_CHECKING:
     from bilt.core._model_constituent import BiltModelConstituent
 
 
-def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph, inputs: frozenset[str] | None) -> Tree:
+@dataclass(frozen=True, slots=True)
+class GradientDerivation:
+    """Provenance of one resolved gradient, before verification certification."""
+
+    equation: Tree
+    gradient: Tree
+    wrt: str
+    independent: frozenset[str]
+    source_equations: frozenset[str]
+    expanded_expression: Tree
+    derivative: Tree
+    isolations: tuple[tuple[str, str, Tree], ...]
+    substitutions: tuple[tuple[str, Tree], ...]
+
+
+def _capture_derivation(  # noqa: PLR0913
+    equation: Tree,
+    node: Tree,
+    resolver: BoundaryResolver,
+    expanded: Tree,
+    sources: frozenset[str],
+    derivative: Tree,
+) -> GradientDerivation:
+    isolations = []
+    for output in sorted(resolver.expanded.keys() - resolver.boundary):
+        source = resolver.assignments[output]
+        if isinstance(source, BasicEquation) and source.__bilt_name__ in sources:
+            isolations.append((output, source.__bilt_name__, source.__bilt_equation_tree__))
+    return GradientDerivation(
+        equation,
+        node,
+        symbol_name(node.args[1]),
+        frozenset(resolver.boundary),
+        sources,
+        expanded,
+        derivative,
+        tuple(isolations),
+        tuple(sorted(resolver.expanded.items())),
+    )
+
+
+def _resolve_tree(
+    tree: Tree,
+    incidence: FullIncidenceGraph,
+    inputs: frozenset[str] | None,
+    derivations: list[GradientDerivation] | None = None,
+) -> Tree:
     cache: dict[Tree, Tree] = {}
     resolvers: dict[frozenset[str], BoundaryResolver] = {}
 
@@ -36,7 +82,10 @@ def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph, inputs: frozenset[s
             if resolver is None:
                 resolver = BoundaryResolver(incidence, set(boundary))
                 resolvers[boundary] = resolver
-            result = jvp_tree(resolver.expand(visit(expression)), {symbol_name(selector): int_tree(1)})
+            expanded, sources = resolver.expand_with_sources(visit(expression))
+            result = jvp_tree(expanded, {symbol_name(selector): int_tree(1)})
+            if derivations is not None:
+                derivations.append(_capture_derivation(tree, node, resolver, expanded, sources, result))
         elif node.is_leaf:
             result = node
         else:
@@ -45,22 +94,6 @@ def _resolve_tree(tree: Tree, incidence: FullIncidenceGraph, inputs: frozenset[s
         return result
 
     return visit(tree)
-
-
-def has_model_dependent_gradient(tree: Tree) -> bool:
-    """Distinguish derivatives needing model equations from explicit local formulas.
-
-    Automatic boundaries are conservatively model-dependent. A fixed-boundary
-    derivative whose expression uses only its declared independent symbols
-    does not need another equation to define that expression.
-    """
-    for node in subtrees(tree):
-        if node.head is not DEFERRED_GRAD:
-            continue
-        expression, _, *independent = node.args
-        if not independent or not symbol_names(expression) <= frozenset(map(symbol_name, independent)):
-            return True
-    return False
 
 
 def needs_gradient_boundary(components: collections.abc.Mapping[str, BiltModelConstituent]) -> bool:
@@ -75,6 +108,7 @@ def resolve_deferred_gradients(
     components: collections.abc.Mapping[str, BiltModelConstituent],
     *,
     inputs: frozenset[str] | None = None,
+    derivations: dict[str, tuple[GradientDerivation, ...]] | None = None,
 ) -> dict[str, BiltModelConstituent]:
     """Expand local scalar model derivatives and return ordinary equations.
 
@@ -110,8 +144,13 @@ def resolve_deferred_gradients(
     resolved = dict(components)
     for name, equation in deferred.items():
         try:
-            tree = _resolve_tree(equation.__bilt_equation_tree__, incidence, inputs)
+            records: list[GradientDerivation] = []
+            tree = _resolve_tree(
+                equation.__bilt_equation_tree__, incidence, inputs, records if derivations is not None else None
+            )
             resolved[name] = equation.with_resolved_tree(tree, declarations)
+            if derivations is not None:
+                derivations[name] = tuple(records)
         except (BiltAnalysisError, BiltIsolationError, BiltSymbolicError) as error:
             msg = f"Cannot resolve deferred gradient in equation {name!r}: {error}"
             raise BiltDefinitionError(msg) from error

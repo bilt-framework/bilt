@@ -1,6 +1,7 @@
 """Opt-in mathematical verification of acausal models."""
 
 from bilt.core._balance_evaluation import BalanceEvaluation, InvariantTerm
+from bilt.core._deferred_gradients import GradientDerivation
 from bilt.core._homogeneous_invariants import HomogeneousInvariant
 from bilt.core._property_verification import PropertyVerification
 
@@ -18,6 +19,7 @@ __all__ = [
     "BalanceEvaluation",
     "ConservationDiscovery",
     "ConservationVerification",
+    "GradientDerivation",
     "HomogeneousInvariant",
     "InvariantTerm",
     "PropertyReport",
