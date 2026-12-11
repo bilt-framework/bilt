@@ -25,6 +25,7 @@ NODE = axis("node")
 ELEMENT = axis("element")
 LEFT = coordinate_offset(ELEMENT)
 RIGHT = coordinate_offset(ELEMENT, offset=1)
+_MIN_ELEMENTS = 2
 
 Displacement = typing.Annotated[QuantityTensor, LENGTH, domain(NODE)]
 ElementExtension = typing.Annotated[QuantityTensor, LENGTH, domain(ELEMENT)]
@@ -53,10 +54,12 @@ with preview("coordinate_connectivity"):
 
     @equation
     def compatibility(displacement: Displacement, extension: ElementExtension) -> bool:
+        """Compute each element's extension from its two endpoint displacements."""
         return extension == displacement.sel(NODE, RIGHT) - displacement.sel(NODE, LEFT)
 
     @equation
     def equilibrium(force: ElementForce, load: NodalLoad) -> bool:
+        """Balance net nodal loads with signed element force contributions."""
         return load == force.sum(ELEMENT, group_by=RIGHT, into=NODE) - force.sum(ELEMENT, group_by=LEFT, into=NODE)
 
 
@@ -78,7 +81,7 @@ def fixed_end_rod(elements: int) -> ElasticRod:
     Prescribe the two endpoint displacements and interior nodal loads.
     The endpoint net nodal forces are unknown; no zero is inserted there.
     """
-    if elements < 2:
+    if elements < _MIN_ELEMENTS:
         msg = "The validation rod requires at least two elements."
         raise ValueError(msg)
     spacing = 1.0 / elements
