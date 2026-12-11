@@ -16,9 +16,7 @@ if TYPE_CHECKING:
 _STATUSES = frozenset({"proven", "disproven", "different", "unknown", "unmatched", "not_applicable"})
 
 
-def record_outcomes(
-    extra_info: MutableMapping[str, object], truth: tuple[bool, ...], actual: tuple[str, ...]
-) -> None:
+def record_outcomes(extra_info: MutableMapping[str, object], truth: tuple[bool, ...], actual: tuple[str, ...]) -> None:
     """Record ground truth independently of mathematical verification outcomes."""
     if not truth or len(truth) != len(actual) or not set(actual) <= _STATUSES:
         msg = "Verification outcomes require one recognised status per labelled property."
