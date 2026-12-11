@@ -179,6 +179,7 @@ def test_preview_features_are_separate_from_stable_api() -> None:
     config = tomllib.loads((ROOT / "zensical.toml").read_text(encoding="utf-8"))
     navigation = {key: value for section in config["project"]["nav"] for key, value in section.items()}
     stable_pages = {page for item in navigation["API reference"] for page in item.values()}
+
     def pages(items: list[dict[str, object]]) -> Iterator[str]:
         for item in items:
             for value in item.values():
