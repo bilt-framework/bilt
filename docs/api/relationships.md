@@ -33,7 +33,7 @@ return annotation is conventional; Bilt checks the symbolic relation.
 | Tensor reductions and selection | See [Tensor API](tensors.md#reductions). |
 
 Local symbolic partial derivatives are available through the explicitly opted-in
-[symbolic differentiation preview](symbolic-derivatives.md).
+[symbolic differentiation preview](../preview-features/symbolic-derivatives.md).
 
 Use named parameters; positional-only parameters, `*args` and `**kwargs` are
 refused.
