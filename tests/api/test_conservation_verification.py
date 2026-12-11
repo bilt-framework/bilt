@@ -54,7 +54,7 @@ def wrong_loss(voltage: Voltage, current: Current, heat_loss: Power, efficiency:
     return heat_loss == 0.5 * (1.0 * fraction - efficiency) * voltage * current
 
 
-POWER_LAW = {
+POWER_LAW: dict[tuple[str, ...], int] = {
     ("current", "voltage"): 1,
     ("enthalpy_in", "mass_flow"): 1,
     ("enthalpy_out", "mass_flow"): -1,

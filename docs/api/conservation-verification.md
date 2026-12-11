@@ -45,7 +45,7 @@ def wrong_loss(voltage: Voltage, current: Current, heat_loss: Power, efficiency:
     return heat_loss == 0.5 * (1.0 * fraction - efficiency) * voltage * current
 
 
-expected = {("current", "voltage"): 1, ("useful_heat",): -1, ("heat_loss",): -1}
+expected: dict[tuple[str, ...], int] = {("current", "voltage"): 1, ("useful_heat",): -1, ("heat_loss",): -1}
 inputs = {"voltage": 100.0 * volt, "current": 10.0 * ampere, "efficiency": 0.8 * fraction}
 
 with preview("mathematical_verification"):
