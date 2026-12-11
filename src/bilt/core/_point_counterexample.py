@@ -38,13 +38,12 @@ def _point_residual(property_: MathematicalProperty[str], values: Mapping[str, F
             return value - property_.lower
         if property_.upper is not None and value > property_.upper:
             return property_.upper - value
-        return None
     if isinstance(property_, BoundaryValue):
         residual = values[property_.quantity] - property_.equals
-        return residual if residual else None
+        return residual or None
     if isinstance(property_, Conservation):
         residual = sum((weight * values[name] for name, weight in property_.terms), Fraction())
-        return residual if residual else None
+        return residual or None
     return None
 
 
