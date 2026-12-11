@@ -35,12 +35,9 @@ def _source_is_polynomial(equation: BasicEquation, output: str) -> bool:
     left = as_polynomial(tree.left)
     right = as_polynomial(tree.right)
     terms = set(left.coefficients) | set(right.coefficients)
-    return (
-        left.coefficients.get((output,), 0) != right.coefficients.get((output,), 0)
-        and all(
-            output not in term or term == (output,) or left.coefficients.get(term, 0) == right.coefficients.get(term, 0)
-            for term in terms
-        )
+    return left.coefficients.get((output,), 0) != right.coefficients.get((output,), 0) and all(
+        output not in term or term == (output,) or left.coefficients.get(term, 0) == right.coefficients.get(term, 0)
+        for term in terms
     )
 
 
