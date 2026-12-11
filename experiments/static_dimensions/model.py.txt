@@ -1,0 +1,33 @@
+"""Real Bilt equations, with generated dimensional types for Pyrefly."""
+
+from typing import assert_type
+
+from bilt import equation
+from aliases import Duration, Energy, Length, Mass, Speed, joule, kilogram, kilometer, meter, second
+
+
+@equation
+def motion(distance: Length, duration: Duration, speed: Speed) -> bool:
+    calculated: Length = speed * duration
+    return distance == calculated
+
+
+@equation
+def kinetic_energy(energy: Energy, mass: Mass, speed: Speed) -> bool:
+    calculated: Energy = 0.5 * mass * speed**2
+    return energy == calculated
+
+
+def quantities() -> None:
+    distance = 5.0 * kilometer
+    duration = 100.0 * second
+    speed = distance / duration
+    assert_type(speed, Speed)
+    assert_type(speed.convert_to(meter / second), Speed)
+    assert_type(0.5 * (2.0 * kilogram) * speed**2, Energy)
+
+
+if __name__ == "__main__":
+    quantities()
+    assert motion(50.0 * meter, 5.0 * second, 10.0 * (meter / second))
+    assert kinetic_energy(9.0 * joule, 2.0 * kilogram, 3.0 * (meter / second))

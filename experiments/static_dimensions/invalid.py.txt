@@ -1,0 +1,20 @@
+"""Intentional dimensional errors; never import as a valid model."""
+
+from bilt import equation
+from aliases import Duration, Energy, Length, Mass, Speed, second
+
+
+@equation
+def bad_energy(energy: Energy, mass: Mass, speed: Speed) -> bool:
+    calculated: Energy = mass * speed  # expect
+    return energy == calculated
+
+
+def bad_add(distance: Length, duration: Duration) -> None:
+    distance + duration  # expect
+    distance.convert_to(second)  # expect
+
+
+@equation
+def bare_equality(energy: Energy, mass: Mass, speed: Speed) -> bool:
+    return energy == mass * speed  # probe: equality may allow unrelated types
