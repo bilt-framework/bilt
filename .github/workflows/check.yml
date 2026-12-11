@@ -97,7 +97,7 @@ jobs:
 
       - name: Verify physical and adversarial verification benchmarks
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
-        run: uv run pytest benchmarks/test_physical_verification.py benchmarks/test_adversarial_verification.py benchmarks/test_verification_metrics.py --benchmark-disable --timeout=30
+        run: uv run pytest benchmarks/test_physical_verification.py benchmarks/test_adversarial_verification.py benchmarks/test_verification_metrics.py benchmarks/test_verification_report.py --benchmark-disable --timeout=30
 
       - name: Format with rustfmt
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'rust' }}
