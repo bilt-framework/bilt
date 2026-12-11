@@ -1,99 +1,17 @@
-# Mathematical property declarations (preview)
+# Verifying mathematical properties (preview)
 
-Bilt separates the physical meaning of a quantity from its dimension and
-from the equations defining it. Mathematical expectations can be represented
-independently of model equations using the experimental
-`bilt.verification.properties` namespace.
+Dimensional consistency cannot detect every modelling error. An incorrect
+kinetic energy coefficient, for example, can preserve units and non-negativity
+but violate the relationship between energy and momentum.
 
-## Semantic quantity kinds
+Use `verify_properties` to check expectations against model equations before
+solving. The expectations do not add equations or change the model.
 
-```python exec="off"
-from typing import Annotated
+## Example: kinetic energy and momentum
 
-from bilt import Interface, Quantity, field, system
-from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
-from bilt.verification.properties import QuantityKind
-
-KineticEnergy = Annotated[Quantity, QuantityKind("mechanics.kinetic_energy", ENERGY)]
-Mass = Annotated[Quantity, QuantityKind("mechanics.mass", MASS)]
-Velocity = Annotated[Quantity, QuantityKind("mechanics.velocity", LENGTH / TIME)]
-Momentum = Annotated[Quantity, QuantityKind("mechanics.momentum", MASS * LENGTH / TIME)]
-
-
-@system
-class Particle(metaclass=Interface):
-    energy: KineticEnergy = field()
-    mass: Mass = field()
-    velocity: Velocity = field()
-    momentum: Momentum = field()
-```
-
-A quantity kind is namespaced and supplies the port's dimension directly.
-An explicit dimension is optional; if supplied, it must match the kind.
-Dimension-only annotations such as `Annotated[Quantity, ENERGY]` remain valid.
-Kinds do not change dimensional compatibility, solving, or the meaning of
-an ordinary model equation. Equal dimensions alone do not identify the
-physical meaning of a quantity.
-
-## Mathematical expectations
-
-Property templates select semantic kinds rather than Python type aliases.
-When a kind is shared between an annotation and a template, it can be
-declared once as a named value, e.g. `KineticEnergy = Annotated[Quantity, KINETIC_ENERGY]`.
-There is still no need to repeat the dimension in the annotation.
-
-```python exec="off"
-from bilt.verification.properties import BoundaryValue, Convexity, DifferentialIdentity, NonNegative
-
-KINETIC_ENERGY = QuantityKind("mechanics.kinetic_energy", ENERGY)
-MASS_KIND = QuantityKind("mechanics.mass", MASS)
-VELOCITY = QuantityKind("mechanics.velocity", LENGTH / TIME)
-MOMENTUM = QuantityKind("mechanics.momentum", MASS * LENGTH / TIME)
-
-properties = (
-    DifferentialIdentity(
-        KINETIC_ENERGY,
-        wrt=VELOCITY,
-        equals=MOMENTUM,
-        held_constant=(MASS_KIND,),
-    ),
-    NonNegative(KINETIC_ENERGY),
-    Convexity(KINETIC_ENERGY, wrt=(VELOCITY,), held_constant=(MASS_KIND,)),
-    BoundaryValue(KINETIC_ENERGY, at=((VELOCITY, 0),), equals=0, held_constant=(MASS_KIND,)),
-)
-```
-
-The declarations describe expectations, not additional model equations or
-assumptions. The same classes may use concrete field names instead of
-semantic kinds. The available declarations are:
-
-| Declaration | Meaning |
-| --- | --- |
-| `DifferentialIdentity` | Partial derivative equals another quantity |
-| `NonNegative` | Nonnegative quantity |
-| `Bounds` | Inclusive lower and/or upper bound |
-| `Monotonicity` | Nondecreasing or nonincreasing in one coordinate |
-| `Convexity` | Convex in specified coordinates |
-| `BoundaryValue` | Exact value at specified coordinate values |
-| `Symmetry` | Invariance under exchange of coordinates |
-| `Conservation` | Signed sum of selected quantities vanishes |
-
-Exact numerical values are integers or Fractions in coherent units.
-
-## Scope and opt-in
-
-Importing or constructing these inert preview declarations does not require
-an opt-in and does not activate any verification. They may change before
-graduation. The public `verify_properties` operation and existing
-[conservation verification](conservation-verification.md) operations require
-explicit `mathematical_verification` opt-in.
-
-Semantic kinds do not establish a shared physical object, reference frame,
-regime, admissible domain, independence, or the truth of a property.
-These require separate applicability and mathematical evidence.
-
-
-## Verify explicitly bound properties
+The following model deliberately omits the factor of one half in kinetic
+energy. Declare the properties by field name and specify the independent
+variables and assumptions.
 
 ```python exec="on" source="above"
 from typing import Annotated
@@ -142,77 +60,62 @@ assert tuple(result.status for result in report.results) == ("different", "prove
 assert not report.all_proven
 ```
 
-The wrong kinetic energy coefficient preserves dimensions, non-negativity
-and convexity, but not the differential identity. Each result retains
-the requested property, mathematical evidence, independent coordinates,
-assumptions and source equation names where available. Status is
-`proven`, `different` (formal mismatch), or `unknown`.
-A nonempty report with all requested properties proven has
-`all_proven=True`; this does not imply overall physical correctness.
+The energy–momentum differential identity is different, although
+non-negativity and convexity are proven under the assumption of nonnegative
+mass. The report records evidence, assumptions, independent variables and
+source equations where available.
 
-The initial model-level verifier is restricted to supported local scalar
-polynomial equations with constant-coefficient isolation. The caller
-selects independent fields, applicability and assumptions. Properties
-not supported by the dispatcher return unknown. Use the separate theory-based API below to bind a selected theory.
+## Available properties
 
+| Declaration | Meaning |
+| --- | --- |
+| `DifferentialIdentity` | Partial derivative equals another quantity |
+| `NonNegative` | Quantity is at least zero |
+| `Bounds` | Inclusive lower or upper bound |
+| `Monotonicity` | Nondecreasing or nonincreasing in one variable |
+| `Convexity` | Convex in one variable (joint convexity is not implemented) |
+| `BoundaryValue` | Exact value at specified variable values |
+| `Symmetry` | Unchanged when two compatible variables are exchanged |
+| `Conservation` | Signed sum of quantities is zero |
 
-## Verify a physical theory
+Import declarations from `bilt.verification.properties`. Constructing them
+needs no opt-in. Numerical boundary values, weights and bounds use exact
+integers or Fractions in coherent units.
 
-```python exec="on" source="above"
-from bilt import Implementation, Interface, equation, field, system
-from bilt.physics.mechanics import KineticEnergy, Mass, Momentum, Velocity, newtonian_mechanics
-from bilt.verification import verify
+## Verify a model
 
+Call `verify_properties(implementation, properties, independent=..., assumptions=..., preview=True)`
+or enable the `mathematical_verification` context. Independent fields specify
+which variables are varied or held fixed, not necessarily the inputs to a
+later solve. For derivative properties, include the differentiation variables
+and the declared held-constant variables. Sign assumptions may be
+`nonnegative` or `nonpositive` on independent fields only.
+Do not assume the property you want to prove.
 
-@system
-class Particle(metaclass=Interface):
-    mass: Mass = field()
-    speed: Velocity = field()
-    energy: KineticEnergy = field()
-    momentum: Momentum = field()
+| Status | Meaning |
+| --- | --- |
+| `proven` | The property follows from the equations under the stated assumptions |
+| `different` | An exact symbolic mismatch was found |
+| `unknown` | The verifier could not establish the property |
 
+`report.all_proven` is true only for a nonempty report with every property
+proven. A mismatch is not a validated counterexample on a feasible physical
+domain; an unknown result does not establish a violation. Verification is
+explicit and does not automatically block solving.
 
-@equation
-def wrong_energy(mass: Mass, speed: Velocity, energy: KineticEnergy) -> bool:
-    return energy == mass * speed**2
+## Supported cases and limitations
 
+Bilt expands dependent quantities into scalar polynomial expressions of
+the independent variables and checks identities, signs or derivatives.
+Equations must be local scalar-compatible equalities with constant-coefficient
+isolation (the unknown being isolated has a constant nonzero coefficient).
+The caller establishes the physical context and variable domain.
 
-@equation
-def momentum(mass: Mass, speed: Velocity, momentum: Momentum) -> bool:
-    return momentum == mass * speed
+General nonlinear verification, explicit tensor proofs, joint convexity,
+automatic feasibility checks and validated counterexamples are outside
+the current scope. See [conservation verification](conservation-verification.md)
+for the separate proof method and budgets.
 
-
-report = verify(
-    Implementation(Particle, [wrong_energy, momentum]),
-    theory=newtonian_mechanics,
-    scope=frozenset({"mass", "speed", "energy", "momentum"}),
-    independent=frozenset({"mass", "speed"}),
-    assertions={
-        "mechanics.particle": True,
-        "mechanics.scalar_newtonian": True,
-        "mechanics.frame": True,
-        "mechanics.fixed_mass": True,
-    },
-    preview=True,
-)
-assert report.results[0].status == "different"
-assert not report.all_proven
-```
-
-The assertions are explicit confirmations of the stated physical context,
-not deductions from the equations. The nonnegative mass assumption is
-conditional. The report retains every theory property, even when its
-semantic roles cannot be matched or applicability is unresolved.
-`not_applicable` means a contextual requirement was rejected; `unmatched`
-means a property role is absent or ambiguous; `unknown` includes unresolved
-applicability and unsupported mathematical checks.
-
-The experimental mechanics library also provides `linear_elasticity`
-with its own semantic kinds and applicability requirements. Custom theory
-libraries can construct `PhysicalTheory`, `ApplicabilityCondition` and
-`CoordinateSign` from `bilt.verification.properties`. Select a separate
-scope for each physical entity. No automatic theory selection, general
-feasibility analysis or validated counterexample generation is performed.
-
-The [verified elastic rod worked example](verified-elastic-rod.md) applies
-these checks to the actual local constitutive equation of a spatial model.
+For reusable properties independent of field names, see [physical theories](physical-theories.md).
+The [elastic rod](verified-elastic-rod.md) combines several properties,
+deliberate errors and a spatial solve.

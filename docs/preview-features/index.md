@@ -1,38 +1,26 @@
 # Preview features
 
-Bilt can ship selected experimental capabilities in an ordinary stable package
-release. Preview features are disabled by default and require explicit opt-in.
-This is separate from a release candidate and the documentation site's preview
-channel.
+Try experimental capabilities before they become part of Bilt's stable API.
+They are disabled by default and may change or be withdrawn. Preview features
+can be included in ordinary releases; they are distinct from release candidates.
 
-## Available features
+## What you can do
 
-| Feature name | APIs | Scope and examples |
+| Goal | Feature name | Guide |
 | --- | --- | --- |
-| `coordinate_connectivity` | Mapping-based `tensor`, coordinate metadata, label alignment, tensor-valued `sel`, grouped `sum`, explicit axis bindings, relative coordinate offsets, partial tensor construction | [Coordinate connectivity](coordinate-connectivity.md) |
-| `mathematical_verification` | `discover_conservation`, `verify_conservation`, `assess_expected_conservation` | [Scalar conservation verification](conservation-verification.md) |
-| `symbolic_differentiation` | `grad`, `jacobian`, `hessian` | [Local symbolic partial derivatives](symbolic-derivatives.md) |
+| Derive physical equations from energy or other relationships | `symbolic_differentiation` | [Symbolic differentiation](symbolic-derivatives.md) |
+| Model grids, networks and partially specified boundary conditions | `coordinate_connectivity` | [Spatial and network modelling](coordinate-connectivity.md) |
+| Check mathematical properties of equations | `mathematical_verification` | [Verifying mathematical properties](property-declarations.md) |
+| Discover and prove conservation laws | `mathematical_verification` | [Verifying conservation laws](conservation-verification.md) |
+| Reuse expectations from a physical theory | `mathematical_verification` | [Physical theories](physical-theories.md) |
 
-Inert [mathematical property declarations](property-declarations.md) are
-also available in the experimental verification namespace. Constructing these
-objects does not enable verification or modify model solving.
+The [energy-based elastic rod](verified-elastic-rod.md) combines all three
+features, from defining a model to verifying and solving it.
 
-See the [verified elastic rod worked example](verified-elastic-rod.md) for a
-combined spatial modelling and mathematical verification demonstration.
+## Enable a feature
 
-## Opting in
-
-The public `bilt.preview(*features: str)` context manager enables named
-features. Individual preview APIs may also expose a keyword-only
-`preview: bool = False` parameter.
-
-See the [symbolic differentiation reference](symbolic-derivatives.md) for
-runnable examples. The following illustrate the opt-in syntax with symbolic
-parameters in an equation.
-
-```python exec="off"
-result = grad(x**2, wrt=x, preview=True)
-```
+Use `preview=True` on APIs that accept it, or enable one or more feature names
+with the `bilt.preview` context manager.
 
 ```python exec="off"
 from bilt import equation, grad, preview
@@ -44,53 +32,18 @@ with preview("symbolic_differentiation"):
         return result == grad(x**2, wrt=x)
 ```
 
-For an API supporting both mechanisms, either is sufficient: the default
-`preview=False` does not override an active feature context. A context can
-enable multiple names, nested contexts combine their names, and exiting
-restores the previous state, including when an exception is raised.
-An empty context enables nothing additional; there is no enable-all shortcut.
-Unknown names raise `bilt.errors.BiltPreviewError` before entering a context.
-Calling a guarded preview API without opt-in raises the same exception.
+Enable symbolic operations when defining equations; enable coordinate inputs
+when constructing the input or system instance. Either opt-in is sufficient
+where both are supported.
 
-State is context-local, not a process-wide setting. It follows Python's
-`ContextVar` inheritance rules: newly created asynchronous tasks inherit
-their creation context; thread inheritance depends on how the thread is
-created. Changes in a separate context do not modify its parent's state.
+Nested contexts combine their features and restore the previous setting on exit,
+including on exceptions. An empty context enables nothing. Settings follow
+Python's context-local (`ContextVar`) rules, not process-wide state.
+Unknown feature names or use of a guarded API without opt-in raise
+`bilt.errors.BiltPreviewError`.
 
-Enable a feature where its API is used. Equations are traced at definition
-time, so a preview symbolic operation must be enabled at that point. A
-feature that changes planning or execution must define how its settings are
-captured and applied; an ambient context must not silently change an existing
-implementation's behaviour.
+## What preview means
 
-## Compatibility and validation
-
-Preview APIs may change or be withdrawn before graduation. Opt-in does not
-indicate that a physical model has been validated. Preview implementations
-must pass normal CI, document supported cases and limitations, and explicitly
-reject unsupported cases. Existing supported modelling behaviour should not
-change when previews are disabled.
-
-A feature graduates by an explicit release decision, not automatically when
-a particular version is reached. At graduation the ordinary API no longer
-requires opt-in. Where applicable, the old keyword argument and named context
-remain accepted for a documented transition period; the release notes explain
-when they may be removed. An abandoned feature may be removed with release
-notes identifying the change.
-
-## Documentation lifecycle
-
-Keep experimental API signatures, opt-in examples, limitations and worked
-examples in this section, not in the stable API reference or user guide.
-Stable pages may link to this section without documenting experimental
-behaviour. This section is present in each versioned documentation channel
-and is separate from the release candidate site at `/preview/`.
-
-When a feature graduates, move its validated documentation and examples into
-the stable sections, update navigation and links, remove obsolete opt-in
-instructions, and document any transition compatibility. When a feature is
-withdrawn, remove its page, overview entry, navigation entry, and incoming
-references in the same change. Do not remove or rewrite stable API material
-unless that API itself changes. Update references to the new documentation
-location directly; do not retain placeholder pages. Run the normal documentation checks
-and strict build for either transition.
+The stable API is unchanged when previews are disabled. Opting in does not
+establish physical correctness. Consult each guide for supported cases and
+limitations.
