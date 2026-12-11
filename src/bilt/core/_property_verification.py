@@ -170,8 +170,7 @@ def _verify_equality(
                 property_, "unknown", independent, recorded, reason="Exchange may not preserve the assumed domain."
             )
     elif any(
-        (assumptions.get(name) == "nonnegative" and value < 0)
-        or (assumptions.get(name) == "nonpositive" and value > 0)
+        (assumptions.get(name) == "nonnegative" and value < 0) or (assumptions.get(name) == "nonpositive" and value > 0)
         for name, value in property_.at
     ):
         return PropertyVerification(
