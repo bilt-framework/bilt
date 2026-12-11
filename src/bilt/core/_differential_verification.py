@@ -4,14 +4,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from bilt._base_error import BiltError
-from bilt.core._equation import BasicEquation
-from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._symbolic_boundary import BoundaryResolver
+from bilt.core._property_expansion import expand_property_quantities
 from bilt.symbolic._algebra._equivalence import PolynomialComparison, compare_polynomial_expressions
-from bilt.symbolic._algebra._polynomial import PolynomialAnalysisError, as_polynomial
-from bilt.symbolic._differential import has_deferred_gradient
+from bilt.symbolic._algebra._polynomial import PolynomialAnalysisError
 from bilt.symbolic._differentiation import jvp_tree
-from bilt.symbolic._tree import int_tree, symbol_tree
+from bilt.symbolic._tree import int_tree
 
 if TYPE_CHECKING:
     from bilt.core._mathematical_properties import DifferentialIdentity
@@ -27,18 +24,6 @@ class DifferentialVerification:
     independent: frozenset[str]
     source_equations: frozenset[str] = frozenset()
     derivative: Tree | None = None
-
-
-def _source_is_polynomial(equation: BasicEquation, output: str) -> bool:
-    """Require a constant nonzero coefficient of the isolated unknown."""
-    tree = equation.__bilt_equation_tree__
-    left = as_polynomial(tree.left)
-    right = as_polynomial(tree.right)
-    terms = set(left.coefficients) | set(right.coefficients)
-    return left.coefficients.get((output,), 0) != right.coefficients.get((output,), 0) and all(
-        output not in term or term == (output,) or left.coefficients.get(term, 0) == right.coefficients.get(term, 0)
-        for term in terms
-    )
 
 
 def verify_differential_identity(
@@ -76,29 +61,9 @@ def verify_differential_identity(
 def _compare(
     implementation: Implementation, identity: DifferentialIdentity[str], boundary: frozenset[str]
 ) -> DifferentialVerification:
-    components = implementation._components  # noqa: SLF001
-    declarations = implementation._port_declarations  # noqa: SLF001
-    if any(
-        not isinstance(component, BasicEquation)
-        or component.__bilt_sub_systems__
-        or not component.__bilt_equation_tree__.is_equality
-        or has_deferred_gradient(component.__bilt_equation_tree__)
-        for component in components.values()
-    ) or any(declaration.absolute or declaration.over_a_domain for declaration in declarations.values()):
-        msg = "Differential verification requires local relative scalar-compatible equalities."
-        raise PolynomialAnalysisError(msg)
-
-    resolver = BoundaryResolver(FullIncidenceGraph(components.values()), set(boundary))
-    expression, sources = resolver.expand_with_sources(symbol_tree(identity.quantity))
-    expected, expected_sources = resolver.expand_with_sources(symbol_tree(identity.equals))
-    for output in resolver.expanded.keys() - boundary:
-        equation = resolver.assignments[output]
-        if not isinstance(equation, BasicEquation) or not _source_is_polynomial(equation, output):
-            msg = f"Source for {output!r} is not a constant-coefficient polynomial isolation."
-            raise PolynomialAnalysisError(msg)
-    # Check definedness before differentiation can simplify away a singular term.
-    as_polynomial(expression)
-    as_polynomial(expected)
-    derivative = jvp_tree(expression, {identity.wrt: int_tree(1)})
-    comparison = compare_polynomial_expressions(derivative, expected)
-    return DifferentialVerification(comparison, boundary, sources | expected_sources, derivative)
+    expression, expected = expand_property_quantities(implementation, (identity.quantity, identity.equals), boundary)
+    derivative = jvp_tree(expression.expression, {identity.wrt: int_tree(1)})
+    comparison = compare_polynomial_expressions(derivative, expected.expression)
+    return DifferentialVerification(
+        comparison, boundary, expression.source_equations | expected.source_equations, derivative
+    )
