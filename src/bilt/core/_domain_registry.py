@@ -59,6 +59,10 @@ class DomainRegistry:
             message = f"Value rank {len(value.shape)} does not match domain rank {len(value.domain.axes)}."
             raise BiltDomainBindingError(message)
 
+        coordinates = typing.cast("tuple[CoordinateAxis, ...]", getattr(value, "coordinate_axes", ()))
+        for coordinate_axis in coordinates:
+            self.bind_tensor_axis(coordinate_axis)
+
         for named_axis, size in zip(
             value.domain.axes,
             value.shape,
@@ -91,6 +95,35 @@ class DomainRegistry:
         if existing.coordinates != axis.coordinates:
             message = f"Axis {axis.axis!s} has conflicting coordinate definitions."
             raise BiltDomainBindingError(message)
+
+    def bind_tensor_axis(self, axis: CoordinateAxis) -> None:
+        """Bind a labelled tensor; compatible orders are aligned during lowering."""
+        existing = self._bindings.get(axis.axis)
+        if isinstance(existing, CoordinateAxis):
+            self.alignment_positions(axis)
+        else:
+            self.bind_axis(axis)
+
+    def alignment_positions(self, axis: CoordinateAxis) -> tuple[int, ...]:
+        """Return source positions in the evaluation's established label order."""
+        target = self.axis(axis.axis)
+        positions = {label: index for index, label in enumerate(axis.coordinates)}
+        if (
+            len(positions) != len(axis)
+            or len(set(target.coordinates)) != len(target)
+            or positions.keys() != set(target.coordinates)
+        ):
+            message = f"Axis {axis.axis!s} has incompatible coordinate labels."
+            raise BiltDomainBindingError(message)
+        return tuple(positions[label] for label in target.coordinates)
+
+    def coordinate_axes(self, domain: Domain) -> tuple[CoordinateAxis, ...]:
+        """Return the labelled bindings belonging to a tensor domain."""
+        return tuple(
+            binding
+            for named_axis in domain.axes
+            if isinstance(binding := self._bindings.get(named_axis), CoordinateAxis)
+        )
 
     def size(self, named_axis: Axis) -> int:
         """Return the size bound to an axis."""

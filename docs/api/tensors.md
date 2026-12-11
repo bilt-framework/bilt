@@ -32,6 +32,35 @@ Array rank must match the number of axes. During evaluation, shared
 axes must have equal lengths. Missing axes broadcast; shared ones
 align by name. Result axes follow the evaluation's axis binding order.
 
+### Coordinate-labelled tensors (preview)
+
+Enable `preview("coordinate_connectivity")` when constructing tensors from a
+mapping of coordinate labels to scalar values on a single named axis.
+
+```python exec="on" source="above"
+from bilt import axis, coordinate_axis, preview, tensor
+
+node = axis("node")
+with preview("coordinate_connectivity"):
+    values = tensor({"left": 2.0, "right": 3.0}, over=node)
+
+assert values.coordinate_axes == (coordinate_axis(node, ("left", "right")),)
+```
+
+The mapping order determines the initial coordinate order. During evaluation,
+labelled tensors sharing an axis must have the same complete set of labels;
+they align to the order established by the evaluation, rather than by raw
+array position. Unlabelled tensors continue to use positional alignment.
+Results retain the coordinate metadata of their bound axes, and unit
+conversion preserves it. Existing scalar coordinate selection can use the
+labels supplied by a mapping tensor.
+
+Opt-in is needed only for mapping construction, not for evaluating a model
+with an already constructed labelled tensor. Ordinary tensor construction,
+positional selection and reductions remain unchanged. This increment does
+not add tensor-valued selectors, grouped sums, relative coordinate offsets
+or partial tensor inputs.
+
 ## Units
 
 | API | Meaning |
@@ -85,7 +114,7 @@ Both select one element along an axis and remove that axis from the result.
 | Method | Selector |
 | --- | --- |
 | `x.isel(axis, index)` | Zero-based integer position or symbolic scalar integer expression. Valid negative positions count from the end. |
-| `x.sel(axis, coordinate)` | Literal coordinate, including a captured Python constant, on a bound coordinate axis (binding is not exposed by the public API). |
+| `x.sel(axis, coordinate)` | Literal coordinate, including a captured Python constant, on a bound coordinate axis (e.g. supplied by a preview mapping tensor). |
 
 `isel` delegates bounds handling to the backend; invalid-index behaviour may differ.
 `sel` requires a matching label. Coordinates may be strings, integers, floats,
@@ -99,9 +128,9 @@ Both select one element along an axis and remove that axis from the result.
 | `CoordinateAxis(axis, coordinates)` | Direct constructor with a coordinate tuple. |
 | `coordinates.axis`, `coordinates.coordinates`, `len(coordinates)` | Axis, labels and length. |
 
-Creating a coordinate axis does not bind it to a model evaluation. The
-public API does not currently provide a way to bind coordinate labels for
-`sel`. Use `isel` with a position resolved from the coordinate labels instead:
+Creating a coordinate axis alone does not bind it to a model evaluation.
+Use a mapping tensor with the coordinate connectivity preview, or use
+`isel` with a position resolved from the coordinate labels:
 
 ```python exec="on" session="tensor-api" source="above"
 from bilt import coordinate_axis
