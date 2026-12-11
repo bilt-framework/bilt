@@ -109,9 +109,7 @@ class BasicEquation[R, **P]:
     ) -> typing.Self:
         """Copy a deferred equation with its actual resolved symbolic incidence."""
         result = copy.copy(self)
-        names = {
-            typing.cast("str", node.head.value) for node in subtrees(tree) if node.head.atom_type is SymbolType
-        }
+        names = {typing.cast("str", node.head.value) for node in subtrees(tree) if node.head.atom_type is SymbolType}
         result.__bilt_parameters__ = tuple(sorted(names))
         result.__bilt_equation_symbols__ = {name: symbol_expr(name) for name in sorted(names)}
         result.__bilt_port_declarations__ = {name: declarations[name] for name in names if name in declarations}

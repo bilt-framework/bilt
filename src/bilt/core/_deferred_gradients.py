@@ -136,8 +136,7 @@ def resolve_deferred_gradients(
         return dict(components)
 
     if any(
-        not isinstance(component, BasicEquation) or component.__bilt_sub_systems__
-        for component in components.values()
+        not isinstance(component, BasicEquation) or component.__bilt_sub_systems__ for component in components.values()
     ):
         msg = "Deferred gradient resolution currently requires an implementation of local equations only."
         raise BiltDefinitionError(msg)
