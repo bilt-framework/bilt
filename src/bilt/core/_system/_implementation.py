@@ -28,6 +28,9 @@ from bilt.core._system._errors import (
 )
 from bilt.core._system._input_validation import validate_inputs
 from bilt.core._system._intermediate_reuse import reuse_plan_outputs
+from bilt.core._system._partial_planning import plan_partial_inputs
+from bilt.core._tensors._errors import BiltTensorDomainError
+from bilt.core._tensors._partial_tensor import PartialTensor
 from bilt.core._tensors._tensors import _TensorBase
 from bilt.symbolic._domains import Domain
 
@@ -39,6 +42,8 @@ if typing.TYPE_CHECKING:
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._port_declaration import PortDeclaration
     from bilt.core._structural_analysis import StructuralAnalyser
+    from bilt.core._structural_analysis._coordinate_planning import CoordinatePlan
+    from bilt.core._system._partial_planning import PartialPlanKey
     from bilt.symbolic._axes import Axis, Coordinate, CoordinateAxis
 
 
@@ -101,6 +106,7 @@ class Implementation:
             tuple[tuple[str, ...], frozenset[tuple[str, Domain]], Backend, _CompilationContext, tuple[str, ...]],
             BackendCallable,
         ] = {}
+        self._coordinate_plan_cache: dict[PartialPlanKey, CoordinatePlan] = {}
         self._structural_analysis: StructuralAnalysis | None = None
         self._analysers: dict[Backend, StructuralAnalyser] = {}
         system.__bilt_system_registry__.add(self)
@@ -138,6 +144,25 @@ class Implementation:
         components = resolve_deferred_gradients(self._components, inputs=frozenset(request.input_domains))
         return CausalizationStructuralAnalyzer(tuple(components.values()), backend)
 
+    def coordinate_plan(
+        self,
+        inputs: dict[str, object],
+        output: str,
+        *,
+        axes: tuple[CoordinateAxis, ...] = (),
+    ) -> CoordinatePlan:
+        """Preview structural plan for a flat equation system with partial inputs."""
+        validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs, allow_partial=True)
+        if self._needs_gradient_boundary:
+            msg = "Coordinate planning requires explicitly resolved gradients."
+            raise BiltAnalysisError(msg)
+        with EvaluationContext() as evaluation:
+            evaluation.domains.bind_all(axes)
+            evaluation.domains.bind_all(inputs.values())
+            return plan_partial_inputs(
+                tuple(self._components.values()), inputs, output, evaluation.domains, self._coordinate_plan_cache
+            )
+
     def evaluate(self, inputs: dict[str, object], output: str, backend: Backend) -> object:
         """Calculate one output without retaining intermediate results."""
         return self._evaluate(inputs, output, backend, expose_intermediates=False)[output]
@@ -164,7 +189,13 @@ class Implementation:
         cached: dict[str, object] | None = None,
         axes: tuple[CoordinateAxis, ...] = (),
     ) -> dict[str, object]:
-        validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs)
+        if any(isinstance(value, PartialTensor) for value in inputs.values()) and (
+            output not in inputs or isinstance(inputs[output], PartialTensor)
+        ):
+            self.coordinate_plan(inputs, output, axes=axes)
+            msg = "Coordinate plan found; numerical execution is not yet supported."
+            raise BiltTensorDomainError(msg)
+        validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs, allow_partial=True)
         with EvaluationContext() as evaluation:
             evaluation.domains.bind_all(axes)
             evaluation.domains.bind_all(inputs.values())
@@ -222,6 +253,8 @@ class Implementation:
         targets = tuple(dict.fromkeys(outputs))
         if not targets:
             return {}
+        if any(isinstance(value, PartialTensor) for value in inputs.values()):
+            return self._evaluate_partial_targets(inputs, targets, axes=axes)
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs)
         with EvaluationContext() as evaluation:
             evaluation.domains.bind_all(axes)
@@ -279,6 +312,21 @@ class Implementation:
             validate_inputs(self._system.__bilt_name__, self._port_declarations, computed)
             evaluation.domains.bind_all(computed.values())
             return computed
+
+    def _evaluate_partial_targets(
+        self,
+        inputs: dict[str, object],
+        targets: tuple[str, ...],
+        *,
+        axes: tuple[CoordinateAxis, ...],
+    ) -> dict[str, object]:
+        """Keep incomplete ports off the ordinary multi-output execution path."""
+        for target in targets:
+            if target not in inputs or isinstance(inputs[target], PartialTensor):
+                self.coordinate_plan(inputs, target, axes=axes)
+                msg = "Coordinate plan found; numerical execution is not yet supported."
+                raise BiltTensorDomainError(msg)
+        return {}
 
     def _fallback_multi_targets(
         self,

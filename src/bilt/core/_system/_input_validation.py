@@ -20,17 +20,19 @@ def validate_inputs(
     system_name: str,
     declarations: collections.abc.Mapping[str, PortDeclaration],
     values: collections.abc.Mapping[str, object],
+    *,
+    allow_partial: bool = False,
 ) -> None:
     """Ensure every supplied value satisfies the declaration of its port."""
     for port, value in values.items():
         if value is MISSING:
             continue
 
-        if isinstance(value, PartialTensor):
+        if isinstance(value, PartialTensor) and not allow_partial:
             message = f"Partial tensor input {port!r} is not yet supported by system evaluation."
             raise BiltTensorDomainError(message)
 
-        unit = value.unit if isinstance(value, _Quantity | _TensorBase) else None
+        unit = value.unit if isinstance(value, _Quantity | _TensorBase | PartialTensor) else None
         expected = declarations.get(port)
         if expected is None:
             if unit is not None:
@@ -39,10 +41,10 @@ def validate_inputs(
             unit is None
             or unit.dimension != expected.dimensionality
             or not (unit.category is UnitCategory.ABSOLUTE if expected.absolute else unit.is_relative)
-            or (expected.over_a_domain and not isinstance(value, _TensorBase))
+            or (expected.over_a_domain and not isinstance(value, _TensorBase | PartialTensor))
             or (
                 expected.required_domain is not None
-                and isinstance(value, _TensorBase)
+                and isinstance(value, _TensorBase | PartialTensor)
                 and not set(expected.required_domain.axes).issubset(value.domain.axes)
             )
         ):

@@ -5,6 +5,7 @@ import typing
 from bilt._backend._base_backend import _backend_stack
 from bilt._backend._python import PYTHON_BACKEND
 from bilt.core._system._errors import BiltUnknownSystemAttributeError
+from bilt.core._tensors._partial_tensor import PartialTensor
 
 from ._sentinel import MISSING, _Missing
 
@@ -16,9 +17,9 @@ if typing.TYPE_CHECKING:
 
 
 def _dispatch_evaluation[T](instance: SystemInstance, attribute: Attribute[T]) -> T:
-    current = typing.cast("T | _Missing", instance.__bilt_system_instance_variables__.get(attribute.name, MISSING))
-    if not isinstance(current, _Missing):
-        return current
+    current = instance.__bilt_system_instance_variables__.get(attribute.name, MISSING)
+    if not isinstance(current, _Missing | PartialTensor):
+        return typing.cast("T", current)
     implementation = instance.__bilt_system_implementation__
     cls = typing.cast("Interface", instance.__class__)
     if isinstance(implementation, _Missing):
@@ -30,7 +31,9 @@ def _dispatch_evaluation[T](instance: SystemInstance, attribute: Attribute[T]) -
         name: value for name, value in instance.__bilt_system_instance_inputs__.items() if value is not MISSING
     }
     cached_inputs = {
-        name: value for name, value in instance.__bilt_system_instance_variables__.items() if value is not MISSING
+        name: value
+        for name, value in instance.__bilt_system_instance_variables__.items()
+        if value is not MISSING and not isinstance(value, PartialTensor)
     }
     backend = _backend_stack[-1] if _backend_stack else PYTHON_BACKEND
     outputs = implementation._evaluate_with_intermediates(  # noqa: SLF001
@@ -63,7 +66,7 @@ def _prefetch_outputs(instance: SystemInstance, outputs: tuple[str, ...]) -> Non
     missing = tuple(
         target
         for target in requested
-        if isinstance(instance.__bilt_system_instance_variables__.get(target, MISSING), _Missing)
+        if isinstance(instance.__bilt_system_instance_variables__.get(target, MISSING), _Missing | PartialTensor)
     )
     if not missing:
         return
@@ -81,7 +84,11 @@ def _prefetch_outputs(instance: SystemInstance, outputs: tuple[str, ...]) -> Non
     fixed_inputs = {
         name: value for name, value in instance.__bilt_system_instance_inputs__.items() if value is not MISSING
     }
-    known = {name: value for name, value in instance.__bilt_system_instance_variables__.items() if value is not MISSING}
+    known = {
+        name: value
+        for name, value in instance.__bilt_system_instance_variables__.items()
+        if value is not MISSING and not isinstance(value, PartialTensor)
+    }
     backend = _backend_stack[-1] if _backend_stack else PYTHON_BACKEND
     computed = implementation._evaluate_many_with_intermediates(  # noqa: SLF001
         fixed_inputs,
