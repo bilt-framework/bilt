@@ -17,7 +17,7 @@ def main() -> None:
         available = os.sched_getaffinity(0)
         os.sched_setaffinity(0, {min(available)})
     os.environ["MPLBACKEND"] = "Agg"
-    os.execv(sys.executable, [sys.executable, "-m", "zensical.main", "build", "--clean", "--strict"])
+    os.execv(sys.executable, [sys.executable, "-m", "zensical.main", "build", "--clean", "--strict"])  # noqa: S606
 
 
 if __name__ == "__main__":
