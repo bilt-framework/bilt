@@ -117,7 +117,9 @@ def expand_property_quantities(
     )
     for output in resolver.expanded.keys() - boundary:
         equation = resolver.assignments[output]
-        if not isinstance(equation, BasicEquation) or not _source_is_polynomial(equation.__bilt_equation_tree__, output):
+        if not isinstance(equation, BasicEquation) or not _source_is_polynomial(
+            equation.__bilt_equation_tree__, output
+        ):
             msg = f"Source for {output!r} is not a constant-coefficient polynomial isolation."
             raise PolynomialAnalysisError(msg)
     require_certified_gradient_sources(

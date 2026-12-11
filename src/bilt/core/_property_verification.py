@@ -103,15 +103,19 @@ def _classify_evidence(implementation: Implementation, result: PropertyVerificat
     if result.source_equations:
         origin = "gradient_derived" if any(record.source_equations for _, record in records) else "direct_equations"
     property_ = result.property
-    if isinstance(property_, DifferentialIdentity) and result.status == "proven" and any(
-        record.independent == result.independent
-        and record.wrt == property_.wrt
-        and record.gradient.args[0] == symbol_tree(property_.quantity)
-        and (
-            (record.equation.left == symbol_tree(property_.equals) and record.equation.right == record.gradient)
-            or (record.equation.right == symbol_tree(property_.equals) and record.equation.left == record.gradient)
+    if (
+        isinstance(property_, DifferentialIdentity)
+        and result.status == "proven"
+        and any(
+            record.independent == result.independent
+            and record.wrt == property_.wrt
+            and record.gradient.args[0] == symbol_tree(property_.quantity)
+            and (
+                (record.equation.left == symbol_tree(property_.equals) and record.equation.right == record.gradient)
+                or (record.equation.right == symbol_tree(property_.equals) and record.equation.left == record.gradient)
+            )
+            for _, record in records
         )
-        for _, record in records
     ):
         origin = "by_construction"
     return replace(result, evidence_origin=origin, gradient_derivations=records)
