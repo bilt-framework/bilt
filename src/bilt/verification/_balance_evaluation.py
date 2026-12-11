@@ -92,5 +92,3 @@ def evaluate_balance(  # noqa: PLR0913
         return BalanceEvaluation("unavailable", (), None, None, provenance, str(error))
     status: typing.Literal["satisfied", "violated"] = "satisfied" if relative_error <= rtol else "violated"
     return BalanceEvaluation(status, terms, residual, relative_error, provenance)
-
-

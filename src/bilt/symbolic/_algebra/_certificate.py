@@ -51,5 +51,3 @@ def polynomial_certificate(
     if target:
         return None
     return {name: -weight for name, weight in weights.items()}
-
-
