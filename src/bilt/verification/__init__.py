@@ -11,7 +11,6 @@ from ._conservation import (
     discover_conservation,
     verify_conservation,
 )
-
 from ._properties import PropertyReport, verify_properties
 
 __all__ = [
