@@ -29,6 +29,7 @@ result = grad(x**2, wrt=x, preview=True)
 from bilt import equation, grad, preview
 
 with preview("symbolic_differentiation"):
+
     @equation
     def slope(x: float, result: float) -> bool:
         return result == grad(x**2, wrt=x)
