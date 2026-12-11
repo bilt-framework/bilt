@@ -179,7 +179,7 @@ def _quantity_kind(
     if not kinds:
         return None
     kind = kinds[0]
-    if kind.dimension != dimensionality:
+    if dimensionality is not None and kind.dimension != dimensionality:
         msg = f"quantity kind {kind.name!r} requires dimensionality {kind.dimension}."
         raise BiltPortDeclarationError(owner_name, port, msg)
     return kind
@@ -220,6 +220,8 @@ def _declaration(
         raise BiltPortDeclarationError(owner_name, port, msg)
 
     dimensionality = dimensionalities[0] if dimensionalities else None
+    kind = _quantity_kind(owner_name, port, metadata, dimensionality)
+    dimensionality = kind.dimension if dimensionality is None and kind is not None else dimensionality
     _reject_dimensioned_tensor_annotation(owner_name, port, base_type, dimensionality)
 
     magnitude_kind = quantity_magnitude_kind(base_type)
@@ -245,7 +247,6 @@ def _declaration(
         )
         raise BiltPortDeclarationError(owner_name, port, msg)
 
-    kind = _quantity_kind(owner_name, port, metadata, dimensionality)
     if dimensionality is None:
         return None
 
