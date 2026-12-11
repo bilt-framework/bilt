@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import MutableMapping
 
 _STATUSES = frozenset({"proven", "disproven", "different", "unknown", "unmatched", "not_applicable"})
+_ORIGINS = frozenset({"direct_equations", "gradient_derived", "by_construction", "unavailable"})
 
 
 def record_outcomes(extra_info: MutableMapping[str, object], truth: tuple[bool, ...], actual: tuple[str, ...]) -> None:
@@ -23,6 +24,15 @@ def record_outcomes(extra_info: MutableMapping[str, object], truth: tuple[bool, 
         raise ValueError(msg)
     extra_info["property_truth"] = list(truth)
     extra_info["property_status"] = list(actual)
+
+
+def record_evidence_origins(extra_info: MutableMapping[str, object], origins: tuple[str, ...]) -> None:
+    """Record the origin of each verification result in property order."""
+    actual = extra_info.get("property_status")
+    if not isinstance(actual, list) or len(actual) != len(origins) or not set(origins) <= _ORIGINS:
+        msg = "Evidence origins require one recognised origin per recorded outcome."
+        raise ValueError(msg)
+    extra_info["evidence_origins"] = list(origins)
 
 
 def _ratio(numerator: int, denominator: int) -> float | None:
@@ -58,10 +68,13 @@ def summarise(document: dict[str, object]) -> dict[str, object]:  # noqa: C901
             msg = "Invalid property truth or outcome metadata."
             raise ValueError(msg)
         properties.update(zip(truth, actual, strict=True))
-        correct = all(truth)
+        correct = info.get("model_correct", all(truth))
+        if not isinstance(correct, bool):
+            msg = "Model correctness metadata must be boolean."
+            raise TypeError(msg)
         models["correct" if correct else "incorrect"] += 1
-        if correct and all(status == "proven" for status in actual):
-            models["correct_all_proven"] += 1
+        if all(status == "proven" for status in actual):
+            models["correct_all_proven" if correct else "incorrect_all_proven"] += 1
         if correct and any(status == "disproven" for status in actual):
             models["correct_false_disproof"] += 1
         if any(not valid and status == "disproven" for valid, status in zip(truth, actual, strict=True)):
@@ -87,6 +100,7 @@ def summarise(document: dict[str, object]) -> dict[str, object]:  # noqa: C901
             "invalid": {status: properties[False, status] for status in sorted(_STATUSES)},
         },
         "model_counts": dict(sorted(models.items())),
+        "evidence_metrics": _summarise_origins(rows),
         "property_metrics": {
             "valid_proof_coverage": _ratio(properties[True, "proven"], valid),
             "invalid_disproof_coverage": _ratio(properties[False, "disproven"], invalid),
@@ -106,6 +120,35 @@ def summarise(document: dict[str, object]) -> dict[str, object]:  # noqa: C901
             "median_of_case_medians": median(latencies.values()),
             "case_medians": dict(sorted(latencies.items())),
         },
+    }
+
+
+def _summarise_origins(rows: list[object]) -> dict[str, object]:
+    """Report provenance coverage separately from validity and model correctness."""
+    origins: Counter[tuple[str, str]] = Counter()
+    missing = 0
+    for row in rows:
+        if not isinstance(row, dict) or row.get("group") != "physical-verification":
+            continue
+        info = row["extra_info"]
+        actual = info["property_status"]
+        recorded = info.get("evidence_origins")
+        if recorded is None:
+            missing += len(actual)
+            continue
+        if len(recorded) != len(actual) or not set(recorded) <= _ORIGINS:
+            msg = "Invalid evidence origin metadata."
+            raise ValueError(msg)
+        origins.update(zip(recorded, actual, strict=True))
+    proven = sum(origins[origin, "proven"] for origin in _ORIGINS)
+    return {
+        "counts_by_origin_and_status": {
+            origin: {status: origins[origin, status] for status in sorted(_STATUSES)} for origin in sorted(_ORIGINS)
+        },
+        "missing_origin_count": missing,
+        "recorded_origin_count": origins.total(),
+        "by_construction_share_of_recorded_proofs": _ratio(origins["by_construction", "proven"], proven),
+        "gradient_derived_share_of_recorded_proofs": _ratio(origins["gradient_derived", "proven"], proven),
     }
 
 

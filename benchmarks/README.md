@@ -638,3 +638,20 @@ denominators produce JSON null, not zero. The median of case medians is
 not a pooled distribution or a comparison with solver runtime. Run all
 cases for the full fixture-set baseline; counterexample search and separate
 solver timing are future workloads.
+
+
+### Evidence provenance and model-level labels
+
+Verification benchmark metadata may include one `evidence_origins` entry
+per property. The summary cross-tabulates origins and mathematical statuses,
+and reports the proportion of recorded proofs that are gradient-derived or
+satisfied by construction. Older records with no origins are explicitly
+counted as missing, not assumed to be independent checks.
+
+An optional independently assigned `model_correct` boolean distinguishes
+physical model correctness from the truth of the selected properties.
+For example, consistently doubling kinetic energy and momentum can leave
+all current mechanics properties true while producing incorrect values.
+Such a case belongs in `incorrect_all_proven`, not `correct_all_proven`.
+Older benchmark records fall back to the conjunction of their property
+truth labels; this is only correctness with respect to the tested laws.
