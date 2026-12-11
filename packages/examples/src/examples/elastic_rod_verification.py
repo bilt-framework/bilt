@@ -2,9 +2,6 @@
 
 import typing
 
-from examples.elastic_element import ElasticElement, Energy, Extension, Force, Stiffness, elastic_energy
-from examples.elastic_rod import constitutive
-
 from bilt import Implementation, Interface, equation, field, system
 from bilt.verification import verify_properties
 from bilt.verification.properties import (
@@ -15,6 +12,8 @@ from bilt.verification.properties import (
     Monotonicity,
     NonNegative,
 )
+from examples.elastic_element import ElasticElement, Energy, Extension, Force, Stiffness, elastic_energy
+from examples.elastic_rod import constitutive
 
 if typing.TYPE_CHECKING:
     from bilt.verification import PropertyReport
