@@ -101,13 +101,15 @@ runtime-evaluated-decorators = [
     "bilt.equation",
     "bilt.system",
     "bilt.transform",
+    "bilt_proposals.connection",
+    "bilt_proposals.equation",
 ]
 
 [tool.ruff.lint.isort]
 known-first-party = ["bilt"]
 
 [tool.ruff.lint.per-file-ignores]
-"packages/*/src/examples/**/*.py" = ["D104"]
+"packages/*/src/examples/**/*.py" = ["D104", "PLR2004"]
 "packages/*/tests/**/*.py" = ["D1", "FBT001", "INP001", "S101"]
 "src/*" = ["D1"]
 "tests/*" = ["D1", "FBT001", "INP001", "S101"]
@@ -125,6 +127,7 @@ examples = { workspace = true }
 
 [tool.uv.workspace]
 members = [
+    "packages/bilt-proposals",
     "packages/examples",
 ]
 
