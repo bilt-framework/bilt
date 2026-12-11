@@ -254,12 +254,7 @@ class Implementation:
         if not targets:
             return {}
         if any(isinstance(value, PartialTensor) for value in inputs.values()):
-            for target in targets:
-                if target not in inputs or isinstance(inputs[target], PartialTensor):
-                    self.coordinate_plan(inputs, target, axes=axes)
-                    msg = "Coordinate plan found; numerical execution is not yet supported."
-                    raise BiltTensorDomainError(msg)
-            return {}
+            return self._evaluate_partial_targets(inputs, targets, axes=axes)
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs)
         with EvaluationContext() as evaluation:
             evaluation.domains.bind_all(axes)
@@ -317,6 +312,21 @@ class Implementation:
             validate_inputs(self._system.__bilt_name__, self._port_declarations, computed)
             evaluation.domains.bind_all(computed.values())
             return computed
+
+    def _evaluate_partial_targets(
+        self,
+        inputs: dict[str, object],
+        targets: tuple[str, ...],
+        *,
+        axes: tuple[CoordinateAxis, ...],
+    ) -> dict[str, object]:
+        """Keep incomplete ports off the ordinary multi-output execution path."""
+        for target in targets:
+            if target not in inputs or isinstance(inputs[target], PartialTensor):
+                self.coordinate_plan(inputs, target, axes=axes)
+                msg = "Coordinate plan found; numerical execution is not yet supported."
+                raise BiltTensorDomainError(msg)
+        return {}
 
     def _fallback_multi_targets(
         self,
