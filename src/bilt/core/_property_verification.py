@@ -28,8 +28,8 @@ if TYPE_CHECKING:
     from bilt.core._differential_verification import DifferentialVerification
     from bilt.core._polynomial_bounds import BoundsVerification
     from bilt.core._property_matching import MathematicalProperty
-    from bilt.core._system._implementation import Implementation
     from bilt.core._signed_conservation import SignedConservationEvidence
+    from bilt.core._system._implementation import Implementation
     from bilt.symbolic._algebra._equivalence import PolynomialComparison
     from bilt.symbolic._algebra._sign import SignAssumption
 
@@ -87,7 +87,7 @@ def verify_bound_property(
         return PropertyVerification(property_, "unknown", independent, recorded, reason=str(error))
 
 
-def _verify(  # noqa: C901, PLR0912
+def _verify(  # noqa: C901
     implementation: Implementation,
     property_: MathematicalProperty[str],
     independent: frozenset[str],
