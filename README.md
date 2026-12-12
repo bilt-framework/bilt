@@ -93,7 +93,7 @@ If your existing project uses Bilt from its previous GitHub location, run the ap
 </td>
 <td width="50%" valign="top">
 <h3>Named tensors and uncertainty propagation</h3>
-<img src=".github/assets/bilt-uncertainty-propagation.svg" alt="Samples of uncertain output energy mapped through the same inverse relationship to an inferred efficiency distribution." width="100%">
+<img src=".github/assets/bilt-uncertainty-propagation.svg" alt="Output-energy uncertainty propagates to efficiency for a fixed route; named axes align samples and routes." width="100%">
 <p>Supply values over named axes such as samples, scenarios and routes. Bilt aligns and broadcasts those axes, allowing the same relationships to be evaluated across many cases. Propagating samples is not the same as fitting a statistical model or estimating a Bayesian posterior.</p>
 <p><a href="https://bilt-framework.github.io/bilt/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting/">Battery-electric mission uncertainty analysis</a></p>
 </td>
@@ -106,13 +106,22 @@ Bilt also supports directed transforms, conditional equations, Python and JAX ex
 
 These opt-in capabilities are under active research and may change.
 
-### Derive equations
-
-Symbolic differentiation derives relationships from energy functions and other physical expressions. [Symbolic differentiation guide](https://bilt-framework.github.io/bilt/dev/preview-features/symbolic-derivatives/).
-
-### Model spatial and connected systems
-
-Named coordinates express grid and network connectivity, including partially prescribed boundary conditions. [Energy-based elastic rod](https://bilt-framework.github.io/bilt/dev/preview-features/verified-elastic-rod/).
+<table>
+<tr>
+<td width="50%" valign="top">
+<h3>Derive equations</h3>
+<img src=".github/assets/bilt-symbolic-differentiation.svg" alt="A spring energy law differentiated to obtain tensile force and tangent stiffness." width="100%">
+<p>Symbolic differentiation derives relationships from energy functions and other physical expressions.</p>
+<p><a href="https://bilt-framework.github.io/bilt/dev/preview-features/symbolic-derivatives/">Symbolic differentiation guide</a></p>
+</td>
+<td width="50%" valign="top">
+<h3>Model spatial and connected systems</h3>
+<img src=".github/assets/bilt-coordinate-connectivity.svg" alt="Three elastic rod cells connect four displacement nodes through left and right coordinate mappings, with a prescribed left displacement and applied right force." width="100%">
+<p>Named coordinates express grid and network connectivity, including partially prescribed boundary conditions.</p>
+<p><a href="https://bilt-framework.github.io/bilt/dev/preview-features/verified-elastic-rod/">Energy-based elastic rod</a></p>
+</td>
+</tr>
+</table>
 
 ### Verify mathematical properties and identify constitutive laws
 
