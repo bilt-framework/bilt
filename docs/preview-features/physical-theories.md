@@ -174,3 +174,38 @@ measured from absolute zero, represented with ordinary scalar quantities
 quantities share a mass basis. General equations of state, nonlinear
 thermodynamic stability and strict positivity domains are not yet verified.
 The caller must establish applicability and admissibility of the state.
+
+
+## Identify constitutive coefficients from a physical theory
+
+`identify_theory` applies the same semantic quantity matching and explicit
+applicability assessment as `verify`, then identifies coefficients of a
+supplied polynomial model family rather than checking one fixed model.
+
+```python exec="off"
+from bilt.verification import identify_theory
+
+report = identify_theory(
+    implementation,
+    theory=newtonian_mechanics,
+    scope=frozenset({"mass", "speed", "energy", "momentum"}),
+    parameters=frozenset({"a", "b"}),
+    independent=frozenset({"mass", "speed"}),
+    assertions={condition.key: True for condition in newtonian_mechanics.conditions},
+    preview=True,
+)
+```
+
+Here the caller supplies a parameterised implementation and confirms the
+physical context. The coefficient fields need not have semantic kinds.
+They are held fixed while differentiating the independent state coordinates.
+Unresolved or rejected applicability, missing or ambiguous roles and
+unresolved state sign assumptions prevent identification. The complete
+implementation, not merely the selected semantic scope, must be a supported
+local polynomial family.
+
+The report retains the theory binding and, when possible, the
+[constitutive identification report](property-declarations.md#constitutive-coefficient-identification).
+The latter separates exact equality solutions from sufficient sign
+certificates and unchecked properties. Neither the binding nor a unique
+equality solution is a guarantee of physical admissibility.
