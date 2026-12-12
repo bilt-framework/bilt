@@ -144,7 +144,9 @@ def _residual(
     )
 
 
-def _symmetry_residual(dimensions: Mapping[str, Dimension], property_: Symmetry[str], expression: Polynomial) -> Polynomial:
+def _symmetry_residual(
+    dimensions: Mapping[str, Dimension], property_: Symmetry[str], expression: Polynomial
+) -> Polynomial:
     first, second = property_.exchange
     if dimensions[first] != dimensions[second]:
         msg = "Exchanged coordinates must have compatible dimensions."
