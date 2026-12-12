@@ -305,3 +305,29 @@ original and reflected model points. The reflected point is retained in
 `PointCounterexample.reflected`. Constitutive identification uses the same
 exact parity residual to constrain coefficients, with one-sided reflection
 domains remaining unchecked.
+
+
+### Generate a dimensionally compatible constitutive basis
+
+The preview basis generator accepts selected relative scalar coordinate
+dimensions and a target dimension. It enumerates nonnegative integer
+powers with dimensionless unknown coefficients.
+
+```python exec="on" source="above"
+from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
+from bilt.verification import generate_constitutive_basis
+
+basis = generate_constitutive_basis({"m": MASS, "v": LENGTH / TIME}, ENERGY, preview=True)
+assert basis.status == "complete"
+assert basis.monomials == (("m", "v", "v"),)
+```
+
+A repeated coordinate denotes a power; an empty tuple denotes the constant
+monomial. The bounded search includes every compatible monomial up to the
+selected degree (maximum three, reserving a fourth factor for its unknown
+coefficient). It uses exact dimensional products, not numerical matching.
+A complete empty basis is distinct from a search that exceeds its budget
+and returns unknown. This is only a candidate basis, not a physical law;
+the caller chooses the appropriate variables and scalar domain. Model
+construction and coefficient identification from generated bases are
+separate subsequent steps.
