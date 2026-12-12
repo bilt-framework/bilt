@@ -18,6 +18,7 @@ from ._conservation import (
     discover_conservation,
     verify_conservation,
 )
+from ._constitutive_basis import ConstitutiveBasis, generate_constitutive_basis
 from ._identification import ConstitutiveIdentification, identify_constitutive
 from ._properties import PropertyReport, verify_properties
 from ._property_independence import PropertyContribution, PropertyIndependence, assess_property_independence
@@ -32,6 +33,7 @@ __all__ = [
     "CoefficientSolution",
     "ConservationDiscovery",
     "ConservationVerification",
+    "ConstitutiveBasis",
     "ConstitutiveIdentification",
     "CounterexampleSearch",
     "DerivativeCounterexample",
@@ -50,6 +52,7 @@ __all__ = [
     "assess_expected_conservation",
     "assess_property_independence",
     "discover_conservation",
+    "generate_constitutive_basis",
     "identify_constitutive",
     "identify_theory",
     "verify",
