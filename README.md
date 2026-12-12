@@ -160,11 +160,9 @@ This installs assistant instructions, not the Python package.
 
 ## Research and collaboration
 
-Bilt is developed by the [Aviation Impact Accelerator](https://aiazero.org/) at the Whittle Laboratory, University of Cambridge. Although developed in the context of sustainable aviation, Bilt is designed as a general-purpose framework for scientific and engineering modelling across application domains. Research focuses on symbolic and structural analysis of equation-oriented models, mathematical verification, physics-constrained constitutive identification and reusable, reproducible engineering models.
+Bilt is developed by the [Aviation Impact Accelerator](https://aiazero.org/) at the Whittle Laboratory, University of Cambridge. It targets general scientific and engineering problems beyond aviation.
 
-We welcome collaboration with engineers and scientists applying Bilt to real-world modelling problems, as well as researchers exploring numerical methods, symbolic computation, programming languages and formal methods. We are particularly interested in new engineering applications, challenging modelling problems and opportunities for joint research.
-
-Share your ideas or get in touch through [GitHub discussions](https://github.com/bilt-framework/bilt/discussions).
+We welcome [collaboration with users and researchers](COLLABORATION.md).
 
 ### Project status
 
