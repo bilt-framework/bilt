@@ -19,6 +19,7 @@ from ._conservation import (
     verify_conservation,
 )
 from ._constitutive_basis import ConstitutiveBasis, generate_constitutive_basis
+from ._constitutive_synthesis import ConstitutiveSynthesis, ConstitutiveTerm, synthesize_constitutive
 from ._identification import ConstitutiveIdentification, identify_constitutive
 from ._properties import PropertyReport, verify_properties
 from ._property_independence import PropertyContribution, PropertyIndependence, assess_property_independence
@@ -35,6 +36,8 @@ __all__ = [
     "ConservationVerification",
     "ConstitutiveBasis",
     "ConstitutiveIdentification",
+    "ConstitutiveSynthesis",
+    "ConstitutiveTerm",
     "CounterexampleSearch",
     "DerivativeCounterexample",
     "GradientDerivation",
@@ -55,6 +58,7 @@ __all__ = [
     "generate_constitutive_basis",
     "identify_constitutive",
     "identify_theory",
+    "synthesize_constitutive",
     "verify",
     "verify_conservation",
     "verify_properties",

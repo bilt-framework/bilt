@@ -328,6 +328,36 @@ selected degree (maximum three, reserving a fourth factor for its unknown
 coefficient). It uses exact dimensional products, not numerical matching.
 A complete empty basis is distinct from a search that exceeds its budget
 and returns unknown. This is only a candidate basis, not a physical law;
-the caller chooses the appropriate variables and scalar domain. Model
-construction and coefficient identification from generated bases are
-separate subsequent steps.
+the caller chooses the appropriate variables and scalar domain. The synthesis API below identifies coefficients directly in the generated
+polynomial family, without constructing a model.
+
+
+### Identify a generated constitutive family
+
+```python exec="on" source="above"
+from fractions import Fraction
+
+from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
+from bilt.verification import synthesize_constitutive
+from bilt.verification.properties import DifferentialIdentity
+
+result = synthesize_constitutive(
+    {"m": MASS, "v": LENGTH / TIME},
+    {"e": ENERGY, "p": MASS * LENGTH / TIME},
+    (
+        DifferentialIdentity("e", "v", "p", ("m",)),
+        DifferentialIdentity("p", "v", "m", ("m",)),
+    ),
+    preview=True,
+)
+solution = result.identification.equality_solution
+assert solution is not None
+assert solution.particular == (Fraction(1, 2), Fraction(1))
+```
+
+The generated terms associate each coefficient name with its output and
+monomial. The existing identification, coefficient-region and property
+independence analyses apply to the returned identification report. This
+is a bounded polynomial family, not general equation discovery. A unique
+equality solution does not certify unchecked laws or physical applicability.
+Empty bases and exceeded budgets produce unknown identification.

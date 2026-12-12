@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from bilt.symbolic._algebra._coefficient_sign import CoefficientSignConstraint
     from bilt.symbolic._algebra._polynomial import Monomial
     from bilt.symbolic._algebra._sign import SignAssumption
+    from bilt.units import Dimension
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,12 +106,11 @@ def _subtract(left: Polynomial, right: Polynomial) -> Polynomial:
 
 
 def _residual(
-    implementation: Implementation,
+    dimensions: Mapping[str, Dimension>,
     property_: BoundaryValue[str] | DifferentialIdentity[str] | Symmetry[str] | Even[str] | Odd[str],
     family: Mapping[str, Polynomial],
     independent: frozenset[str],
 ) -> Polynomial:
-    declarations = implementation.system.__bilt_port_declarations__
     if isinstance(property_, Symmetry):
         coordinates = property_.exchange
     elif isinstance(property_, (DifferentialIdentity, Even, Odd)):
@@ -128,14 +128,14 @@ def _residual(
         return parity_residual(family[property_.quantity], property_.wrt, even=isinstance(property_, Even))
     if isinstance(property_, DifferentialIdentity):
         if property_.equals not in family or (
-            declarations[property_.quantity].dimensionality / declarations[property_.wrt].dimensionality
-            != declarations[property_.equals].dimensionality
+            dimensions[property_.quantity] / dimensions[property_.wrt]
+            != dimensions[property_.equals]
         ):
             msg = "Differential identity requires dimensionally compatible declared roles."
             raise ValueError(msg)
         return _subtract(derivative(family[property_.quantity], property_.wrt), family[property_.equals])
     if isinstance(property_, Symmetry):
-        return _symmetry_residual(implementation, property_, family[property_.quantity])
+        return _symmetry_residual(dimensions, property_, family[property_.quantity])
     if not isinstance(property_.equals, (int, Fraction)):
         msg = "Boundary values must be exact integers or Fractions."
         raise TypeError(msg)
@@ -145,10 +145,11 @@ def _residual(
     )
 
 
-def _symmetry_residual(implementation: Implementation, property_: Symmetry[str], expression: Polynomial) -> Polynomial:
-    declarations = implementation.system.__bilt_port_declarations__
+def _symmetry_residual(
+    dimensions: Mapping[str, Dimension], property_: Symmetry[str], expression: Polynomial
+) -> Polynomial:
     first, second = property_.exchange
-    if declarations[first].dimensionality != declarations[second].dimensionality:
+    if dimensions[first] != dimensions[second]:
         msg = "Exchanged coordinates must have compatible dimensions."
         raise ValueError(msg)
     swap = {first: second, second: first}
@@ -159,9 +160,8 @@ def _symmetry_residual(implementation: Implementation, property_: Symmetry[str],
 
 
 def _conservation_residual(
-    implementation: Implementation, property_: Conservation[str], family: Mapping[str, Polynomial]
+    dimensions: Mapping[str, Dimension], property_: Conservation[str], family: Mapping[str, Polynomial]
 ) -> Polynomial:
-    declarations = implementation.system.__bilt_port_declarations__
     weights: dict[str, Fraction] = {}
     for name, weight in property_.terms:
         if name not in family or not isinstance(weight, (int, Fraction)):
@@ -169,7 +169,7 @@ def _conservation_residual(
             raise ValueError(msg)
         weights[name] = weights.get(name, Fraction()) + weight
     active = {name: weight for name, weight in weights.items() if weight}
-    if len({declarations[name].dimensionality for name in active}) != 1:
+    if len({dimensions[name] for name in active}) != 1:
         msg = "Conservation requires a nonzero homogeneous signed sum."
         raise ValueError(msg)
     terms: dict[Monomial, Fraction] = {}
@@ -179,7 +179,7 @@ def _conservation_residual(
     return Polynomial(terms)
 
 
-def identify_constitutive(  # noqa: C901, PLR0913
+def identify_constitutive(  # noqa: PLR0913
     implementation: Implementation,
     properties: Iterable[MathematicalProperty[str]],
     *,
@@ -215,15 +215,32 @@ def identify_constitutive(  # noqa: C901, PLR0913
     ):
         msg = "Parameters and independent state coordinates must be disjoint declared fields."
         raise ValueError(msg)
+    try:
+        family = _family(implementation, boundary)
+    except (BiltError, PolynomialAnalysisError, NotImplementedError) as error:
+        return ConstitutiveIdentification(None, unchecked_properties=requested, reason=str(error))
+    dimensions = {
+        name: declaration.dimensionality for name, declaration in implementation.system.__bilt_port_declarations__.items()
+    }
+    return _identify_family(dimensions, family, requested, parameters, independent, signs)
+
+
+def _identify_family(  # noqa: C901, PLR0913, PLR0917
+    dimensions: Mapping[str, Dimension],
+    family: Mapping[str, Polynomial],
+    requested: tuple[MathematicalProperty[str], ...],
+    parameters: frozenset[str],
+    independent: frozenset[str],
+    signs: Mapping[str, SignAssumption],
+) -> ConstitutiveIdentification:
     checked: list[MathematicalProperty[str]] = []
     unchecked: list[MathematicalProperty[str]] = []
     residuals: list[Polynomial] = []
     certificates: list[tuple[MathematicalProperty[str], tuple[CoefficientSignConstraint, ...]]] = []
     try:
-        family = _family(implementation, boundary)
         for property_ in requested:
             if isinstance(property_, Conservation):
-                residuals.append(_conservation_residual(implementation, property_, family))
+                residuals.append(_conservation_residual(dimensions, property_, family))
                 checked.append(property_)
                 continue
             if isinstance(property_, (Bounds, NonNegative, Monotonicity, Convexity)):
@@ -252,7 +269,7 @@ def identify_constitutive(  # noqa: C901, PLR0913
             ):
                 unchecked.append(property_)
                 continue
-            residuals.append(_residual(implementation, property_, family, independent))
+            residuals.append(_residual(dimensions, property_, family, independent))
             checked.append(property_)
         ordered_parameters = tuple(sorted(parameters))
         solution = identify_coefficients(tuple(residuals), ordered_parameters)
