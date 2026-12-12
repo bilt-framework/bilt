@@ -548,7 +548,7 @@ plt.xticks(
 )
 plt.ylabel("Temperature (K)")
 plt.title("Temperature through the two-shaft core")
-render_plot()
+print(render_plot())
 ```
 
 ```python exec="on" html="on" source="above" session="turbomachinery"
@@ -573,7 +573,7 @@ plt.axhline(
 plt.ylabel("Specific work (kJ/kg)")
 plt.title("How LP turbine work is used")
 plt.legend()
-render_plot()
+print(render_plot())
 ```
 
 ## 4. Invert the calculation
@@ -658,7 +658,7 @@ plt.xlabel("Required shaft power (MW)")
 plt.ylabel("Required HP compressor efficiency")
 plt.title("Inverse design: compressor efficiency required for shaft power")
 plt.legend()
-render_plot()
+print(render_plot())
 ```
 
 Points requiring efficiency above 100% are not physically achievable under

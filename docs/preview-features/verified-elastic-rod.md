@@ -227,7 +227,7 @@ plt.scatter(x, displacement, s=12, label="Bilt (64 elements)")
 plt.xlabel("Position (m)")
 plt.ylabel("Displacement (m)")
 plt.legend()
-run_path("scripts/docs_examples.py")["render_plot"]()
+print(run_path("scripts/docs_examples.py")["render_plot"]())
 ```
 
 The full workspace tests also run the spatial model on JAX and check

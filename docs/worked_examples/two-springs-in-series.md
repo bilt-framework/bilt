@@ -314,7 +314,7 @@ plt.xlabel("Extension (m)")
 plt.ylabel("Force (N)")
 plt.title("Two spring force-extension relationships")
 plt.legend()
-render_plot()
+print(render_plot())
 ```
 
 Try changing either stiffness or the supplied total extension. No equation

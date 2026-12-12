@@ -87,12 +87,14 @@ def load_model(
     return module
 
 
-def render_plot() -> None:
-    """Emit the current Matplotlib figure as SVG for markdown-exec."""
+def render_plot() -> str:
+    """Return the current Matplotlib figure as SVG for markdown-exec to print."""
     # The example chooses the non-interactive backend before importing pyplot.
     from matplotlib import pyplot as plt  # noqa: PLC0415
 
     buffer = StringIO()
     plt.savefig(buffer, format="svg", bbox_inches="tight")
     plt.close()
-    sys.stdout.write(buffer.getvalue() + "\n")
+    # Drop the XML declaration and doctype: the result is embedded in HTML.
+    svg = buffer.getvalue()
+    return svg[svg.index("<svg") :]

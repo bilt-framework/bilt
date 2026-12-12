@@ -203,7 +203,7 @@ for ax, values, label in zip(
     ax.hist(values.ravel(), bins=40)
     ax.set_xlabel(label)
     ax.set_ylabel("Count")
-render_plot()
+print(render_plot())
 ```
 
 ## 3. Give the values named domains
@@ -286,7 +286,7 @@ plt.xlabel("Required battery mass (t)")
 plt.ylabel("Count")
 plt.title("450 km route, 6 t payload")
 plt.legend()
-render_plot()
+print(render_plot())
 ```
 
 First reduce over samples within each scramble, then estimate uncertainty
@@ -316,7 +316,7 @@ axes[0].set(xlabel="Route distance (km)", ylabel="Probability of feasibility", y
 axes[1].set(xlabel="Route distance (km)", ylabel="Estimated RQMC standard error")
 for ax in axes:
     ax.legend(title="Payload")
-render_plot()
+print(render_plot())
 ```
 
 ```python exec="on" html="on" source="above" session="qmc"
@@ -337,7 +337,7 @@ plt.colorbar(image, label="Estimated probability of feasibility")
 plt.xlabel("Route distance (km)")
 plt.ylabel("Payload (t)")
 plt.title("Battery-feasibility probability")
-render_plot()
+print(render_plot())
 ```
 
 ## 6. Check sampling stability
@@ -395,7 +395,7 @@ ax.set_ylim(lower - padding, upper + padding)
 ax.yaxis.set_major_formatter("{x:.1%}")
 ax.grid(axis="y", alpha=0.3)
 ax.legend()
-render_plot()
+print(render_plot())
 ```
 
 The probability settles near 0.93. The vertical axis is zoomed to show the
