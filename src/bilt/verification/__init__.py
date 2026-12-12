@@ -8,6 +8,7 @@ from bilt.core._homogeneous_invariants import HomogeneousInvariant
 from bilt.core._point_counterexample import PointCounterexample
 from bilt.core._property_verification import PropertyVerification
 from bilt.symbolic._algebra._coefficient_identification import CoefficientSolution
+from bilt.symbolic._algebra._coefficient_sign import CoefficientSignConstraint
 
 from ._conservation import (
     ConservationDiscovery,
@@ -22,6 +23,7 @@ from ._theory import TheoryPropertyResult, TheoryReport, verify
 
 __all__ = [
     "BalanceEvaluation",
+    "CoefficientSignConstraint",
     "CoefficientSolution",
     "ConservationDiscovery",
     "ConservationVerification",

@@ -49,6 +49,7 @@ def test_missing_law_leaves_one_coefficient_free() -> None:
         (IDENTITY, AT_REST, inequality),
         parameters=PARAMETERS,
         independent=STATE,
+        assumptions={"m": "nonnegative"},
         preview=True,
     )
     solution = report.equality_solution
@@ -57,7 +58,12 @@ def test_missing_law_leaves_one_coefficient_free() -> None:
     assert solution.parameters == ("a", "b")
     assert solution.directions == ((Fraction(1), Fraction(2)),)
     assert report.checked_properties == (IDENTITY, AT_REST)
-    assert report.unchecked_properties == (inequality,)
+    assert not report.unchecked_properties
+    [(property_, conditions)] = report.sign_certificates
+    assert property_ == inequality
+    [condition] = conditions
+    assert condition.requirement == "nonnegative"
+    assert condition.row == (Fraction(1), Fraction(), Fraction())
 
 
 def test_inertia_law_identifies_newtonian_coefficients() -> None:

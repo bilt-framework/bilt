@@ -238,7 +238,15 @@ general constitutive model discovery. The state domain must have nonempty
 interior; the caller establishes physical applicability and boundary
 admissibility. Differential identities, boundary values, signed conservation and
 coordinate-exchange symmetry are processed as equality constraints.
-Inequalities are explicitly listed in `unchecked_properties`.
+Bounds, nonnegativity, monotonicity and scalar convexity can produce
+sufficient affine constraints in `sign_certificates`. State signs may be
+supplied through `assumptions`. For each state monomial, a known sign
+requires the corresponding signed affine coefficient to be nonnegative;
+a monomial of unknown sign is conservatively required to have coefficient
+zero. Constraint rows use the equality solution's parameter order and
+end with a constant term. These certificates are sufficient, not generally
+necessary. Their joint feasibility is not solved, and equality degrees of
+freedom are not reduced by them. Unsupported properties remain unchecked.
 Conservation requires homogeneous dimensions and explicit signed weights;
 exchange symmetry requires equal coordinate dimensions and an admissible
 exchange of the state domain. A unique equality

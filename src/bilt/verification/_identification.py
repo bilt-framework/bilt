@@ -7,7 +7,16 @@ from typing import TYPE_CHECKING
 from bilt._base_error import BiltError
 from bilt._preview import require_preview
 from bilt.core._equation import BasicEquation
-from bilt.core._mathematical_properties import BoundaryValue, Conservation, DifferentialIdentity, Symmetry
+from bilt.core._mathematical_properties import (
+    BoundaryValue,
+    Bounds,
+    Conservation,
+    Convexity,
+    DifferentialIdentity,
+    Monotonicity,
+    NonNegative,
+    Symmetry,
+)
 from bilt.core._property_expansion import expand_property_quantities, require_certified_gradient_sources
 from bilt.core._symbolic_boundary import substitute_symbols
 from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
@@ -16,13 +25,17 @@ from bilt.symbolic._algebra._equivalence import compare_polynomial_expressions
 from bilt.symbolic._algebra._polynomial import Polynomial, PolynomialAnalysisError, as_polynomial
 from bilt.symbolic._tree import symbol_tree
 
+from ._identification_sign import derivative, property_sign_constraints
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from bilt.core._property_matching import MathematicalProperty
     from bilt.core._system._implementation import Implementation
     from bilt.symbolic._algebra._coefficient_identification import CoefficientSolution
+    from bilt.symbolic._algebra._coefficient_sign import CoefficientSignConstraint
     from bilt.symbolic._algebra._polynomial import Monomial
+    from bilt.symbolic._algebra._sign import SignAssumption
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +43,8 @@ class ConstitutiveIdentification:
     """An equality-only solution and explicit coverage of requested properties.
 
     A unique coefficient vector is not evidence of physical admissibility.
-    Unchecked laws, including inequalities, may further restrict the family.
+    Sign certificates impose sufficient conditions separately; unchecked laws
+    may further restrict the family.
     An absent equality solution indicates unsupported analysis.
     """
 
@@ -38,6 +52,8 @@ class ConstitutiveIdentification:
     checked_properties: tuple[MathematicalProperty[str], ...] = ()
     unchecked_properties: tuple[MathematicalProperty[str], ...] = ()
     reason: str | None = None
+    sign_certificates: tuple[tuple[MathematicalProperty[str], tuple[CoefficientSignConstraint, ...]], ...] = ()
+    assumptions: tuple[tuple[str, SignAssumption], ...] = ()
 
 
 def _family(implementation: Implementation, boundary: frozenset[str]) -> dict[str, Polynomial]:
@@ -84,17 +100,6 @@ def _subtract(left: Polynomial, right: Polynomial) -> Polynomial:
     return Polynomial(terms)
 
 
-def _derivative(polynomial: Polynomial, coordinate: str) -> Polynomial:
-    terms: dict[Monomial, Fraction] = {}
-    for term, value in polynomial.coefficients.items():
-        power = term.count(coordinate)
-        if power:
-            reduced = list(term)
-            reduced.remove(coordinate)
-            terms[tuple(reduced)] = value * power
-    return Polynomial(terms)
-
-
 def _residual(
     implementation: Implementation,
     property_: BoundaryValue[str] | DifferentialIdentity[str] | Symmetry[str],
@@ -122,7 +127,7 @@ def _residual(
         ):
             msg = "Differential identity requires dimensionally compatible declared roles."
             raise ValueError(msg)
-        return _subtract(_derivative(family[property_.quantity], property_.wrt), family[property_.equals])
+        return _subtract(derivative(family[property_.quantity], property_.wrt), family[property_.equals])
     if isinstance(property_, Symmetry):
         first, second = property_.exchange
         if declarations[first].dimensionality != declarations[second].dimensionality:
@@ -167,12 +172,13 @@ def _conservation_residual(
     return Polynomial(terms)
 
 
-def identify_constitutive(
+def identify_constitutive(  # noqa: C901, PLR0913
     implementation: Implementation,
     properties: Iterable[MathematicalProperty[str]],
     *,
     parameters: frozenset[str],
     independent: frozenset[str],
+    assumptions: Mapping[str, SignAssumption] | None = None,
     preview: bool = False,
 ) -> ConstitutiveIdentification:
     """Identify constant coefficients from supported polynomial equality properties.
@@ -182,14 +188,19 @@ def identify_constitutive(
     with nonempty interior; the caller establishes physical applicability
     and admissibility of specified boundary values and coordinate exchanges. All selected parameters
     are held fixed during differentiation. Quantities use coherent units.
-    Only affine coefficient constraints are solved. Other properties are
-    listed as unchecked, not silently assumed or used to infer uniqueness.
+    Only affine equalities are solved. Sign properties yield sufficient
+    affine constraints separately; their feasibility and exactness are not
+    inferred. Unsupported properties are listed as unchecked.
     """
     require_preview("mathematical_verification", enabled=preview)
     requested = tuple(properties)
     parameters = frozenset(parameters)
     independent = frozenset(independent)
     boundary = parameters | independent
+    signs = dict(assumptions or {})
+    if not signs.keys() <= independent or any(value not in ("nonnegative", "nonpositive") for value in signs.values()):
+        msg = "Sign assumptions must be supported signs of independent state coordinates."
+        raise ValueError(msg)
     if (
         not parameters
         or parameters & independent
@@ -200,6 +211,7 @@ def identify_constitutive(
     checked: list[MathematicalProperty[str]] = []
     unchecked: list[MathematicalProperty[str]] = []
     residuals: list[Polynomial] = []
+    certificates: list[tuple[MathematicalProperty[str], tuple[CoefficientSignConstraint, ...]]] = []
     try:
         family = _family(implementation, boundary)
         for property_ in requested:
@@ -207,15 +219,38 @@ def identify_constitutive(
                 residuals.append(_conservation_residual(implementation, property_, family))
                 checked.append(property_)
                 continue
-            if not isinstance(property_, (BoundaryValue, DifferentialIdentity, Symmetry)):
-                unchecked.append(property_)
+            if isinstance(property_, (Bounds, NonNegative, Monotonicity, Convexity)):
+                # A certificate describes sufficient constraints, not solved inequalities.
+                try:
+                    conditions = property_sign_constraints(
+                        property_, family, independent, tuple(sorted(parameters)), signs
+                    )
+                except PolynomialAnalysisError:
+                    unchecked.append(property_)
+                else:
+                    certificates.append((property_, conditions))
                 continue
             if property_.quantity in parameters:
                 msg = "A constitutive property must check a dependent quantity, not a parameter."
                 raise ValueError(msg)
+            if isinstance(property_, Symmetry) and signs.get(property_.exchange[0]) != signs.get(property_.exchange[1]):
+                unchecked.append(property_)
+                continue
+            if isinstance(property_, BoundaryValue) and any(
+                (signs.get(name) == "nonnegative" and value < 0) or (signs.get(name) == "nonpositive" and value > 0)
+                for name, value in property_.at
+            ):
+                unchecked.append(property_)
+                continue
             residuals.append(_residual(implementation, property_, family, independent))
             checked.append(property_)
         solution = identify_coefficients(tuple(residuals), tuple(sorted(parameters)))
     except (BiltError, PolynomialAnalysisError, NotImplementedError) as error:
         return ConstitutiveIdentification(None, unchecked_properties=requested, reason=str(error))
-    return ConstitutiveIdentification(solution, tuple(checked), tuple(unchecked))
+    return ConstitutiveIdentification(
+        solution,
+        tuple(checked),
+        tuple(unchecked),
+        sign_certificates=tuple(certificates),
+        assumptions=tuple(sorted(signs.items())),
+    )
