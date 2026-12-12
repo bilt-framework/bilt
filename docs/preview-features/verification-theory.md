@@ -89,7 +89,7 @@ these combinations are dimensionally homogeneous.
 
 The linear algebra acts on **equation coefficients, not physical state
 variables**. A column may represent a nonlinear product such as $VI$,
-$I^2$ or $kI^4$. Bilt does not linearise the physical equations around
+$I^2$ or $KI^3$. Bilt does not linearise the physical equations around
 an operating point.
 
 For example, consider a steady nonlinear resistor on a nonnegative-current
@@ -111,8 +111,7 @@ r_H &= H-RI^2-KI^3.
 $$
 
 Both residuals have power dimensions and degree at most four (counting
-$R$ and $K$ as polynomial factors). The
-coefficient matrix, using columns $(P,H,RI^2,KI^3)$, is simply
+$R$ and $K$ as polynomial factors). The coefficient matrix, using columns $(P,H,RI^2,KI^3)$, is simply
 
 $$
 M=\begin{bmatrix}
@@ -132,19 +131,19 @@ law is empirically correct or whether the resistor is passive.
 Consider instead a model that expresses input power through voltage and
 current, keeping the voltage law as a separate equation:
 
-$
+$$
 \begin{aligned}
 r_1 &= V-RI-KI^2,\\
 r_2 &= P-VI,\\
 r_3 &= H-RI^2-KI^3.
 \end{aligned}
-$
+$$
 
 The balance still follows mathematically, since
 
-$
+$$
 r_2-r_3+Ir_1=P-H.
-$
+$$
 
 But the multiplier $I$ depends on the physical state. The current
 conservation algorithm cannot construct this certificate from these
@@ -154,8 +153,8 @@ failure of energy conservation.
 - **Constant multipliers only.** Bilt finds rational linear combinations
   of existing residuals, not combinations with variable-dependent
   multipliers. The voltage-law example above requires multiplication by
-  current; it is outside this method unless an appropriate power relation
-  is already present. General polynomial ideal membership is not performed.
+  current; it is outside this method unless suitable power residuals are
+  already present. General polynomial ideal membership is not performed.
 - **Restricted polynomial expressions.** Variable denominators,
   exponentials, arbitrary piecewise laws and other unsupported functions
   cannot be treated as arbitrary new monomial columns.
