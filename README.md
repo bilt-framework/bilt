@@ -1,11 +1,11 @@
-<h1>Bilt<br><sub>Causal and acausal systems models in Python</sub></h1>
+<h1>Bilt<br><sub>Scientific and engineering modelling through equations, composition, symbolic analysis and mathematical verification</sub></h1>
 
 [Documentation](https://bilt-framework.github.io/bilt/) · [First model](https://bilt-framework.github.io/bilt/getting-started/first-model/) · [Worked examples](https://bilt-framework.github.io/bilt/#worked-examples) · [Discussions](https://github.com/bilt-framework/bilt/discussions)
 
 ![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue)
 [![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Bilt is a Python framework for scientific and engineering models built from equations and reusable systems. Describe how quantities relate, supply what you know, and ask for the value you need. Bilt determines a supported calculation instead of requiring a fixed sequence of computations.
+Bilt is a Python framework for scientific and engineering models built from equations and reusable systems. Describe how quantities relate, supply what you know, and ask for the value you need. Bilt analyses the mathematical structure of the model to determine a supported calculation instead of requiring a fixed sequence of computations. Experimental verification tools also check mathematical properties of model equations.
 
 ## Quick start
 
@@ -62,37 +62,36 @@ Run it with `uv run python main.py`. Both requests use the **same equation**; on
 
 ## Why Bilt?
 
-### One model, different questions
-
-![Energy balance model evaluated in three directions: forward, inverse and parameter identification.](.github/assets/bilt-multiple-questions.svg)
-
-The same relationships can be used for forward calculations, inverse questions or parameter identification where supported. You do not need to write a separate function for each direction.
-
-[Equations and acausal modelling](https://bilt-framework.github.io/bilt/guide/equations-and-acausal-modelling/)
-
-### Reusable systems and coupled equations
-
-![Two reusable spring systems connected by parent equations, with Bilt solving a coupled linear block across both subsystem boundaries.](.github/assets/bilt-systems-of-systems.svg)
-
-Build larger models from reusable systems. Bilt can solve supported coupled linear equations across subsystem boundaries without requiring you to flatten the model or assemble the matrix yourself.
-
-[Two springs in series](https://bilt-framework.github.io/bilt/worked_examples/two-springs-in-series/) · [Coupled systems](https://bilt-framework.github.io/bilt/guide/coupled-systems/)
-
-### Physical quantities and dimensional analysis
-
-![Unit conversion from 36 km/h to 10 m/s, followed by a five-second distance calculation giving 50 m, with valid and invalid dimensional relationships.](.github/assets/bilt-dimensional-analysis.svg)
-
-Declare physical dimensions on model fields. Bilt checks equation dimensions and converts compatible units during evaluation.
-
-[Units in models](https://bilt-framework.github.io/bilt/guide/units/) · [Quantity annotations](https://bilt-framework.github.io/bilt/api/quantity-annotations/)
-
-### Named tensors and uncertainty propagation
-
-![Samples of uncertain output energy mapped through the same inverse relationship to an inferred efficiency distribution.](.github/assets/bilt-uncertainty-propagation.svg)
-
-Supply values over named axes such as samples, scenarios and routes. Bilt aligns and broadcasts those axes, allowing the same relationships to be evaluated across many cases. Propagating samples is not the same as fitting a statistical model or estimating a Bayesian posterior.
-
-[Battery-electric mission uncertainty analysis](https://bilt-framework.github.io/bilt/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting/)
+<table>
+<tr>
+<td width="50%" valign="top">
+<h3>One model, different questions</h3>
+<img src=".github/assets/bilt-multiple-questions.svg" alt="Energy balance model evaluated in three directions: forward, inverse and parameter identification." width="100%">
+<p>The same relationships can be used for forward calculations, inverse questions or parameter identification where supported. You do not need to write a separate function for each direction.</p>
+<p><a href="https://bilt-framework.github.io/bilt/guide/equations-and-acausal-modelling/">Equations and acausal modelling</a></p>
+</td>
+<td width="50%" valign="top">
+<h3>Reusable systems and coupled equations</h3>
+<img src=".github/assets/bilt-systems-of-systems.svg" alt="Two reusable spring systems connected by parent equations, with Bilt solving a coupled linear block across both subsystem boundaries." width="100%">
+<p>Build larger models from reusable systems. Bilt can solve supported coupled linear equations across subsystem boundaries without requiring you to flatten the model or assemble the matrix yourself.</p>
+<p><a href="https://bilt-framework.github.io/bilt/worked_examples/two-springs-in-series/">Two springs in series</a> · <a href="https://bilt-framework.github.io/bilt/guide/coupled-systems/">Coupled systems</a></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h3>Physical quantities and dimensional analysis</h3>
+<img src=".github/assets/bilt-dimensional-analysis.svg" alt="Unit conversion from 36 km/h to 10 m/s, followed by a five-second distance calculation giving 50 m, with valid and invalid dimensional relationships." width="100%">
+<p>Declare physical dimensions on model fields. Bilt checks equation dimensions and converts compatible units during evaluation.</p>
+<p><a href="https://bilt-framework.github.io/bilt/guide/units/">Units in models</a> · <a href="https://bilt-framework.github.io/bilt/api/quantity-annotations/">Quantity annotations</a></p>
+</td>
+<td width="50%" valign="top">
+<h3>Named tensors and uncertainty propagation</h3>
+<img src=".github/assets/bilt-uncertainty-propagation.svg" alt="Samples of uncertain output energy mapped through the same inverse relationship to an inferred efficiency distribution." width="100%">
+<p>Supply values over named axes such as samples, scenarios and routes. Bilt aligns and broadcasts those axes, allowing the same relationships to be evaluated across many cases. Propagating samples is not the same as fitting a statistical model or estimating a Bayesian posterior.</p>
+<p><a href="https://bilt-framework.github.io/bilt/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting/">Battery-electric mission uncertainty analysis</a></p>
+</td>
+</tr>
+</table>
 
 Bilt also supports directed transforms, conditional equations, Python and JAX execution backends, and a `bilt check .` command for model definitions.
 
