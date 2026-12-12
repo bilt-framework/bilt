@@ -1,4 +1,4 @@
-"""Bounded exact Fourier–Motzkin projection for affine weak inequalities."""
+"""Bounded exact Fourier-Motzkin projection for affine weak inequalities."""
 
 from dataclasses import dataclass
 from fractions import Fraction
@@ -24,7 +24,7 @@ def _normalise(rows: Rows) -> Rows:
         scale = next((abs(value) for value in row[:-1] if value), None)
         if scale is None:
             if row[-1] < 0:
-                return (tuple(Fraction() for _ in row[:-1]) + (Fraction(-1),),)
+                return ((*tuple(Fraction() for _ in row[:-1]), Fraction(-1)),)
             continue
         result.add(tuple(value / scale for value in row))
     return tuple(sorted(result))
@@ -44,11 +44,39 @@ def _eliminate(rows: Rows, column: int, budget: int) -> Rows | None:
     for upper in negative:
         for lower in positive:
             combined = tuple(
-                left / lower[column] - right / upper[column]
-                for left, right in zip(lower, upper, strict=True)
+                left / lower[column] - right / upper[column] for left, right in zip(lower, upper, strict=True)
             )
             zero.append(combined[:column] + combined[column + 1 :])
     return _normalise(tuple(zero))
+
+
+def _project(rows: Rows, columns: tuple[int, ...], max_rows: int) -> LinearProjection:
+    if _contradiction(rows):
+        return LinearProjection("infeasible")
+    current = rows
+    for column in columns:
+        reduced = _eliminate(current, column, max_rows)
+        if reduced is None:
+            return LinearProjection("unknown", reason="Elimination row budget exceeded.")
+        current = reduced
+        if _contradiction(current):
+            return LinearProjection("infeasible")
+    return LinearProjection("feasible", current)
+
+
+def _validate_projection(rows: Rows, variables: int, keep: tuple[int, ...], max_rows: int) -> None:
+    if variables < 0 or max_rows < 1:
+        msg = "Variable count must be nonnegative and row budget positive."
+        raise ValueError(msg)
+    if tuple(sorted(set(keep))) != keep or any(index < 0 or index >= variables for index in keep):
+        msg = "Retained coordinates must be distinct, sorted and in range."
+        raise ValueError(msg)
+    if any(len(row) != variables + 1 for row in rows):
+        msg = "Inequality row has incorrect width."
+        raise ValueError(msg)
+    if any(not isinstance(value, (int, Fraction)) for row in rows for value in row):
+        msg = "Exact inequality coefficients must be integers or Fractions."
+        raise TypeError(msg)
 
 
 def project_inequalities(
@@ -62,42 +90,19 @@ def project_inequalities(
     absence of a constant contradiction in a partially eliminated system.
     The row budget bounds intermediate pair generation.
     """
-    if variables < 0 or max_rows < 1:
-        msg = "Variable count must be nonnegative and row budget positive."
-        raise ValueError(msg)
-    if tuple(sorted(set(keep))) != keep or any(index < 0 or index >= variables for index in keep):
-        msg = "Retained coordinates must be distinct, sorted and in range."
-        raise ValueError(msg)
-    if any(len(row) != variables + 1 for row in rows):
-        msg = "Inequality row has incorrect width."
-        raise ValueError(msg)
-    if any(not isinstance(value, (int, Fraction)) for row in rows for value in row):
-        msg = "Exact inequality coefficients must be integers or Fractions."
-        raise TypeError(msg)
+    _validate_projection(rows, variables, keep, max_rows)
     if len(rows) > max_rows:
         return LinearProjection("unknown", reason="Input row budget exceeded.")
     current = _normalise(tuple(tuple(Fraction(value) for value in row) for row in rows))
-    if _contradiction(current):
-        return LinearProjection("infeasible")
-    for column in reversed(range(variables)):
-        if column in keep:
-            continue
-        reduced = _eliminate(current, column, max_rows)
-        if reduced is None:
-            return LinearProjection("unknown", reason="Elimination row budget exceeded.")
-        current = reduced
-        if _contradiction(current):
-            return LinearProjection("infeasible")
+    columns = tuple(column for column in reversed(range(variables)) if column not in keep)
+    projection = _project(current, columns, max_rows)
+    if projection.status != "feasible":
+        return projection
     # Check nonemptiness of the retained projection independently.
-    feasibility = current
-    for column in reversed(range(len(keep))):
-        reduced = _eliminate(feasibility, column, max_rows)
-        if reduced is None:
-            return LinearProjection("unknown", reason="Feasibility row budget exceeded.")
-        feasibility = reduced
-        if _contradiction(feasibility):
-            return LinearProjection("infeasible")
-    return LinearProjection("feasible", current)
+    feasibility = _project(projection.rows, tuple(reversed(range(len(keep)))), max_rows)
+    if feasibility.status != "feasible":
+        return feasibility
+    return projection
 
 
 def projected_interval(rows: Rows) -> tuple[Fraction | None, Fraction | None]:
