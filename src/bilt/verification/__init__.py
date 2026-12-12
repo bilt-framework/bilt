@@ -20,6 +20,7 @@ from ._conservation import (
 from ._identification import ConstitutiveIdentification, identify_constitutive
 from ._properties import PropertyReport, verify_properties
 from ._theory import TheoryPropertyResult, TheoryReport, verify
+from ._theory_identification import TheoryIdentification, identify_theory
 
 __all__ = [
     "BalanceEvaluation",
@@ -36,11 +37,13 @@ __all__ = [
     "PointCounterexample",
     "PropertyReport",
     "PropertyVerification",
+    "TheoryIdentification",
     "TheoryPropertyResult",
     "TheoryReport",
     "assess_expected_conservation",
     "discover_conservation",
     "identify_constitutive",
+    "identify_theory",
     "verify",
     "verify_conservation",
     "verify_properties",
