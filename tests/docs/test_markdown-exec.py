@@ -83,6 +83,12 @@ def test_executable_documentation(
             pytrace=False,
         )
 
+    source = path.read_text(encoding="utf-8")
+    expected_plots = source.splitlines().count("print(render_plot())")
+    expected_plots += source.count('print(run_path("scripts/docs_examples.py")["render_plot"]())')
+    actual_plots = len(re.findall(r'<g\s+id="[^"]*figure_1"', rendered))
+    assert actual_plots == expected_plots, f"{path}: expected {expected_plots} plots, rendered {actual_plots}"
+
     for snippet in VISIBLE_EXAMPLES.get(path.as_posix(), ()):
         code_blocks = re.findall(r"<pre\b[^>]*>(.*?)</pre>", rendered, flags=re.DOTALL)
         assert any(snippet in unescape(re.sub(r"<[^>]+>", "", block)) for block in code_blocks), (

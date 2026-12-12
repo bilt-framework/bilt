@@ -87,5 +87,22 @@ def check_homepage() -> bool:
     return True
 
 
+def check_plots() -> bool:
+    """Ensure each documented plotting block produced an inline SVG."""
+    for source in sorted(DOCS.rglob("*.md")):
+        markdown = source.read_text(encoding="utf-8")
+        expected = markdown.splitlines().count("print(render_plot())")
+        expected += markdown.count('print(run_path("scripts/docs_examples.py")["render_plot"]())')
+        if not expected:
+            continue
+        page = SITE / source.relative_to(DOCS).with_suffix("") / "index.html"
+        html = page.read_text(encoding="utf-8")
+        actual = len(re.findall(r'<g\s+id="[^"]*figure_1"', html))
+        if actual != expected:
+            sys.stderr.write(f"{source}: expected {expected} generated plots, rendered {actual}\n")
+            return False
+    return True
+
+
 if __name__ == "__main__":
-    raise SystemExit(main() if check_homepage() else 1)
+    raise SystemExit(main() if check_homepage() and check_plots() else 1)
