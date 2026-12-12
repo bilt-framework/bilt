@@ -5,31 +5,19 @@
 ![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue)
 [![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Bilt is a Python framework for scientific and engineering models built from equations and reusable systems. Describe how quantities relate, supply what you know, and ask for the value you need. Bilt analyses the mathematical structure of the model to determine a supported calculation instead of requiring a fixed sequence of computations. Experimental verification tools also check mathematical properties of model equations.
+Bilt is a Python framework for scientific and engineering models built from equations and reusable systems. Describe how quantities relate, supply what you know, and ask for the value you need.
+
+Rather than prescribing a calculation sequence, Bilt analyses the mathematical structure of a model to plan supported computations. The same approach underpins composition, dimensional checking and experimental mathematical verification.
 
 ## Quick start
 
-Bilt requires **Python 3.15 or newer** and [uv](https://docs.astral.sh/uv/). Released wheels are available from the Bilt package index once the complete release has been published and the package index refreshed. No Rust toolchain is needed for a supported platform:
+Bilt requires **Python 3.15 or newer** and [uv](https://docs.astral.sh/uv/). Install a released wheel from the Bilt package index:
 
 ```sh
 uv init --python 3.15 my-bilt-project
 cd my-bilt-project
 uv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
 ```
-
-The index targets Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. It serves both stable releases and published prereleases. Normal uv resolution prefers stable releases; to test a release candidate, pin its exact version once published (for example, `0.5.0`):
-
-```sh
-uv add "bilt==0.5.0" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
-```
-
-For unreleased changes or an unsupported platform, install from GitHub with a [Rust toolchain](https://www.rust-lang.org/tools/install):
-
-```sh
-uv add "git+https://github.com/bilt-framework/bilt.git"
-```
-
-If your existing project uses Bilt from its previous GitHub location, run the appropriate `uv add` command above to update the dependency source. The named index keeps Bilt tied to its own package source rather than a similarly named package on PyPI.
 
 Replace `main.py` with this model:
 
@@ -59,6 +47,25 @@ with model:
 Run it with `uv run python main.py`. Both requests use the **same equation**; only the known values and the requested output change.
 
 [Build your first model step by step](https://bilt-framework.github.io/bilt/getting-started/first-model/)
+
+<details>
+<summary>Installation alternatives and supported platforms</summary>
+
+No Rust toolchain is required for released wheels on supported platforms. The index targets Linux x86-64 (glibc 2.28+), macOS (Apple Silicon and Intel) and Windows x86-64. It serves both stable releases and published prereleases. Normal uv resolution prefers stable releases; to test a release candidate, pin its exact version once published (replace the example version below as appropriate):
+
+```sh
+uv add "bilt==0.5.0" --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt
+```
+
+For unreleased changes or an unsupported platform, install from GitHub with a [Rust toolchain](https://www.rust-lang.org/tools/install):
+
+```sh
+uv add "git+https://github.com/bilt-framework/bilt.git"
+```
+
+If your existing project uses Bilt from its previous GitHub location, run the appropriate `uv add` command above to update the dependency source. The named index keeps Bilt tied to its own package source rather than a similarly named package on PyPI.
+
+</details>
 
 ## Why Bilt?
 
@@ -97,58 +104,47 @@ Bilt also supports directed transforms, conditional equations, Python and JAX ex
 
 ## Experimental preview features
 
-The development version includes opt-in capabilities for:
+These opt-in capabilities are under active research and may change.
 
-- **Symbolic differentiation** — derive equations from energy or other physical relationships.
-- **Spatial and network modelling** — describe connectivity using named coordinates, including partially prescribed boundary values.
-- **Mathematical verification** — check conservation, differential identities, signs, symmetry and other properties; search for counterexamples; identify constitutive coefficients and generate bounded dimensionally compatible candidate laws.
+### Derive equations
 
-These features are disabled by default and may change. Verification is conditional on the supplied model, physical assumptions and supported scalar mathematical fragment; it does not establish complete physical validity.
+Symbolic differentiation derives relationships from energy functions and other physical expressions. [Symbolic differentiation guide](https://bilt-framework.github.io/bilt/dev/preview-features/symbolic-derivatives/).
 
-[Preview feature guide](https://bilt-framework.github.io/bilt/dev/preview-features/) · [Engineering theory notes](https://bilt-framework.github.io/bilt/dev/preview-features/verification-theory/) · [Computer science and implementation notes](https://bilt-framework.github.io/bilt/dev/preview-features/verification-implementation/) · [Engineering examples](https://bilt-framework.github.io/bilt/dev/preview-features/engineering-verification/) · [Energy-based elastic rod](https://bilt-framework.github.io/bilt/dev/preview-features/verified-elastic-rod/)
+### Model spatial and connected systems
 
-## Where next?
+Named coordinates express grid and network connectivity, including partially prescribed boundary conditions. [Energy-based elastic rod](https://bilt-framework.github.io/bilt/dev/preview-features/verified-elastic-rod/).
 
-Match the documentation to the installed package: [stable](https://bilt-framework.github.io/bilt/) follows the latest stable release, [preview](https://bilt-framework.github.io/bilt/preview/) is available when a newer release candidate is published, and [development](https://bilt-framework.github.io/bilt/dev/) follows `main`. For older versions, consult the corresponding Git tag. The README on `main` describes development APIs; they may not yet be available in the stable wheel.
+### Verify mathematical properties and identify constitutive laws
 
-- **[First model](https://bilt-framework.github.io/bilt/getting-started/first-model/)** — a guided introduction, from a system to forward and inverse evaluation.
-- **[User guide](https://bilt-framework.github.io/bilt/)** — systems, equations, units, tensors, backends and model composition.
-- **[Worked examples](https://bilt-framework.github.io/bilt/#worked-examples)** — two springs, a two-shaft gas turbine, mission uncertainty and JAX.
-- **[API reference](https://bilt-framework.github.io/bilt/#api-reference)** — signatures, supported operations and limitations.
-- **[Model checking](https://bilt-framework.github.io/bilt/check/)** — validate model definitions locally or in CI.
-- **[Migration guide](docs/getting-started/migrate-0.5.md)** — upgrade procedure for existing models.
-- **[Engineering example workspace](packages/examples/README.md)** — repository-based component prototypes and instructions for running example tests.
+![An incorrect kinetic energy equation passes dimensional checking but fails an independently specified energy–momentum identity; correcting the coefficient establishes the identity.](.github/assets/bilt-mathematical-verification.svg)
 
-## Development and project status
+Check conservation, derivative identities, signs and symmetry; search for validated counterexamples; determine which constitutive coefficients follow from physical laws and generate bounded dimensionally compatible candidates.
 
-Bilt is developed at the [Aviation Impact Accelerator, University of Cambridge](https://aiazero.org/) and remains under active development. The API may change. Not every equation can be rearranged; coupled blocks currently need to be linear in the unknowns solved together. General nonlinear coupled solving and statistical calibration are not yet supported.
+Verification is conditional on the equations, assumptions and supported scalar mathematical fragment. It is not a proof of complete physical validity.
 
-To contribute:
+[Preview feature guide](https://bilt-framework.github.io/bilt/dev/preview-features/) · [Engineering theory notes](https://bilt-framework.github.io/bilt/dev/preview-features/verification-theory/) · [Computer science and implementation notes](https://bilt-framework.github.io/bilt/dev/preview-features/verification-implementation/) · [Engineering examples](https://bilt-framework.github.io/bilt/dev/preview-features/engineering-verification/)
 
-```sh
-git clone https://github.com/bilt-framework/bilt.git
-cd bilt
-uv sync
-```
 
-For an existing checkout, update the remote with `git remote set-url origin https://github.com/bilt-framework/bilt.git`.
+## Documentation and examples
 
-Questions and suggestions are welcome in [issues](https://github.com/bilt-framework/bilt/issues) and [discussions](https://github.com/bilt-framework/bilt/discussions).
+Choose documentation matching your installed version: [stable](https://bilt-framework.github.io/bilt/) (latest release), [release candidate](https://bilt-framework.github.io/bilt/preview/) (when available), or [development](https://bilt-framework.github.io/bilt/dev/) (main). Older versions are available via Git tags. Development APIs may not yet be in stable wheels.
 
-Bilt provides optional coding-assistant skills: [`bilt`](.agents/skills/bilt/SKILL.md) for users and [`bilt-development`](.agents/skills/bilt-development/SKILL.md) for contributors. Install the user skill with `npx skills add bilt-framework/bilt --skill bilt`. Skills provide instructions for assistants; they do not install the Python package.
+- [User guide and API reference](https://bilt-framework.github.io/bilt/) — modelling, units, tensors, composition and backends.
+- [Worked examples](https://bilt-framework.github.io/bilt/#worked-examples) — springs, gas turbines, mission uncertainty and JAX.
+- [Model checking](https://bilt-framework.github.io/bilt/check/) — check model definitions locally or in CI.
+- [Migration guide](https://bilt-framework.github.io/bilt/dev/getting-started/migrate-0.5/) and [engineering example workspace](packages/examples/README.md).
 
-The README figures are generated from [`scripts/readme_figures.json`](scripts/readme_figures.json) with [`scripts/generate_readme_svgs.py`](scripts/generate_readme_svgs.py). Run `python scripts/generate_readme_svgs.py --check` to verify them.
+## Research and project status
 
-### Publishing a release (maintainers)
+Bilt is developed at the [Aviation Impact Accelerator, University of Cambridge](https://aiazero.org/). Research focuses on symbolic and structural analysis of equation-oriented models, mathematical verification, physics-constrained constitutive identification and reusable, reproducible engineering models.
 
-Update the package version, merge the release changes to `main`, and push the matching Git tag (for example `0.5.1` or `0.6.0rc1`). Do not manually publish a GitHub release before the wheel workflow runs. A draft with custom release notes may be prepared in advance.
+The API is under active development. Not every equation can be rearranged; coupled blocks currently need to be linear in the jointly solved unknowns. General nonlinear coupled solving and statistical calibration are not yet supported.
 
-The release workflow builds and smoke-tests wheels on all four supported platforms, attaches the complete immutable wheel set to a draft, then publishes it. It automatically deploys the documentation and package index, verifies the exact version can be installed from that public index on all four platforms, and only then promotes a new stable release to the GitHub Latest badge. Wait for the release workflow to succeed before announcing the release. Public release assets must be accessible before the index can be verified, so the release may be visible before verification finishes.
+## Contributing
 
-To retry publication or repair an existing published release, dispatch the **release wheels** workflow from `main` with the existing tag. Existing assets are never overwritten; identical assets are reused.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, figure generation and release procedures. Questions and suggestions are welcome in [issues](https://github.com/bilt-framework/bilt/issues) and [discussions](https://github.com/bilt-framework/bilt/discussions).
 
-```sh
-gh workflow run release-wheels.yml --ref main --field tag=0.5.1
-```
+Optional coding-assistant skills: [bilt](.agents/skills/bilt/SKILL.md) and [bilt-development](.agents/skills/bilt-development/SKILL.md). Install the user skill with `npx skills add bilt-framework/bilt --skill bilt`. Skills provide assistant instructions, not the Python package.
+
 
 Maintained by [James Emberton](https://github.com/j-emberton) and [Sam Brockie](https://github.com/brocksam). [MIT license](LICENSE).

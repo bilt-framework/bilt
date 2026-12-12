@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="258" viewBox="0 0 960 258" role="img" aria-labelledby="title description">
+<title id="title">Dimensional consistency is not physical correctness</title>
+<desc id="description">The incorrect kinetic energy E equals m v squared and momentum p equals m v have consistent dimensions, but differentiation gives twice the expected momentum. The independent energy-momentum identity detects the missing factor of one half.</desc>
+<rect width="960" height="258" fill="#273137"/>
+<text x="42" y="39" font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#A9B8B2">Model equations</text>
+<text x="42" y="86" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="30" fill="#DDE5DF">E = mv²</text>
+<text x="42" y="127" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="30" fill="#DDE5DF">p = mv</text>
+<text x="42" y="177" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="20" fill="#93C2B2">Dimensions agree</text>
+<line x1="306" y1="24" x2="306" y2="221" stroke="#536163" stroke-width="1"/>
+<text x="336" y="39" font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#A9B8B2">Independent expectation</text>
+<text x="336" y="86" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="30" fill="#DDE5DF">∂E/∂v = p</text>
+<text x="336" y="127" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="30" fill="#DDE5DF">2mv ≠ mv</text>
+<text x="336" y="177" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#DDE5DF">Symbolic mismatch</text>
+<line x1="650" y1="24" x2="650" y2="221" stroke="#536163" stroke-width="1"/>
+<text x="680" y="39" font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#A9B8B2">Corrected energy law</text>
+<text x="680" y="86" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="30" fill="#DDE5DF">E = ½mv²</text>
+<text x="680" y="127" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="30" fill="#DDE5DF">∂E/∂v = mv</text>
+<text x="680" y="177" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="20" fill="#93C2B2">Identity proven</text>
+<text x="42" y="238" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#A9B8B2">Conditional on the Newtonian model and fixed mass.</text>
+</svg>

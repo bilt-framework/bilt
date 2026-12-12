@@ -786,6 +786,150 @@
           1.7
         ]
       ]
+    },
+    {
+      "name": "bilt-mathematical-verification.svg",
+      "width": 960,
+      "height": 258,
+      "title": "Dimensional consistency is not physical correctness",
+      "description": "The incorrect kinetic energy E equals m v squared and momentum p equals m v have consistent dimensions, but differentiation gives twice the expected momentum. The independent energy-momentum identity detects the missing factor of one half.",
+      "operations": [
+        [
+          "text",
+          42,
+          39,
+          "Model equations",
+          18,
+          "muted",
+          "start"
+        ],
+        [
+          "text",
+          42,
+          86,
+          "E = mv²",
+          30,
+          "math",
+          "start"
+        ],
+        [
+          "text",
+          42,
+          127,
+          "p = mv",
+          30,
+          "math",
+          "start"
+        ],
+        [
+          "text",
+          42,
+          177,
+          "Dimensions agree",
+          20,
+          "result",
+          "start"
+        ],
+        [
+          "line",
+          306,
+          24,
+          306,
+          221,
+          "rule",
+          1
+        ],
+        [
+          "text",
+          336,
+          39,
+          "Independent expectation",
+          18,
+          "muted",
+          "start"
+        ],
+        [
+          "text",
+          336,
+          86,
+          "∂E/∂v = p",
+          30,
+          "math",
+          "start"
+        ],
+        [
+          "text",
+          336,
+          127,
+          "2mv ≠ mv",
+          30,
+          "math",
+          "start"
+        ],
+        [
+          "text",
+          336,
+          177,
+          "Symbolic mismatch",
+          20,
+          "body",
+          "start"
+        ],
+        [
+          "line",
+          650,
+          24,
+          650,
+          221,
+          "rule",
+          1
+        ],
+        [
+          "text",
+          680,
+          39,
+          "Corrected energy law",
+          18,
+          "muted",
+          "start"
+        ],
+        [
+          "text",
+          680,
+          86,
+          "E = ½mv²",
+          30,
+          "math",
+          "start"
+        ],
+        [
+          "text",
+          680,
+          127,
+          "∂E/∂v = mv",
+          30,
+          "math",
+          "start"
+        ],
+        [
+          "text",
+          680,
+          177,
+          "Identity proven",
+          20,
+          "result",
+          "start"
+        ],
+        [
+          "text",
+          42,
+          238,
+          "Conditional on the Newtonian model and fixed mass.",
+          16,
+          "muted",
+          "start"
+        ]
+      ]
     }
   ]
 }

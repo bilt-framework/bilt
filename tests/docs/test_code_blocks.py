@@ -166,7 +166,9 @@ def test_wheel_installation_commands(path: Path) -> None:
 def test_consumer_reference_links_target_documentation(path: Path) -> None:
     # The strict Zensical build checks links within the site; these two files
     # are outside it. Resolve their public reference URLs against local docs.
-    links = re.findall(r"\]\((https://bilt-framework\.github\.io/bilt/[^)\s]*)\)", path.read_text(encoding="utf-8"))
+    content = path.read_text(encoding="utf-8")
+    links = re.findall(r"\]\((https://bilt-framework\.github\.io/bilt/[^)\s]*)\)", content)
+    links.extend(re.findall(r'href="(https://bilt-framework\.github\.io/bilt/[^"\s]*)"', content))
     assert links
     for link in links:
         relative = urlsplit(link).path.removeprefix(urlsplit(DOCS_URL).path).strip("/")
