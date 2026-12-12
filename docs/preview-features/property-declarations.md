@@ -300,5 +300,8 @@ including semantic quantity-kind selectors. Verification uses exact
 polynomial coefficients on an explicit independent boundary. The caller
 establishes a reflection-invariant domain; a one-sided sign assumption on
 the reflected coordinate leaves the check unknown. A formal mismatch is
-not itself a validated counterexample. Reflection counterexample search
-and coefficient identification are not yet supported.
+not itself a validated counterexample. Opt-in counterexample search independently reconstructs and validates the
+original and reflected model points. The reflected point is retained in
+`PointCounterexample.reflected`. Constitutive identification uses the same
+exact parity residual to constrain coefficients, with one-sided reflection
+domains remaining unchecked.
