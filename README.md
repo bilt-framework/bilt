@@ -148,17 +148,34 @@ Choose documentation matching your installed version: [stable](https://bilt-fram
 - [Model checking](https://bilt-framework.github.io/bilt/check/) — check model definitions locally or in CI.
 - [Migration guide](https://bilt-framework.github.io/bilt/dev/getting-started/migrate-0.5/) and [engineering example workspace](packages/examples/README.md).
 
-## Research and project status
+### Coding-assistant support
 
-Bilt is developed at the [Aviation Impact Accelerator, University of Cambridge](https://aiazero.org/). Research focuses on symbolic and structural analysis of equation-oriented models, mathematical verification, physics-constrained constitutive identification and reusable, reproducible engineering models.
+The optional [Bilt modelling skill](.agents/skills/bilt/SKILL.md) provides coding assistants with instructions for building models using Bilt's public API.
+
+```sh
+npx skills add bilt-framework/bilt --skill bilt
+```
+
+This installs assistant instructions, not the Python package.
+
+## Research and collaboration
+
+Bilt is developed by the [Aviation Impact Accelerator](https://aiazero.org/) at the Whittle Laboratory, University of Cambridge. Although developed in the context of sustainable aviation, Bilt is designed as a general-purpose framework for scientific and engineering modelling across application domains. Research focuses on symbolic and structural analysis of equation-oriented models, mathematical verification, physics-constrained constitutive identification and reusable, reproducible engineering models.
+
+We welcome collaboration with engineers and scientists applying Bilt to real-world modelling problems, as well as researchers exploring numerical methods, symbolic computation, programming languages and formal methods. We are particularly interested in new engineering applications, challenging modelling problems and opportunities for joint research.
+
+Share your ideas or get in touch through [GitHub discussions](https://github.com/bilt-framework/bilt/discussions).
+
+### Project status
 
 The API is under active development. Not every equation can be rearranged; coupled blocks currently need to be linear in the jointly solved unknowns. General nonlinear coupled solving and statistical calibration are not yet supported.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, figure generation and release procedures. Questions and suggestions are welcome in [issues](https://github.com/bilt-framework/bilt/issues) and [discussions](https://github.com/bilt-framework/bilt/discussions).
+Contributions to the framework, documentation and engineering examples are welcome. Report bugs in [GitHub issues](https://github.com/bilt-framework/bilt/issues) or ask questions and share ideas in [discussions](https://github.com/bilt-framework/bilt/discussions).
 
-Optional coding-assistant skills: [bilt](.agents/skills/bilt/SKILL.md) and [bilt-development](.agents/skills/bilt-development/SKILL.md). Install the user skill with `npx skills add bilt-framework/bilt --skill bilt`. Skills provide assistant instructions, not the Python package.
+See the [contributing guide](CONTRIBUTING.md) for development setup and repository conventions.
 
+## Maintainers and licence
 
-Maintained by [James Emberton](https://github.com/j-emberton) and [Sam Brockie](https://github.com/brocksam). [MIT license](LICENSE).
+Maintained by [James Emberton](https://github.com/j-emberton) and [Sam Brockie](https://github.com/brocksam). Released under the [MIT licence](LICENSE).

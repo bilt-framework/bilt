@@ -14,6 +14,10 @@ For an existing checkout, update the remote with `git remote set-url origin http
 
 Run `uv run pytest` for the test suite and consult the [developer skill](.agents/skills/bilt-development/SKILL.md) for repository conventions. Keep experimental features and documentation explicitly separated from stable APIs.
 
+### Coding-assistant support
+
+The optional [bilt-development skill](.agents/skills/bilt-development/SKILL.md) provides repository-specific instructions for coding assistants working on Bilt itself. The [bilt modelling skill](.agents/skills/bilt/SKILL.md) is intended for users building models with the public API.
+
 ## README figures
 
 The README figures are generated from [`scripts/readme_figures.json`](scripts/readme_figures.json) with [`scripts/generate_readme_svgs.py`](scripts/generate_readme_svgs.py). Run `python scripts/generate_readme_svgs.py --check` to verify them.
