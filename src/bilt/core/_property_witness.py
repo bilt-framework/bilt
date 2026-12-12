@@ -42,9 +42,7 @@ class PropertyWitnessSearch:
 
 
 def _obligations(verification: PropertyVerification) -> tuple[PropertyResidual, ...]:
-    if isinstance(verification.property, (Even, Odd)):
-        return ()
-    evidence = verification.evidence
+    evidence = None if isinstance(verification.property, (Even, Odd)) else verification.evidence
     if isinstance(evidence, BoundsVerification):
         return tuple(
             PropertyResidual(label, bound.residual, "nonnegative", "point")

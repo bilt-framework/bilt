@@ -136,20 +136,7 @@ def _verify(  # noqa: C901
     recorded: tuple[tuple[str, SignAssumption], ...],
 ) -> PropertyVerification:
     if isinstance(property_, DifferentialIdentity):
-        if independent != frozenset((property_.wrt, *property_.held_constant)):
-            msg = "Differential identity requires its declared independent boundary."
-            raise ValueError(msg)
-        evidence = verify_differential_identity(implementation, property_)
-        status: PropertyStatus
-        if evidence.comparison.status == "identical":
-            status = "proven"
-        elif evidence.comparison.status == "different":
-            status = "different"
-        else:
-            status = "unknown"
-        return PropertyVerification(
-            property_, status, independent, recorded, evidence.source_equations, evidence, evidence.comparison.reason
-        )
+        return _verify_differential(implementation, property_, independent, recorded)
     if isinstance(property_, Conservation):
         conservation = verify_signed_conservation(implementation, property_)
         weights = conservation.equation_weights
@@ -192,6 +179,28 @@ def _verify(  # noqa: C901
     reason = result.reason if isinstance(result, DerivativeSignVerification) else None
     return PropertyVerification(
         property_, result.status, independent, recorded, expanded.source_equations, result, reason
+    )
+
+
+def _verify_differential(
+    implementation: Implementation,
+    property_: DifferentialIdentity[str],
+    independent: frozenset[str],
+    recorded: tuple[tuple[str, SignAssumption], ...],
+) -> PropertyVerification:
+    if independent != frozenset((property_.wrt, *property_.held_constant)):
+        msg = "Differential identity requires its declared independent boundary."
+        raise ValueError(msg)
+    evidence = verify_differential_identity(implementation, property_)
+    status: PropertyStatus
+    if evidence.comparison.status == "identical":
+        status = "proven"
+    elif evidence.comparison.status == "different":
+        status = "different"
+    else:
+        status = "unknown"
+    return PropertyVerification(
+        property_, status, independent, recorded, evidence.source_equations, evidence, evidence.comparison.reason
     )
 
 
