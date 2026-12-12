@@ -508,6 +508,6 @@ The relationships determine what can be computed.
 
 A subsystem boundary does not always define an independent calculation. A parent's balance may depend on a child output while that output depends on a value determined by the same balance.
 
-Bilt's structural analyser can retain those component equations in one supported linear block, preserving each child instance's identity. See [Coupled systems](coupled-systems.md) and the [recuperated gas turbine](../worked_examples/two-shaft-gas-turbine.md#14-close-the-loop-with-recuperation).
+Bilt's structural analyser can retain those component equations in one supported linear block, preserving each child instance's identity. See [Coupled systems](coupled-systems.md) and the [recuperated gas turbine](../worked_examples/recuperated-gas-turbine.md).
 
 [← Axes, domains and tensors](dimensions-domains-and-tensors.md) · [Index](../index.md) · [Coupled systems →](coupled-systems.md)

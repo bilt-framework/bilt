@@ -183,6 +183,6 @@ A numerical failure for one set of coefficients does not permanently invalidate 
 
 A successful solve also does not establish physical validity. For example, negative flows or efficiencies above one still require engineering checks.
 
-The [two springs in series](../worked_examples/two-springs-in-series.md) and [recuperated gas turbine](../worked_examples/two-shaft-gas-turbine.md#14-close-the-loop-with-recuperation) examples show coupled solves across subsystem boundaries.
+The [two springs in series](../worked_examples/two-springs-in-series.md) and [recuperated gas turbine](../worked_examples/recuperated-gas-turbine.md) examples show coupled solves across subsystem boundaries.
 
-[← Systems of systems](systems-of-systems.md) · [Index](../index.md) · [Backends →](backends.md)
+[← Systems of systems](systems-of-systems.md) · [Tutorials](../index.md#tutorials) · [Worked examples](../index.md#worked-examples) · [Backends](backends.md)

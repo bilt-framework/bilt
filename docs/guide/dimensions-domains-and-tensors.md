@@ -382,7 +382,7 @@ The system and its relationships describe their role in the model.
 
 ## Domains become part of planning
 
-In the previous chapter, structural analysis asked whether the known values and relationships admit a supported plan for the requested result.
+In [From models to computation](models-to-computation.md), structural analysis asked whether the known values and relationships admit a supported plan for the requested result.
 
 With tensors, there is another question:
 
@@ -446,4 +446,4 @@ Bilt does that by allowing **systems to be composed from other systems**, while 
 
 That is the subject of the next chapter. For a larger example of named domains and broadcasting, see the [battery-electric mission model](../worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md).
 
-[← Models to computation](models-to-computation.md) · [Index](../index.md) · [Systems of systems →](systems-of-systems.md)
+[← Units in models](units.md) · [Index](../index.md) · [Systems of systems →](systems-of-systems.md)
