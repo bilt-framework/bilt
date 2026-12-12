@@ -40,9 +40,7 @@ class ConstitutiveSynthesis:
     identification: ConstitutiveIdentification
 
 
-def _terms(
-    bases: tuple[tuple[str, ConstitutiveBasis], ...], occupied: set[str]
-) -> tuple[ConstitutiveTerm, ...]:
+def _terms(bases: tuple[tuple[str, ConstitutiveBasis], ...], occupied: set[str]) -> tuple[ConstitutiveTerm, ...]:
     terms: list[ConstitutiveTerm] = []
     index = 0
     for quantity, basis in bases:
@@ -86,7 +84,8 @@ def synthesize_constitutive(
         msg = "Sign assumptions must be supported signs of independent state coordinates."
         raise ValueError(msg)
     bases = tuple(
-        (name, generate_constitutive_basis(dimensions, target, preview=True)) for name, target in sorted(targets.items())
+        (name, generate_constitutive_basis(dimensions, target, preview=True))
+        for name, target in sorted(targets.items())
     )
     if any(basis.status != "complete" or not basis.monomials for _, basis in bases):
         report = ConstitutiveIdentification(

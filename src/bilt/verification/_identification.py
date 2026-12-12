@@ -106,7 +106,7 @@ def _subtract(left: Polynomial, right: Polynomial) -> Polynomial:
 
 
 def _residual(
-    dimensions: Mapping[str, Dimension>,
+    dimensions: Mapping[str, Dimension],
     property_: BoundaryValue[str] | DifferentialIdentity[str] | Symmetry[str] | Even[str] | Odd[str],
     family: Mapping[str, Polynomial],
     independent: frozenset[str],
@@ -128,8 +128,7 @@ def _residual(
         return parity_residual(family[property_.quantity], property_.wrt, even=isinstance(property_, Even))
     if isinstance(property_, DifferentialIdentity):
         if property_.equals not in family or (
-            dimensions[property_.quantity] / dimensions[property_.wrt]
-            != dimensions[property_.equals]
+            dimensions[property_.quantity] / dimensions[property_.wrt] != dimensions[property_.equals]
         ):
             msg = "Differential identity requires dimensionally compatible declared roles."
             raise ValueError(msg)
@@ -145,9 +144,7 @@ def _residual(
     )
 
 
-def _symmetry_residual(
-    dimensions: Mapping[str, Dimension], property_: Symmetry[str], expression: Polynomial
-) -> Polynomial:
+def _symmetry_residual(dimensions: Mapping[str, Dimension], property_: Symmetry[str], expression: Polynomial) -> Polynomial:
     first, second = property_.exchange
     if dimensions[first] != dimensions[second]:
         msg = "Exchanged coordinates must have compatible dimensions."
