@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 from bilt.core._derivative_sign import DerivativeSignVerification
 from bilt.core._differential_verification import DifferentialVerification
-from bilt.core._mathematical_properties import BoundaryValue, Symmetry
+from bilt.core._mathematical_properties import BoundaryValue, Even, Odd, Symmetry
 from bilt.core._polynomial_bounds import BoundsVerification
 from bilt.core._signed_conservation import SignedConservationEvidence
 from bilt.symbolic._algebra._equivalence import PolynomialComparison
@@ -42,7 +42,7 @@ class PropertyWitnessSearch:
 
 
 def _obligations(verification: PropertyVerification) -> tuple[PropertyResidual, ...]:
-    evidence = verification.evidence
+    evidence = None if isinstance(verification.property, (Even, Odd)) else verification.evidence
     if isinstance(evidence, BoundsVerification):
         return tuple(
             PropertyResidual(label, bound.residual, "nonnegative", "point")

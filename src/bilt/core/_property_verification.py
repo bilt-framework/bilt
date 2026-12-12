@@ -13,10 +13,13 @@ from bilt.core._mathematical_properties import (
     Conservation,
     Convexity,
     DifferentialIdentity,
+    Even,
     Monotonicity,
     NonNegative,
+    Odd,
     Symmetry,
 )
+from bilt.core._parity_verification import verify_parity
 from bilt.core._polynomial_bounds import verify_polynomial_bounds
 from bilt.core._property_expansion import expand_property_quantities
 from bilt.core._signed_conservation import verify_signed_conservation
@@ -125,7 +128,7 @@ def _classify_evidence(implementation: Implementation, result: PropertyVerificat
     return replace(result, evidence_origin=origin, gradient_derivations=records)
 
 
-def _verify(  # noqa: C901
+def _verify(
     implementation: Implementation,
     property_: MathematicalProperty[str],
     independent: frozenset[str],
@@ -133,20 +136,7 @@ def _verify(  # noqa: C901
     recorded: tuple[tuple[str, SignAssumption], ...],
 ) -> PropertyVerification:
     if isinstance(property_, DifferentialIdentity):
-        if independent != frozenset((property_.wrt, *property_.held_constant)):
-            msg = "Differential identity requires its declared independent boundary."
-            raise ValueError(msg)
-        evidence = verify_differential_identity(implementation, property_)
-        status: PropertyStatus
-        if evidence.comparison.status == "identical":
-            status = "proven"
-        elif evidence.comparison.status == "different":
-            status = "different"
-        else:
-            status = "unknown"
-        return PropertyVerification(
-            property_, status, independent, recorded, evidence.source_equations, evidence, evidence.comparison.reason
-        )
+        return _verify_differential(implementation, property_, independent, recorded)
     if isinstance(property_, Conservation):
         conservation = verify_signed_conservation(implementation, property_)
         weights = conservation.equation_weights
@@ -158,6 +148,17 @@ def _verify(  # noqa: C901
             frozenset(weights or {}),
             conservation,
             None if weights is not None else "No exact conservation certificate found.",
+        )
+    if isinstance(property_, (Even, Odd)):
+        parity, sources = verify_parity(implementation, property_, independent, assumptions)
+        return PropertyVerification(
+            property_,
+            "proven" if parity.status == "identical" else parity.status,
+            independent,
+            recorded,
+            sources,
+            parity,
+            parity.reason,
         )
     if isinstance(property_, (BoundaryValue, Symmetry)):
         return _verify_equality(implementation, property_, independent, assumptions, recorded)
@@ -178,6 +179,28 @@ def _verify(  # noqa: C901
     reason = result.reason if isinstance(result, DerivativeSignVerification) else None
     return PropertyVerification(
         property_, result.status, independent, recorded, expanded.source_equations, result, reason
+    )
+
+
+def _verify_differential(
+    implementation: Implementation,
+    property_: DifferentialIdentity[str],
+    independent: frozenset[str],
+    recorded: tuple[tuple[str, SignAssumption], ...],
+) -> PropertyVerification:
+    if independent != frozenset((property_.wrt, *property_.held_constant)):
+        msg = "Differential identity requires its declared independent boundary."
+        raise ValueError(msg)
+    evidence = verify_differential_identity(implementation, property_)
+    status: PropertyStatus
+    if evidence.comparison.status == "identical":
+        status = "proven"
+    elif evidence.comparison.status == "different":
+        status = "different"
+    else:
+        status = "unknown"
+    return PropertyVerification(
+        property_, status, independent, recorded, evidence.source_equations, evidence, evidence.comparison.reason
     )
 
 

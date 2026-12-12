@@ -9,8 +9,10 @@ from bilt.core._mathematical_properties import (
     Conservation,
     Convexity,
     DifferentialIdentity,
+    Even,
     Monotonicity,
     NonNegative,
+    Odd,
     Symmetry,
 )
 
@@ -28,6 +30,8 @@ type MathematicalProperty[T] = (
     | Bounds[T]
     | BoundaryValue[T]
     | Symmetry[T]
+    | Even[T]
+    | Odd[T]
     | Conservation[T]
 )
 
@@ -62,6 +66,10 @@ def map_property[T, U](  # noqa: PLR0911
     if isinstance(template, Symmetry):
         first, second = template.exchange
         return Symmetry(bind(template.quantity), (bind(first), bind(second)), tuple(map(bind, template.held_constant)))
+    if isinstance(template, Even):
+        return Even(bind(template.quantity), bind(template.wrt), tuple(map(bind, template.held_constant)))
+    if isinstance(template, Odd):
+        return Odd(bind(template.quantity), bind(template.wrt), tuple(map(bind, template.held_constant)))
     return Conservation(tuple((bind(selector), coefficient) for selector, coefficient in template.terms))
 
 

@@ -13,8 +13,10 @@ from bilt.core._mathematical_properties import (
     Conservation,
     Convexity,
     DifferentialIdentity,
+    Even,
     Monotonicity,
     NonNegative,
+    Odd,
     Symmetry,
 )
 from bilt.core._property_expansion import expand_property_quantities, require_certified_gradient_sources
@@ -230,6 +232,9 @@ def identify_constitutive(  # noqa: C901, PLR0913
                     unchecked.append(property_)
                 else:
                     certificates.append((property_, conditions))
+                continue
+            if isinstance(property_, (Even, Odd)):
+                unchecked.append(property_)
                 continue
             if property_.quantity in parameters:
                 msg = "A constitutive property must check a dependent quantity, not a parameter."
