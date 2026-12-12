@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from bilt.symbolic._algebra._polynomial import Polynomial
     from bilt.symbolic._algebra._witness import ExactCoordinate, PolynomialWitness, ResidualRequirement, WitnessSearch
 
-type WitnessKind = Literal["point", "derivative", "exchange", "conservation"]
+type WitnessKind = Literal["point", "derivative", "exchange", "reflection", "conservation"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +42,7 @@ class PropertyWitnessSearch:
 
 
 def _obligations(verification: PropertyVerification) -> tuple[PropertyResidual, ...]:
-    evidence = None if isinstance(verification.property, (Even, Odd)) else verification.evidence
+    evidence = verification.evidence
     if isinstance(evidence, BoundsVerification):
         return tuple(
             PropertyResidual(label, bound.residual, "nonnegative", "point")
@@ -54,7 +54,11 @@ def _obligations(verification: PropertyVerification) -> tuple[PropertyResidual, 
     if isinstance(evidence, DerivativeSignVerification) and evidence.derivative is not None:
         return (PropertyResidual("derivative sign", evidence.derivative, evidence.expected, "derivative"),)
     if isinstance(evidence, PolynomialComparison) and evidence.residual is not None:
-        kind: WitnessKind = "exchange" if isinstance(verification.property, Symmetry) else "point"
+        kind: WitnessKind = "point"
+        if isinstance(verification.property, Symmetry):
+            kind = "exchange"
+        elif isinstance(verification.property, (Even, Odd)):
+            kind = "reflection"
         return (PropertyResidual("equality", evidence.residual, "zero", kind),)
     if isinstance(evidence, SignedConservationEvidence):
         return (PropertyResidual("conservation", evidence.residual, "zero", "conservation"),)
@@ -75,7 +79,7 @@ def search_property_witnesses(
     their prescribed values. Conservation residuals containing dependent fields
     require separate model expansion and are not searched here. Derivative
     witnesses need admissible local variation; exchange witnesses need both
-    original and exchanged points. No witness alone disproves a physical law.
+    original and transformed points. Reflection also requires both points. No witness alone disproves a physical law.
     """
     if max_points < 1:
         msg = "Witness search budget must be positive."

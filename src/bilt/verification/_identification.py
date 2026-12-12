@@ -24,6 +24,7 @@ from bilt.core._symbolic_boundary import substitute_symbols
 from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
 from bilt.symbolic._algebra._coefficient_identification import _rows, identify_coefficients
 from bilt.symbolic._algebra._equivalence import compare_polynomial_expressions
+from bilt.symbolic._algebra._parity import parity_residual
 from bilt.symbolic._algebra._polynomial import Polynomial, PolynomialAnalysisError, as_polynomial
 from bilt.symbolic._tree import symbol_tree
 
@@ -105,14 +106,14 @@ def _subtract(left: Polynomial, right: Polynomial) -> Polynomial:
 
 def _residual(
     implementation: Implementation,
-    property_: BoundaryValue[str] | DifferentialIdentity[str] | Symmetry[str],
+    property_: BoundaryValue[str] | DifferentialIdentity[str] | Symmetry[str] | Even[str] | Odd[str],
     family: Mapping[str, Polynomial],
     independent: frozenset[str],
 ) -> Polynomial:
     declarations = implementation.system.__bilt_port_declarations__
     if isinstance(property_, Symmetry):
         coordinates = property_.exchange
-    elif isinstance(property_, DifferentialIdentity):
+    elif isinstance(property_, (DifferentialIdentity, Even, Odd)):
         coordinates = (property_.wrt,)
     else:
         coordinates = tuple(name for name, _ in property_.at)
@@ -123,6 +124,8 @@ def _residual(
     if property_.quantity not in family or property_.quantity in independent:
         msg = "Property requires a declared dependent quantity."
         raise ValueError(msg)
+    if isinstance(property_, (Even, Odd)):
+        return parity_residual(family[property_.quantity], property_.wrt, even=isinstance(property_, Even))
     if isinstance(property_, DifferentialIdentity):
         if property_.equals not in family or (
             declarations[property_.quantity].dimensionality / declarations[property_.wrt].dimensionality
@@ -132,19 +135,7 @@ def _residual(
             raise ValueError(msg)
         return _subtract(derivative(family[property_.quantity], property_.wrt), family[property_.equals])
     if isinstance(property_, Symmetry):
-        first, second = property_.exchange
-        if declarations[first].dimensionality != declarations[second].dimensionality:
-            msg = "Exchanged coordinates must have compatible dimensions."
-            raise ValueError(msg)
-        swap = {first: second, second: first}
-        expression = family[property_.quantity]
-        exchanged = Polynomial(
-            {
-                tuple(sorted(swap.get(name, name) for name in term)): value
-                for term, value in expression.coefficients.items()
-            }
-        )
-        return _subtract(expression, exchanged)
+        return _symmetry_residual(implementation, property_, family[property_.quantity])
     if not isinstance(property_.equals, (int, Fraction)):
         msg = "Boundary values must be exact integers or Fractions."
         raise TypeError(msg)
@@ -152,6 +143,19 @@ def _residual(
         substitute_polynomial_values(family[property_.quantity], dict(property_.at)),
         Polynomial({(): Fraction(property_.equals)}),
     )
+
+
+def _symmetry_residual(implementation: Implementation, property_: Symmetry[str], expression: Polynomial) -> Polynomial:
+    declarations = implementation.system.__bilt_port_declarations__
+    first, second = property_.exchange
+    if declarations[first].dimensionality != declarations[second].dimensionality:
+        msg = "Exchanged coordinates must have compatible dimensions."
+        raise ValueError(msg)
+    swap = {first: second, second: first}
+    exchanged = Polynomial(
+        {tuple(sorted(swap.get(name, name) for name in term)): value for term, value in expression.coefficients.items()}
+    )
+    return _subtract(expression, exchanged)
 
 
 def _conservation_residual(
@@ -233,12 +237,12 @@ def identify_constitutive(  # noqa: C901, PLR0913
                 else:
                     certificates.append((property_, conditions))
                 continue
-            if isinstance(property_, (Even, Odd)):
-                unchecked.append(property_)
-                continue
             if property_.quantity in parameters:
                 msg = "A constitutive property must check a dependent quantity, not a parameter."
                 raise ValueError(msg)
+            if isinstance(property_, (Even, Odd)) and property_.wrt in signs:
+                unchecked.append(property_)
+                continue
             if isinstance(property_, Symmetry) and signs.get(property_.exchange[0]) != signs.get(property_.exchange[1]):
                 unchecked.append(property_)
                 continue
