@@ -128,7 +128,7 @@ def _classify_evidence(implementation: Implementation, result: PropertyVerificat
     return replace(result, evidence_origin=origin, gradient_derivations=records)
 
 
-def _verify(  # noqa: C901
+def _verify(
     implementation: Implementation,
     property_: MathematicalProperty[str],
     independent: frozenset[str],
