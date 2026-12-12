@@ -100,7 +100,12 @@ If your existing project uses Bilt from its previous GitHub location, run the ap
 </tr>
 </table>
 
-Bilt also supports directed transforms, conditional equations, Python and JAX execution backends, and a `bilt check .` command for model definitions.
+### Additional modelling and execution capabilities
+
+- **[Directed transforms](https://bilt-framework.github.io/bilt/guide/transforms-and-implementations/)** — combine equations with fixed-direction calculations, such as performance correlations and numerical routines.
+- **[Conditional equations](https://bilt-framework.github.io/bilt/guide/equations-and-acausal-modelling/)** — express piecewise relationships and different operating regimes using `if/else` and `match/case`.
+- **[Python and JAX backends](https://bilt-framework.github.io/bilt/guide/backends/)** — separate model definitions from execution, with optional JAX compilation for compatible computations.
+- **[Model checking](https://bilt-framework.github.io/bilt/check/)** — run `bilt check .` to detect supported model-definition and API errors without numerical inputs, locally or in CI.
 
 ## Experimental preview features
 
