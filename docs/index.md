@@ -9,8 +9,7 @@ request the quantity you need, and let Bilt find a supported calculation.
 The same model can answer forward and inverse questions without separate
 implementations for each direction.
 
-[Build your first model](getting-started/first-model.md){ .md-button .md-button--primary }
-[Explore engineering examples](#worked-examples){ .md-button }
+**[Build your first model](getting-started/first-model.md)** · [Explore engineering examples](#worked-examples)
 
 ### One relationship, different questions
 
@@ -27,8 +26,6 @@ The equation remains unchanged. Inverse calculations require a supported,
 well-defined rearrangement. [Learn how equations work](guide/equations-and-acausal-modelling.md).
 
 ## Find your starting point
-
-<div class="grid cards" markdown>
 
 - **Learn Bilt**
 
@@ -54,15 +51,11 @@ well-defined rearrangement. [Learn how equations work](guide/equations-and-acaus
 
     [Experimental preview features](#preview-features)
 
-</div>
-
 ## Worked examples
 
 Move from small coupled systems to thermodynamic applications, uncertainty
 propagation and compiled execution. Each example explains the modelling
 decisions as well as the code.
-
-<div class="grid cards" markdown>
 
 - **[Two springs in series](worked_examples/two-springs-in-series.md)**
 
@@ -95,8 +88,6 @@ decisions as well as the code.
     Compare numerical outputs across backends and distinguish compilation
     cost from repeated execution.
 
-</div>
-
 ## User guide
 
 | Topic | Start here |
@@ -118,8 +109,6 @@ For example, the kinetic-energy law $E=mv^2/2$ should satisfy the independent
 energy–momentum identity $\partial E/\partial v=mv$ at fixed mass.
 An incorrect coefficient can pass dimensional checking but fail this identity.
 
-<div class="grid cards" markdown>
-
 - **[Symbolic differentiation](preview-features/symbolic-derivatives.md)**
 
     Derive relationships from energy functions and other physical expressions.
@@ -140,8 +129,6 @@ An incorrect coefficient can pass dimensional checking but fail this identity.
 
     Determine which coefficients follow from physical constraints and
     generate bounded dimensionally compatible candidate laws.
-
-</div>
 
 Explore the [engineering demonstrators](preview-features/engineering-verification.md),
 [mathematical foundations](preview-features/verification-theory.md) and
