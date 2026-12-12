@@ -178,7 +178,7 @@ def test_consumer_reference_links_target_documentation(path: Path) -> None:
             relative = page
         if not relative:
             continue
-        assert (DOCS / relative).with_suffix(".md").is_file() or (DOCS / relative / "index.md").is_file(), link
+        assert (DOCS / f"{relative}.md").is_file() or (DOCS / relative / "index.md").is_file(), link
 
 
 def test_preview_features_are_separate_from_stable_api() -> None:
