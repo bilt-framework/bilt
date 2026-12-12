@@ -368,22 +368,39 @@ for sample_count in sample_counts:
 ```
 
 ```python exec="on" html="on" source="above" session="qmc"
-plt.errorbar(
+fig, ax = plt.subplots(figsize=(7, 4), constrained_layout=True)
+estimates = np.asarray(convergence_probability)
+errors = 2 * np.asarray(convergence_standard_error)
+
+ax.errorbar(
     sample_counts,
-    convergence_probability,
-    yerr=2 * np.asarray(convergence_standard_error),
+    estimates,
+    yerr=errors,
     marker="o",
     capsize=4,
+    label="Estimate ± 2 standard errors",
 )
-plt.xscale("log", base=2)
-plt.xlabel("Sobol samples per scramble")
-plt.ylabel("Estimated feasibility probability")
-plt.ylim(0.0, 1.0)
-plt.title("Sampling stability: 450 km route, 6 t payload")
+ax.set_xscale("log", base=2)
+ax.set_xticks(sample_counts, labels=[str(count) for count in sample_counts])
+ax.set(
+    xlabel="Sobol samples per scramble",
+    ylabel="Estimated feasibility probability",
+    title="Sampling stability: 450 km route, 6 t payload",
+)
+# Keep the full error bars visible while focusing on the observed variation.
+lower = (estimates - errors).min()
+upper = (estimates + errors).max()
+padding = max(0.002, 0.1 * (upper - lower))
+ax.set_ylim(lower - padding, upper + padding)
+ax.yaxis.set_major_formatter("{x:.1%}")
+ax.grid(axis="y", alpha=0.3)
+ax.legend()
 render_plot()
 ```
 
-The probability settles near 0.93. Error bars show approximately ±2
+The probability settles near 0.93. The vertical axis is zoomed to show the
+variation in the estimates and their error bars, rather than spanning 0 to 1.
+Error bars show approximately ±2
 estimated standard errors across the eight independent scrambles, not
 variation between individual Sobol points. This is a sampling-stability
 check, not a convergence-rate claim or a runtime benchmark; the feasibility
