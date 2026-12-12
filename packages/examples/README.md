@@ -57,6 +57,14 @@ Run this specific example's validation with:
 uv run pytest packages/examples/tests/test_elastic_rod.py packages/examples/tests/test_elastic_rod_verification.py
 ```
 
+## Preview example: engineering verification
+
+[Constitutive synthesis](src/examples/engineering_verification.py) and
+[scalar model verification](src/examples/engineering_models.py) demonstrate
+exact identification, incomplete physical information and incorrect equations.
+See the [worked examples](../../docs/preview-features/engineering-verification.md)
+for assumptions and limitations.
+
 ## Run the examples
 
 Work from the root of the Bilt repository, using its Python 3.15 environment.
