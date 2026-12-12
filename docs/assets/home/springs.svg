@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="160" viewBox="0 0 480 160" role="img" aria-labelledby="title description">
+<title id="title">Two springs in series</title>
+<desc id="description">A fixed support connects two springs in series under a common axial force.</desc>
+<rect width="480" height="160" rx="6" fill="#273137"/>
+<g fill="none" stroke="#93C2B2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="#A9B8B2" d="M40 42 V118 M28 48 L40 36 M28 65 L40 53 M28 82 L40 70 M28 99 L40 87 M28 116 L40 104"/>
+<path d="M40 80 H64 L76 56 L96 104 L116 56 L136 104 L156 56 L176 104 L188 80 H210"/>
+<circle cx="210" cy="80" r="4" fill="#93C2B2"/>
+<path d="M210 80 H232 L244 56 L264 104 L284 56 L304 104 L324 56 L344 104 L356 80 H378"/>
+<path stroke="#DDE5DF" d="M378 80 H444 M434 73 L444 80 L434 87"/>
+<g fill="#DDE5DF" stroke="none" font-family="Arial, sans-serif" font-size="16" text-anchor="middle"><text x="128" y="35">k₁</text><text x="294" y="35">k₂</text><text x="430" y="63">F</text><text x="128" y="137">x₁</text><text x="294" y="137">x₂</text></g>
+</g>
+</svg>
