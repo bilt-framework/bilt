@@ -107,3 +107,9 @@ The runnable model tutorials live in the documentation, not in this package:
 When adding a workspace example, use the documented public modelling API and
 include numerical checks against known results. Distinguish a prototype from a
 supported capability and keep framework-internal experiments out of user examples.
+
+## Interactive notebooks (pilot)
+
+[Try the optional marimo notebooks](notebooks/README.md) for springs, battery
+mission uncertainty and the experimental elastic rod. The existing worked
+examples remain the canonical documentation.
