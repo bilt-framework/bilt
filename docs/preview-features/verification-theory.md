@@ -14,10 +14,10 @@ dissipation rate or a relationship between energy and momentum.
 
 A proof of $q(x)=0$ establishes an implication:
 
-$
+$$
 r_1(x)=\cdots=r_n(x)=0,\quad x\in D
 \quad\Longrightarrow\quad q(x)=0 .
-$
+$$
 
 Here $D$ represents the applicable state domain. The caller supplies the
 independent variables and relevant sign assumptions and establishes physical
@@ -37,9 +37,9 @@ quadratic energy, and products of flow rate and specific enthalpy.
 A polynomial is stored as a sum of terms, each consisting of a rational
 coefficient and a product of variables (a *monomial*). For example,
 
-$
+$$
 (mv^2+mv^2)-2mv^2=0.
-$
+$$
 
 Expanding products, sorting factors and collecting equal monomials gives a
 common representation. Two supported expressions are identical if their
@@ -60,16 +60,16 @@ expressions are not in this proof fragment.
 Suppose a model contains electrical input $VI$, useful heat $H$ and
 heat loss $L$, with efficiency $\eta$:
 
-$
+$$
 r_1=H-\eta VI,\qquad
 r_2=L-(1-\eta)VI.
-$
+$$
 
 Adding these residuals cancels the efficiency terms:
 
-$
+$$
 -r_1-r_2=VI-H-L.
-$
+$$
 
 If both model equations hold, the expected power balance follows. The
 weights $(-1,-1)$ form a proof certificate that can be checked by
@@ -106,9 +106,9 @@ not used as a proof.
 
 If $E=\tfrac12mv^2$, differentiating at fixed mass gives
 
-$
+$$
 \frac{\partial E}{\partial v}=mv.
-$
+$$
 
 Bilt compares this expression with the expanded expected quantity.
 A boundary condition such as $E(m,0)=0$ is checked by substituting
@@ -122,10 +122,10 @@ evidence so this is not mistaken for an independent physical test.
 
 For scalar Newtonian shear, $\tau=\mu\dot\gamma$, volumetric dissipation is
 
-$
+$$
 \Phi=\tau\dot\gamma=\mu\dot\gamma^2\geq0
 \quad\text{if }\mu\geq0.
-$
+$$
 
 Even powers are nonnegative, and a sign assumption on an odd-power factor
 can establish the sign of a product. If all terms have the required weak
@@ -174,15 +174,15 @@ restrictions not represented in the model remain the caller's responsibility.
 Instead of supplying a fully specified model, consider a family of possible
 relationships,
 
-$
+$$
 E=amv^2,\qquad p=bmv .
-$
+$$
 
 The energy–momentum identity gives
 
-$
+$$
 (2a-b)mv=0.
-$
+$$
 
 For this to hold across a state domain with nonempty interior, the
 coefficient must vanish: $2a-b=0$. A single operating point, such as
@@ -191,20 +191,20 @@ $v=0$, would not justify this conclusion.
 Adding the inertia law $\partial p/\partial v=m$ gives $b=1$.
 These equalities can be written as a linear system:
 
-$
+$$
 \begin{bmatrix}2&-1\\0&1\end{bmatrix}
 \begin{bmatrix}a\\b\end{bmatrix}
 =\begin{bmatrix}0\\1\end{bmatrix}.
-$
+$$
 
 Exact elimination gives $a=1/2,\ b=1$. More generally, the verifier
 collects the coefficients of every state monomial to form $Ac=d$.
 It solves using a nullspace of the augmented homogeneous system. A
 consistent solution has the form
 
-$
+$$
 c=c_0+Nz,
-$
+$$
 
 where $c_0$ is one solution, columns of $N$ span the free directions
 and $z$ contains arbitrary real parameters.
@@ -255,10 +255,10 @@ the unique physically admissible point.
 For a target dimension $[Y]$, Bilt enumerates products of selected
 coordinates $x_i$ satisfying
 
-$
+$$
 \prod_i [x_i]^{n_i}=[Y],
 \qquad n_i\in\mathbb{Z}_{\geq0},\quad \sum_i n_i\leq3.
-$
+$$
 
 For mass and velocity, the only such energy monomial is $mv^2$.
 Bilt assigns a dimensionless unknown coefficient to each compatible
