@@ -15,7 +15,9 @@ can be included in ordinary releases; they are distinct from release candidates.
 | Reuse expectations from a physical theory | `mathematical_verification` | [Physical theories](physical-theories.md) |
 
 The [energy-based elastic rod](verified-elastic-rod.md) combines all three
-features, from defining a model to verifying and solving it.
+features, from defining a model to verifying and solving it. The
+[engineering verification demonstrators](engineering-verification.md) cover
+scalar constitutive synthesis, sign checks and deliberately incorrect laws.
 
 ## Enable a feature
 
