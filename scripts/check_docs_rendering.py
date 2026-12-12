@@ -91,8 +91,7 @@ def check_plots() -> bool:
     """Ensure each documented plotting block produced an inline SVG."""
     for source in sorted(DOCS.rglob("*.md")):
         markdown = source.read_text(encoding="utf-8")
-        expected = len(re.findall(r'^\s*print\(render_plot\(\)\)\s*
-, markdown, re.MULTILINE))
+        expected = markdown.splitlines().count("print(render_plot())")
         expected += markdown.count('print(run_path("scripts/docs_examples.py")["render_plot"]())')
         if not expected:
             continue

@@ -84,12 +84,7 @@ def test_executable_documentation(
         )
 
     source = path.read_text(encoding="utf-8")
-    expected_plots = len(re.findall(r'^\s*print\(render_plot\(\)\)\s*
-        code_blocks = re.findall(r"<pre\b[^>]*>(.*?)</pre>", rendered, flags=re.DOTALL)
-        assert any(snippet in unescape(re.sub(r"<[^>]+>", "", block)) for block in code_blocks), (
-            f"{path}: missing visible source code: {snippet}"
-        )
-, source, re.MULTILINE))
+    expected_plots = source.splitlines().count("print(render_plot())")
     expected_plots += source.count('print(run_path("scripts/docs_examples.py")["render_plot"]())')
     actual_plots = len(re.findall(r'<g\s+id="[^"]*figure_1"', rendered))
     assert actual_plots == expected_plots, f"{path}: expected {expected_plots} plots, rendered {actual_plots}"
