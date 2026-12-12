@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="160" viewBox="0 0 480 160" role="img" aria-labelledby="title description">
+<title id="title">Mission energy uncertainty</title>
+<desc id="description">Conceptual probability density curves for two different mission scenarios; no measured data.</desc>
+<rect width="480" height="160" rx="6" fill="#273137"/>
+<g fill="none" stroke="#93C2B2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="#A9B8B2" stroke-width="1.5" d="M44 20 V121 H454"/>
+<path d="M46 120 C80 120 99 117 119 90 S154 22 180 24 S218 72 240 99 S270 120 304 120"/>
+<path stroke="#DDE5DF" stroke-dasharray="6 5" d="M116 120 C160 120 188 114 216 92 S259 43 287 43 S329 72 354 98 S395 120 453 120"/>
+<g fill="#DDE5DF" stroke="none" font-family="Arial, sans-serif" font-size="13"><text x="250" y="145" text-anchor="middle">Mission energy</text><text x="54" y="15">Relative density</text><text x="190" y="19" text-anchor="start">Scenario A</text><text x="306" y="38">Scenario B</text></g>
+</g>
+</svg>

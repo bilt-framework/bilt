@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="160" viewBox="0 0 480 160" role="img" aria-labelledby="title description">
+<title id="title">Two-shaft gas turbine</title>
+<desc id="description">Flow through compressor, combustor, high-pressure turbine and power turbine; compressor and first turbine share a shaft.</desc>
+<rect width="480" height="160" rx="6" fill="#273137"/>
+<g fill="none" stroke="#93C2B2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M15 66 H48 M112 66 H144 M224 66 H258 M322 66 H356 M420 66 H465"/>
+<path d="M48 28 L112 45 V87 L48 104 Z M258 45 L322 28 V104 L258 87 Z M356 45 L420 28 V104 L356 87 Z"/>
+<rect x="144" y="46" width="80" height="40" rx="4" fill="#303E40"/>
+<path stroke="#A9B8B2" d="M80 90 V117 H290 V90 M388 90 V117 H453 M444 110 L453 117 L444 124"/>
+<g fill="#DDE5DF" stroke="none" font-family="Arial, sans-serif" font-size="13" text-anchor="middle"><text x="80" y="19">Compressor</text><text x="184" y="37">Combustor</text><text x="290" y="19">HP turbine</text><text x="388" y="19">Power turbine</text><text x="185" y="139">Gas-generator shaft</text><text x="418" y="139">Output</text></g>
+</g>
+</svg>
