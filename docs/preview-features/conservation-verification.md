@@ -102,11 +102,11 @@ in [verifying mathematical properties](property-declarations.md).
 
 ## How the proof works
 
-Bilt combines polynomial equation residuals of the same physical dimension
-using exact rational weights. The resulting certificate proves that the
-expected law follows from the equations. Float literals are interpreted using
-their stored decimal spelling. Candidate identities are not automatically
-physical conservation laws: the modeller selects the boundary and signs.
+Bilt finds exact rational combinations of equation residuals (left minus
+right) of the same physical dimension. The returned weights are a proof
+certificate. The modeller selects the boundary and physical signs; discovery
+alone does not identify physical conservation laws. See the
+[theory notes](verification-theory.md#3-conservation-by-linear-algebra).
 
 ## Supported cases and limitations
 
@@ -122,7 +122,9 @@ polynomial multipliers. A proof assumes the original equations hold where
 defined; it does not establish a feasible solution exists.
 
 An unproven law is not necessarily false. A numerical check and a symbolic
-proof are distinct kinds of evidence.
+proof are distinct kinds of evidence. Supplied observations may not satisfy
+all original model equations; a numerical violation alone is not a validated
+counterexample.
 
 See the [elastic rod](verified-elastic-rod.md) for local conservation checks
 combined with other mathematical properties.

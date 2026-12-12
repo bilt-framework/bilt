@@ -96,6 +96,18 @@ Supply values over named axes such as samples, scenarios and routes. Bilt aligns
 
 Bilt also supports directed transforms, conditional equations, Python and JAX execution backends, and a `bilt check .` command for model definitions.
 
+## Experimental preview features
+
+The development version includes opt-in capabilities for:
+
+- **Symbolic differentiation** — derive equations from energy or other physical relationships.
+- **Spatial and network modelling** — describe connectivity using named coordinates, including partially prescribed boundary values.
+- **Mathematical verification** — check conservation, differential identities, signs, symmetry and other properties; search for counterexamples; identify constitutive coefficients and generate bounded dimensionally compatible candidate laws.
+
+These features are disabled by default and may change. Verification is conditional on the supplied model, physical assumptions and supported scalar mathematical fragment; it does not establish complete physical validity.
+
+[Preview feature guide](docs/preview-features/index.md) · [Theory notes for engineers](docs/preview-features/verification-theory.md) · [Engineering examples](docs/preview-features/engineering-verification.md) · [Energy-based elastic rod](docs/preview-features/verified-elastic-rod.md)
+
 ## Where next?
 
 Match the documentation to the installed package: [stable](https://bilt-framework.github.io/bilt/) follows the latest stable release, [preview](https://bilt-framework.github.io/bilt/preview/) is available when a newer release candidate is published, and [development](https://bilt-framework.github.io/bilt/dev/) follows `main`. For older versions, consult the corresponding Git tag. The README on `main` describes development APIs; they may not yet be available in the stable wheel.

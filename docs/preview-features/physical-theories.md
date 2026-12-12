@@ -8,8 +8,8 @@ properties without changing its equations.
 ## Example: Newtonian particle mechanics
 
 The mechanics library relates mass, velocity, kinetic energy and momentum.
-The model below calls velocity `speed`. Its physical meaning, not its field
-name, enables matching.
+The model below calls velocity `speed`. Its quantity kind (physical
+meaning), not its field name, enables matching.
 
 ```python exec="on" source="above"
 from bilt import Implementation, Interface, equation, field, system
@@ -168,8 +168,8 @@ a heat-pump coefficient of performance. These theories do not establish
 the efficiency definition or compute entropy generation from other fields.
 
 The enthalpy identities apply to simple compressible equilibrium states
-with fixed composition. Temperature and pressure use coherent magnitudes
-measured from absolute zero, represented with ordinary scalar quantities
+with fixed composition. Temperature and pressure use coherent magnitudes referenced to absolute
+zero temperature and zero pressure, represented with ordinary scalar quantities
 (e.g. `kelvin`, not affine `absolute_kelvin` annotations). Specific
 quantities share a mass basis. General equations of state, nonlinear
 thermodynamic stability and strict positivity domains are not yet verified.
@@ -205,7 +205,7 @@ implementation, not merely the selected semantic scope, must be a supported
 local polynomial family.
 
 The report retains the theory binding and, when possible, the
-[constitutive identification report](property-declarations.md#constitutive-coefficient-identification).
-The latter separates exact equality solutions from sufficient sign
-certificates and unchecked properties. Neither the binding nor a unique
-equality solution is a guarantee of physical admissibility.
+[constitutive identification report](constitutive-identification.md).
+The report separates exact equality solutions from sufficient sign
+certificates and unchecked properties. See the [theory notes](verification-theory.md)
+for the distinction between identification and physical admissibility.
