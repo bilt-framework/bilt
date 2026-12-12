@@ -270,3 +270,22 @@ The statuses distinguish `equality_inconsistent`,
 failure to satisfy sufficient sign conditions is not proof that no
 physically admissible model exists. Unchecked properties remain unchecked.
 No numerical optimisation or model mutation is performed.
+
+
+### Property independence
+
+`assess_property_independence(report, preview=True)` attributes the exact
+equality constraints to each checked property. For a consistent family
+it returns the sequential rank gain, whether each property is essential
+when all the other properties are retained, and an inclusion-minimal
+subset preserving the entire affine equality solution. Subset entries
+are zero-based indices into `checked_properties`. It is deterministic,
+but does not enumerate all minimal subsets or minimise cardinality.
+
+For the Newtonian example, the energy–momentum identity removes one
+degree of freedom, zero energy at rest adds no constraint within the
+chosen family, and the inertia identity removes the final degree of
+freedom. This is relative to the candidate family, not a claim that the
+zero-energy law is redundant in physics. Sign certificates and unchecked
+properties do not participate in equality-rank analysis. Inconsistent
+families are reported separately; missing provenance produces unknown.

@@ -20,6 +20,7 @@ from ._conservation import (
 )
 from ._identification import ConstitutiveIdentification, identify_constitutive
 from ._properties import PropertyReport, verify_properties
+from ._property_independence import PropertyContribution, PropertyIndependence, assess_property_independence
 from ._theory import TheoryPropertyResult, TheoryReport, verify
 from ._theory_identification import TheoryIdentification, identify_theory
 
@@ -38,6 +39,8 @@ __all__ = [
     "HomogeneousInvariant",
     "InvariantTerm",
     "PointCounterexample",
+    "PropertyContribution",
+    "PropertyIndependence",
     "PropertyReport",
     "PropertyVerification",
     "TheoryIdentification",
@@ -45,6 +48,7 @@ __all__ = [
     "TheoryReport",
     "assess_coefficient_region",
     "assess_expected_conservation",
+    "assess_property_independence",
     "discover_conservation",
     "identify_constitutive",
     "identify_theory",
