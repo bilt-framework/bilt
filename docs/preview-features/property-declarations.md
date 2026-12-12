@@ -245,11 +245,28 @@ requires the corresponding signed affine coefficient to be nonnegative;
 a monomial of unknown sign is conservatively required to have coefficient
 zero. Constraint rows use the equality solution's parameter order and
 end with a constant term. These certificates are sufficient, not generally
-necessary. Their joint feasibility is not solved, and equality degrees of
-freedom are not reduced by them. Unsupported properties remain unchecked.
+necessary. Equality degrees of freedom are not reduced by these certificates alone. Unsupported properties remain unchecked.
 Conservation requires homogeneous dimensions and explicit signed weights;
 exchange symmetry requires equal coordinate dimensions and an admissible
 exchange of the state domain. A unique equality
 solution does not imply physical admissibility. Nonlinear coefficient
 constraints, unsupported model expansions and incomplete equation
 coverage return no equality solution and an explanatory reason.
+
+
+### Joint coefficient region
+
+`assess_coefficient_region(report, preview=True)` combines an existing
+identification report's exact equality solution with its sufficient sign
+constraints. It substitutes the affine family and uses bounded exact
+Fourier–Motzkin elimination to establish feasibility and project the
+region onto each original coefficient. A known endpoint of `None` means
+unbounded, whereas `known=False` means projection was not completed
+within the row budget. The `unique` flag concerns only the certified
+region, not the complete set of physically admissible coefficients.
+
+The statuses distinguish `equality_inconsistent`,
+`certificate_infeasible`, `feasible` and `unknown`. In particular,
+failure to satisfy sufficient sign conditions is not proof that no
+physically admissible model exists. Unchecked properties remain unchecked.
+No numerical optimisation or model mutation is performed.

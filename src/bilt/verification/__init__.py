@@ -10,6 +10,7 @@ from bilt.core._property_verification import PropertyVerification
 from bilt.symbolic._algebra._coefficient_identification import CoefficientSolution
 from bilt.symbolic._algebra._coefficient_sign import CoefficientSignConstraint
 
+from ._coefficient_region import CoefficientBound, CoefficientRegion, assess_coefficient_region
 from ._conservation import (
     ConservationDiscovery,
     ConservationVerification,
@@ -24,6 +25,8 @@ from ._theory_identification import TheoryIdentification, identify_theory
 
 __all__ = [
     "BalanceEvaluation",
+    "CoefficientBound",
+    "CoefficientRegion",
     "CoefficientSignConstraint",
     "CoefficientSolution",
     "ConservationDiscovery",
@@ -40,6 +43,7 @@ __all__ = [
     "TheoryIdentification",
     "TheoryPropertyResult",
     "TheoryReport",
+    "assess_coefficient_region",
     "assess_expected_conservation",
     "discover_conservation",
     "identify_constitutive",
