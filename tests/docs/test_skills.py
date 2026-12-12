@@ -22,8 +22,8 @@ def test_development_skill_checks_match_ci() -> None:
     workflow = (ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
 
     # Compare the checks, not GitHub-specific environment setup or artifact uploads.
-    local_checks = re.findall(r"^ *run ((?:uv |cargo ).+)$", script, flags=re.MULTILINE)
-    ci_checks = re.findall(r"^ +run: ((?:uv |cargo ).+)$", workflow, flags=re.MULTILINE)
+    local_checks = re.findall(r"^ *run ((?:uv |cargo |node ).+)$", script, flags=re.MULTILINE)
+    ci_checks = re.findall(r"^ +run: ((?:uv |cargo |node ).+)$", workflow, flags=re.MULTILINE)
 
     assert ci_checks
     assert local_checks == ci_checks
