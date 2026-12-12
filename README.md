@@ -148,6 +148,16 @@ Choose documentation matching your installed version: [stable](https://bilt-fram
 - [Model checking](https://bilt-framework.github.io/bilt/check/) — check model definitions locally or in CI.
 - [Migration guide](https://bilt-framework.github.io/bilt/dev/getting-started/migrate-0.5/) and [engineering example workspace](packages/examples/README.md).
 
+### Coding-assistant support
+
+The optional [Bilt modelling skill](.agents/skills/bilt/SKILL.md) provides coding assistants with instructions for building models using Bilt's public API.
+
+```sh
+npx skills add bilt-framework/bilt --skill bilt
+```
+
+This installs assistant instructions, not the Python package.
+
 ## Research and project status
 
 Bilt is developed at the [Aviation Impact Accelerator, University of Cambridge](https://aiazero.org/). Research focuses on symbolic and structural analysis of equation-oriented models, mathematical verification, physics-constrained constitutive identification and reusable, reproducible engineering models.
@@ -156,9 +166,10 @@ The API is under active development. Not every equation can be rearranged; coupl
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, figure generation and release procedures. Questions and suggestions are welcome in [issues](https://github.com/bilt-framework/bilt/issues) and [discussions](https://github.com/bilt-framework/bilt/discussions).
+Contributions to the framework, documentation and engineering examples are welcome. Report bugs in [GitHub issues](https://github.com/bilt-framework/bilt/issues) or ask questions and share ideas in [discussions](https://github.com/bilt-framework/bilt/discussions).
 
-Optional coding-assistant skills: [bilt](.agents/skills/bilt/SKILL.md) and [bilt-development](.agents/skills/bilt-development/SKILL.md). Install the user skill with `npx skills add bilt-framework/bilt --skill bilt`. Skills provide assistant instructions, not the Python package.
+See the [contributing guide](CONTRIBUTING.md) for development setup and repository conventions.
 
+## Maintainers and licence
 
-Maintained by [James Emberton](https://github.com/j-emberton) and [Sam Brockie](https://github.com/brocksam). [MIT license](LICENSE).
+Maintained by [James Emberton](https://github.com/j-emberton) and [Sam Brockie](https://github.com/brocksam). Released under the [MIT licence](LICENSE).
