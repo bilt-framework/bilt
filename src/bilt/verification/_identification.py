@@ -219,7 +219,8 @@ def identify_constitutive(  # noqa: PLR0913
     except (BiltError, PolynomialAnalysisError, NotImplementedError) as error:
         return ConstitutiveIdentification(None, unchecked_properties=requested, reason=str(error))
     dimensions = {
-        name: declaration.dimensionality for name, declaration in implementation.system.__bilt_port_declarations__.items()
+        name: declaration.dimensionality
+        for name, declaration in implementation.system.__bilt_port_declarations__.items()
     }
     return _identify_family(dimensions, family, requested, parameters, independent, signs)
 
