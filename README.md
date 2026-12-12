@@ -106,7 +106,7 @@ The development version includes opt-in capabilities for:
 
 These features are disabled by default and may change. Verification is conditional on the supplied model, physical assumptions and supported scalar mathematical fragment; it does not establish complete physical validity.
 
-[Preview feature guide](https://bilt-framework.github.io/bilt/dev/preview-features/) · [Theory notes for engineers](https://bilt-framework.github.io/bilt/dev/preview-features/verification-theory/) · [Engineering examples](https://bilt-framework.github.io/bilt/dev/preview-features/engineering-verification/) · [Energy-based elastic rod](https://bilt-framework.github.io/bilt/dev/preview-features/verified-elastic-rod/)
+[Preview feature guide](https://bilt-framework.github.io/bilt/dev/preview-features/) · [Engineering theory notes](https://bilt-framework.github.io/bilt/dev/preview-features/verification-theory/) · [Computer science and implementation notes](https://bilt-framework.github.io/bilt/dev/preview-features/verification-implementation/) · [Engineering examples](https://bilt-framework.github.io/bilt/dev/preview-features/engineering-verification/) · [Energy-based elastic rod](https://bilt-framework.github.io/bilt/dev/preview-features/verified-elastic-rod/)
 
 ## Where next?
 

@@ -106,7 +106,7 @@ Bilt finds exact rational combinations of equation residuals (left minus
 right) of the same physical dimension. The returned weights are a proof
 certificate. The modeller selects the boundary and physical signs; discovery
 alone does not identify physical conservation laws. See the
-[theory notes](verification-theory.md#3-conservation-by-linear-algebra).
+[theory notes](verification-conservation.md).
 
 ## Supported cases and limitations
 
