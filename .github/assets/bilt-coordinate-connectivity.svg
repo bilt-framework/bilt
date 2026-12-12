@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="320" viewBox="0 0 600 320" role="img" aria-labelledby="title description">
+<title id="title">Named coordinates connect neighbouring rod cells</title>
+<desc id="description">A three-cell one-dimensional elastic rod has four displacement nodes. Coordinate connectivity maps each cell to its left and right nodes; extension is the difference of their displacements. The left boundary displacement is prescribed and the right boundary force is applied.</desc>
+<rect width="600" height="320" fill="#273137"/>
+<text x="300" y="37" font-family="Arial, Helvetica, sans-serif" font-size="27" fill="#DDE5DF" text-anchor="middle">Three-cell elastic rod</text>
+<line x1="50" y1="78" x2="50" y2="155" stroke="#DDE5DF" stroke-width="3"/>
+<rect x="68" y="103" width="144" height="30" fill="#303E40" stroke="#536163" stroke-width="1"/>
+<rect x="212" y="103" width="144" height="30" fill="#303E40" stroke="#536163" stroke-width="1"/>
+<rect x="356" y="103" width="144" height="30" fill="#303E40" stroke="#536163" stroke-width="1"/>
+<line x1="500" y1="118" x2="550" y2="118" stroke="#93C2B2" stroke-width="2.5"/>
+<path d="M540 111 L550 118 L540 125" fill="none" stroke="#93C2B2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="566" y="125" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="27" fill="#DDE5DF" text-anchor="middle">F</text>
+<circle cx="68" cy="118" r="5" fill="#93C2B2"/>
+<text x="68" y="83" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="27" fill="#DDE5DF" text-anchor="middle">u₀</text>
+<circle cx="212" cy="118" r="5" fill="#93C2B2"/>
+<text x="212" y="83" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="27" fill="#DDE5DF" text-anchor="middle">u₁</text>
+<circle cx="356" cy="118" r="5" fill="#93C2B2"/>
+<text x="356" y="83" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="27" fill="#DDE5DF" text-anchor="middle">u₂</text>
+<circle cx="500" cy="118" r="5" fill="#93C2B2"/>
+<text x="500" y="83" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="27" fill="#DDE5DF" text-anchor="middle">u₃</text>
+<text x="140" y="161" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#DDE5DF" text-anchor="middle">cell 0</text>
+<text x="284" y="161" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#DDE5DF" text-anchor="middle">cell 1</text>
+<text x="428" y="161" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#DDE5DF" text-anchor="middle">cell 2</text>
+<line x1="26" y1="182" x2="574" y2="182" stroke="#536163" stroke-width="2"/>
+<text x="300" y="222" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="34" fill="#93C2B2" text-anchor="middle">Δuᵢ = uᵢ₊₁ − uᵢ</text>
+<text x="300" y="263" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="27" fill="#DDE5DF" text-anchor="middle">left: i    right: i + 1</text>
+<text x="300" y="304" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#A9B8B2" text-anchor="middle">Prescribed u₀ · applied force F</text>
+</svg>

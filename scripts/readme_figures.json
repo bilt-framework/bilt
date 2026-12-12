@@ -10,780 +10,1020 @@
   "diagrams": [
     {
       "name": "bilt-multiple-questions.svg",
-      "width": 960,
-      "height": 274,
+      "width": 600,
+      "height": 320,
       "title": "One relationship, three ways to evaluate it",
       "description": "An energy balance equation defines output energy as input energy multiplied by efficiency. The equation is solved in forward, inverse and parameter-identification directions, depending on which variables are known.",
       "operations": [
         [
           "text",
-          42,
-          39,
-          "Energy balance",
-          16,
+          300,
+          53,
+          "Eₒᵤₜ = η Eᵢₙ",
+          40,
+          "math",
+          "middle"
+        ],
+        [
+          "line",
+          26,
+          77,
+          574,
+          77,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          30,
+          111,
+          "Known",
+          23,
           "muted",
           "start"
         ],
         [
           "text",
-          480,
-          91,
-          "Eₒᵤₜ = η Eᵢₙ",
+          570,
+          111,
+          "Calculated",
+          23,
+          "muted",
+          "end"
+        ],
+        [
+          "text",
+          30,
+          157,
+          "Eᵢₙ = 100,  η = 0.4",
+          27,
+          "math",
+          "start"
+        ],
+        [
+          "line",
+          319,
+          148,
+          370,
+          148,
+          "accent",
+          2.5
+        ],
+        [
+          "path",
+          "M360 141 L370 148 L360 155",
+          "accent",
+          2.5
+        ],
+        [
+          "text",
+          570,
+          157,
+          "Eₒᵤₜ = 40",
+          30,
+          "result",
+          "end"
+        ],
+        [
+          "line",
+          26,
+          176,
+          574,
+          176,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          30,
+          210,
+          "Eₒᵤₜ = 40,  η = 0.4",
+          27,
+          "math",
+          "start"
+        ],
+        [
+          "line",
+          319,
+          201,
+          370,
+          201,
+          "accent",
+          2.5
+        ],
+        [
+          "path",
+          "M360 194 L370 201 L360 208",
+          "accent",
+          2.5
+        ],
+        [
+          "text",
+          570,
+          210,
+          "Eᵢₙ = 100",
+          30,
+          "result",
+          "end"
+        ],
+        [
+          "line",
+          26,
+          229,
+          574,
+          229,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          30,
+          263,
+          "Eᵢₙ = 100,  Eₒᵤₜ = 36",
+          26,
+          "math",
+          "start"
+        ],
+        [
+          "line",
+          319,
+          254,
+          370,
+          254,
+          "accent",
+          2.5
+        ],
+        [
+          "path",
+          "M360 247 L370 254 L360 261",
+          "accent",
+          2.5
+        ],
+        [
+          "text",
+          570,
+          263,
+          "η = 0.36",
+          30,
+          "result",
+          "end"
+        ],
+        [
+          "text",
+          300,
+          301,
+          "Forward · inverse · parameter identification",
+          22,
+          "muted",
+          "middle"
+        ]
+      ]
+    },
+    {
+      "name": "bilt-systems-of-systems.svg",
+      "width": 600,
+      "height": 320,
+      "title": "Reusable systems and coupled equations",
+      "description": "Two spring subsystems are connected by parent equations. When total extension is known, force and component extensions form a coupled linear block crossing both subsystem boundaries.",
+      "operations": [
+        [
+          "rect",
+          24,
+          24,
+          552,
+          130,
+          "boundary"
+        ],
+        [
+          "text",
+          300,
+          52,
+          "Two springs in series",
+          27,
+          "body",
+          "middle"
+        ],
+        [
+          "line",
+          50,
+          75,
+          50,
+          118,
+          "ink",
+          3
+        ],
+        [
+          "line",
+          50,
+          96,
+          74,
+          96,
+          "ink",
+          2
+        ],
+        [
+          "spring",
+          74,
+          284,
+          96,
+          "ink"
+        ],
+        [
+          "circle",
+          284,
+          96,
+          4,
+          "ink"
+        ],
+        [
+          "spring",
+          284,
+          494,
+          96,
+          "ink"
+        ],
+        [
+          "line",
+          494,
+          96,
+          549,
+          96,
+          "accent",
+          2.5
+        ],
+        [
+          "path",
+          "M539 89 L549 96 L539 103",
+          "accent",
+          2.5
+        ],
+        [
+          "text",
+          179,
+          137,
+          "F = k₁x₁",
+          29,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          389,
+          137,
+          "F = k₂x₂",
+          29,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          193,
+          "x₁ + x₂ = 0.1 m",
           31,
           "math",
           "middle"
         ],
         [
           "text",
-          42,
-          157,
-          "Forward",
-          13,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          42,
-          195,
-          "Eᵢₙ = 100     η = 0.4",
-          18,
-          "math",
-          "start"
-        ],
-        [
-          "line",
-          42,
-          214,
-          310,
-          214,
-          "rule",
-          0.85
-        ],
-        [
-          "text",
-          42,
-          246,
-          "Eₒᵤₜ = 40",
-          23,
-          "result",
-          "start"
-        ],
-        [
-          "text",
-          349,
-          157,
-          "Inverse",
-          13,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          349,
-          195,
-          "Eₒᵤₜ = 40     η = 0.4",
-          18,
-          "math",
-          "start"
-        ],
-        [
-          "line",
-          349,
-          214,
-          617,
-          214,
-          "rule",
-          0.85
-        ],
-        [
-          "text",
-          349,
-          246,
-          "Eᵢₙ = 100",
-          23,
-          "result",
-          "start"
-        ],
-        [
-          "text",
-          656,
-          157,
-          "Parameter identification",
-          13,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          656,
-          195,
-          "Eᵢₙ = 100     Eₒᵤₜ = 36",
-          18,
-          "math",
-          "start"
-        ],
-        [
-          "line",
-          656,
-          214,
-          924,
-          214,
-          "rule",
-          0.85
-        ],
-        [
-          "text",
-          656,
-          246,
-          "η = 0.36",
-          23,
-          "result",
-          "start"
-        ]
-      ]
-    },
-    {
-      "name": "bilt-systems-of-systems.svg",
-      "width": 960,
-      "height": 424,
-      "title": "Reusable systems and coupled equations",
-      "description": "Two spring subsystems are connected by parent equations. When total extension is known, force and component extensions form a coupled linear block crossing both subsystem boundaries.",
-      "operations": [
-        [
-          "rect",
-          44,
-          66,
-          866,
-          164,
-          "boundary"
-        ],
-        [
-          "text",
-          53,
-          57,
-          "DoubleSpring",
-          14,
-          "muted",
-          "start"
-        ],
-        [
-          "line",
-          97,
-          83,
-          109,
-          95,
-          "rule",
-          1
-        ],
-        [
-          "line",
-          97,
-          98,
-          109,
-          110,
-          "rule",
-          1
-        ],
-        [
-          "line",
-          97,
-          113,
-          109,
-          125,
-          "rule",
-          1
-        ],
-        [
-          "line",
-          97,
-          128,
-          109,
-          140,
-          "rule",
-          1
-        ],
-        [
-          "line",
-          97,
-          143,
-          109,
-          155,
-          "rule",
-          1
-        ],
-        [
-          "line",
-          97,
-          158,
-          109,
-          170,
-          "rule",
-          1
-        ],
-        [
-          "line",
-          111,
-          89,
-          111,
-          174,
-          "ink",
-          1.65
-        ],
-        [
-          "line",
-          111,
-          132,
-          164,
-          132,
-          "ink",
-          1.65
-        ],
-        [
-          "spring",
-          164,
-          361,
-          132,
-          "ink"
-        ],
-        [
-          "circle",
-          361,
-          132,
-          4.5,
-          "ink"
-        ],
-        [
-          "spring",
-          361,
-          566,
-          132,
-          "ink"
-        ],
-        [
-          "line",
-          566,
-          132,
-          704,
-          132,
-          "ink",
-          1.65
-        ],
-        [
-          "path",
-          "M704 132 L688 125 M704 132 L688 139",
-          "accent",
-          1.85
-        ],
-        [
-          "text",
-          264,
-          104,
-          "Spring 1",
-          16,
-          "body",
-          "middle"
-        ],
-        [
-          "text",
-          463,
-          104,
-          "Spring 2",
-          16,
-          "body",
-          "middle"
-        ],
-        [
-          "text",
-          265,
-          166,
-          "F = k₁x₁",
-          18,
-          "math",
-          "middle"
-        ],
-        [
-          "text",
-          463,
-          166,
-          "F = k₂x₂",
-          18,
-          "math",
-          "middle"
-        ],
-        [
-          "text",
-          724,
-          136,
-          "F",
-          19,
-          "math",
-          "start"
-        ],
-        [
-          "text",
-          843,
-          109,
-          "xₜ = x₁ + x₂",
-          18,
+          300,
+          227,
+          "k₁ = 100,  k₂ = 300 N/m",
+          25,
           "math",
           "middle"
         ],
         [
           "line",
-          35,
+          26,
           243,
-          925,
+          574,
           243,
           "rule",
-          0.85
+          2
         ],
         [
           "text",
-          36,
-          270,
-          "Known",
-          12,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          270,
-          270,
-          "Coupled block",
-          12,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          699,
-          270,
-          "Result",
-          12,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          36,
-          302,
-          "k₁ = 100 N/m",
-          16,
-          "math",
-          "start"
-        ],
-        [
-          "text",
-          36,
-          329,
-          "k₂ = 300 N/m",
-          16,
-          "math",
-          "start"
-        ],
-        [
-          "text",
-          36,
-          356,
-          "xₜ = 0.1 m",
-          16,
-          "math",
-          "start"
-        ],
-        [
-          "rect",
-          264,
-          284,
-          388,
-          114,
-          "tint"
-        ],
-        [
-          "text",
-          282,
-          313,
-          "F = k₁x₁ = k₂x₂",
-          22,
-          "math",
-          "start"
-        ],
-        [
-          "text",
-          282,
-          347,
-          "x₁ + x₂ = xₜ",
-          22,
-          "math",
-          "start"
-        ],
-        [
-          "text",
-          704,
-          304,
+          300,
+          277,
           "F = 7.5 N",
-          19,
+          32,
           "result",
-          "start"
+          "middle"
         ],
         [
           "text",
-          704,
-          337,
-          "x₁ = 0.075 m",
-          17,
+          300,
+          307,
+          "x₁ = 0.075 m,  x₂ = 0.025 m",
+          24,
           "math",
-          "start"
-        ],
-        [
-          "text",
-          704,
-          366,
-          "x₂ = 0.025 m",
-          17,
-          "math",
-          "start"
-        ],
-        [
-          "line",
-          220,
-          339,
-          249,
-          339,
-          "accent",
-          2
-        ],
-        [
-          "path",
-          "M243 334 L249 339 L243 344",
-          "accent",
-          2
-        ],
-        [
-          "line",
-          659,
-          339,
-          689,
-          339,
-          "accent",
-          2
-        ],
-        [
-          "path",
-          "M683 334 L689 339 L683 344",
-          "accent",
-          2
+          "middle"
         ]
       ]
     },
     {
       "name": "bilt-dimensional-analysis.svg",
-      "width": 960,
-      "height": 278,
+      "width": 600,
+      "height": 320,
       "title": "Unit conversion and dimensional checks",
       "description": "A speed of 36 kilometres per hour converts to 10 metres per second. Multiplying by five seconds gives 50 metres. The lower comparison shows a dimensionally valid equation and an invalid addition of speed and time.",
       "operations": [
         [
           "text",
-          45,
+          300,
+          51,
+          "36 km/h = 10 m/s",
           38,
-          "Unit conversion",
-          16,
-          "muted",
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          96,
+          "10 m/s × 5 s = 50 m",
+          32,
+          "result",
+          "middle"
+        ],
+        [
+          "line",
+          26,
+          124,
+          574,
+          124,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          30,
+          161,
+          "Valid",
+          25,
+          "accent",
           "start"
         ],
         [
           "text",
-          480,
-          88,
-          "36 km/h = 10 m/s",
+          570,
+          161,
+          "Invalid",
+          25,
+          "muted",
+          "end"
+        ],
+        [
+          "text",
+          150,
+          209,
+          "[L T⁻¹] × [T]",
+          29,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          450,
+          209,
+          "[L T⁻¹] + [T]",
+          29,
+          "math",
+          "middle"
+        ],
+        [
+          "line",
+          300,
+          146,
+          300,
+          280,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          150,
+          254,
+          "[L]",
+          37,
+          "result",
+          "middle"
+        ],
+        [
+          "text",
+          450,
+          254,
+          "Not additive",
+          25,
+          "body",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          304,
+          "Dimension checks precede evaluation",
+          23,
+          "muted",
+          "middle"
+        ]
+      ]
+    },
+    {
+      "name": "bilt-uncertainty-propagation.svg",
+      "width": 600,
+      "height": 320,
+      "title": "Uncertainty propagation through an inverse relationship",
+      "description": "For a fixed route with input energy 100, normally distributed output energy with mean 36 and standard deviation 2 propagates to efficiency with mean 0.36 and standard deviation 0.02. Named axes align route inputs with sample-by-route output energies. This is propagation, not statistical fitting.",
+      "operations": [
+        [
+          "text",
+          300,
+          35,
+          "η = Eₒᵤₜ / Eᵢₙ",
+          33,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          65,
+          "Eᵢₙ = 100 (fixed route)",
+          23,
+          "muted",
+          "middle"
+        ],
+        [
+          "text",
+          131,
+          97,
+          "Eₒᵤₜ ~ N(36, 2²)",
+          26,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          470,
+          97,
+          "η ~ N(0.36, 0.02²)",
+          25,
+          "math",
+          "middle"
+        ],
+        [
+          "line",
+          41,
+          203,
+          221,
+          203,
+          "ink",
+          2
+        ],
+        [
+          "line",
+          380,
+          203,
+          560,
+          203,
+          "ink",
+          2
+        ],
+        [
+          "normal",
+          41,
+          221,
+          202,
+          82,
+          "muted"
+        ],
+        [
+          "normal",
+          380,
+          560,
+          202,
+          82,
+          "accent"
+        ],
+        [
+          "line",
+          244,
+          161,
+          356,
+          161,
+          "accent",
+          2.5
+        ],
+        [
+          "path",
+          "M346 154 L356 161 L346 168",
+          "accent",
+          2.5
+        ],
+        [
+          "text",
+          131,
+          229,
+          "36",
+          23,
+          "muted",
+          "middle"
+        ],
+        [
+          "text",
+          470,
+          229,
+          "0.36",
+          23,
+          "accent",
+          "middle"
+        ],
+        [
+          "line",
+          26,
+          245,
+          574,
+          245,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          300,
+          274,
+          "Named-axis alignment",
+          23,
+          "muted",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          306,
+          "(sample, route) / (route) → (sample, route)",
+          22,
+          "math",
+          "middle"
+        ]
+      ]
+    },
+    {
+      "name": "bilt-mathematical-verification.svg",
+      "width": 900,
+      "height": 230,
+      "title": "Dimensional consistency is not physical correctness",
+      "description": "The incorrect kinetic energy E equals m v squared and momentum p equals m v have consistent dimensions, but differentiation gives twice the expected momentum. The independent energy-momentum identity detects the missing factor of one half.",
+      "operations": [
+        [
+          "text",
+          150,
+          37,
+          "Dimensionally valid",
+          25,
+          "body",
+          "middle"
+        ],
+        [
+          "text",
+          450,
+          37,
+          "Independent identity",
+          25,
+          "body",
+          "middle"
+        ],
+        [
+          "text",
+          750,
+          37,
+          "Corrected law",
+          25,
+          "body",
+          "middle"
+        ],
+        [
+          "text",
+          150,
+          97,
+          "E = mv²",
+          38,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          150,
+          140,
+          "p = mv",
+          32,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          450,
+          97,
+          "∂E/∂v = p",
+          38,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          450,
+          140,
+          "2mv ≠ mv",
+          32,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          750,
+          97,
+          "E = ½mv²",
+          38,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          750,
+          140,
+          "∂E/∂v = mv",
+          31,
+          "math",
+          "middle"
+        ],
+        [
+          "line",
+          300,
+          24,
+          300,
+          188,
+          "rule",
+          2
+        ],
+        [
+          "line",
+          600,
+          24,
+          600,
+          188,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          150,
+          183,
+          "Units agree",
+          25,
+          "accent",
+          "middle"
+        ],
+        [
+          "text",
+          450,
+          183,
+          "Symbolic mismatch",
+          25,
+          "body",
+          "middle"
+        ],
+        [
+          "text",
+          750,
+          183,
+          "Identity proven",
+          25,
+          "accent",
+          "middle"
+        ],
+        [
+          "text",
+          450,
+          217,
+          "Newtonian mechanics, fixed mass",
+          21,
+          "muted",
+          "middle"
+        ]
+      ]
+    },
+    {
+      "name": "bilt-symbolic-differentiation.svg",
+      "width": 600,
+      "height": 320,
+      "title": "Derive spring force and tangent stiffness from energy",
+      "description": "The stored energy of a linear elastic spring is one half stiffness times extension squared. Symbolic differentiation with respect to extension at fixed stiffness gives tensile force and a second derivative gives tangent stiffness.",
+      "operations": [
+        [
+          "text",
+          300,
+          38,
+          "Stored elastic energy",
+          25,
+          "muted",
+          "middle"
+        ],
+        [
+          "line",
+          80,
+          73,
+          80,
+          136,
+          "ink",
+          3
+        ],
+        [
+          "line",
+          80,
+          105,
+          100,
+          105,
+          "ink",
+          2
+        ],
+        [
+          "spring",
+          100,
+          390,
+          105,
+          "ink"
+        ],
+        [
+          "line",
+          390,
+          105,
+          485,
+          105,
+          "accent",
+          2.5
+        ],
+        [
+          "path",
+          "M475 98 L485 105 L475 112",
+          "accent",
+          2.5
+        ],
+        [
+          "text",
+          514,
+          112,
+          "F",
+          28,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          161,
+          "U = ½kx²",
+          36,
+          "math",
+          "middle"
+        ],
+        [
+          "line",
+          26,
+          180,
+          574,
+          180,
+          "rule",
+          2
+        ],
+        [
+          "text",
+          300,
+          216,
+          "F = ∂U/∂x = kx",
+          34,
+          "result",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          261,
+          "∂F/∂x = k",
+          33,
+          "math",
+          "middle"
+        ],
+        [
+          "text",
+          300,
+          304,
+          "Differentiate at fixed stiffness k",
+          23,
+          "muted",
+          "middle"
+        ]
+      ]
+    },
+    {
+      "name": "bilt-coordinate-connectivity.svg",
+      "width": 600,
+      "height": 320,
+      "title": "Named coordinates connect neighbouring rod cells",
+      "description": "A three-cell one-dimensional elastic rod has four displacement nodes. Coordinate connectivity maps each cell to its left and right nodes; extension is the difference of their displacements. The left boundary displacement is prescribed and the right boundary force is applied.",
+      "operations": [
+        [
+          "text",
+          300,
+          37,
+          "Three-cell elastic rod",
+          27,
+          "body",
+          "middle"
+        ],
+        [
+          "line",
+          50,
+          78,
+          50,
+          155,
+          "ink",
+          3
+        ],
+        [
+          "rect",
+          68,
+          103,
+          144,
+          30,
+          "tint"
+        ],
+        [
+          "rect",
+          212,
+          103,
+          144,
+          30,
+          "tint"
+        ],
+        [
+          "rect",
+          356,
+          103,
+          144,
+          30,
+          "tint"
+        ],
+        [
+          "line",
+          500,
+          118,
+          550,
+          118,
+          "accent",
+          2.5
+        ],
+        [
+          "path",
+          "M540 111 L550 118 L540 125",
+          "accent",
+          2.5
+        ],
+        [
+          "text",
+          566,
+          125,
+          "F",
+          27,
+          "math",
+          "middle"
+        ],
+        [
+          "circle",
+          68,
+          118,
+          5,
+          "accent"
+        ],
+        [
+          "text",
+          68,
+          83,
+          "u₀",
+          27,
+          "math",
+          "middle"
+        ],
+        [
+          "circle",
+          212,
+          118,
+          5,
+          "accent"
+        ],
+        [
+          "text",
+          212,
+          83,
+          "u₁",
+          27,
+          "math",
+          "middle"
+        ],
+        [
+          "circle",
+          356,
+          118,
+          5,
+          "accent"
+        ],
+        [
+          "text",
+          356,
+          83,
+          "u₂",
+          27,
+          "math",
+          "middle"
+        ],
+        [
+          "circle",
+          500,
+          118,
+          5,
+          "accent"
+        ],
+        [
+          "text",
+          500,
+          83,
+          "u₃",
           27,
           "math",
           "middle"
         ],
         [
           "text",
-          480,
-          126,
-          "10 m/s × 5 s = 50 m",
+          140,
+          161,
+          "cell 0",
           23,
-          "math",
+          "body",
           "middle"
         ],
         [
           "text",
-          45,
-          171,
-          "Dimensional checks",
-          16,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          45,
-          199,
-          "Valid",
-          12,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          509,
-          199,
-          "Invalid",
-          12,
-          "muted",
-          "start"
-        ],
-        [
-          "text",
-          45,
-          242,
-          "[L T⁻¹] × [T] = [L]",
+          284,
+          161,
+          "cell 1",
           23,
-          "math",
-          "start"
+          "body",
+          "middle"
         ],
         [
           "text",
-          509,
-          242,
-          "[L T⁻¹] + [T] ≠ [L]",
+          428,
+          161,
+          "cell 2",
           23,
-          "math",
-          "start"
+          "body",
+          "middle"
         ],
         [
           "line",
-          479,
-          190,
-          479,
-          258,
+          26,
+          182,
+          574,
+          182,
           "rule",
-          0.85
-        ]
-      ]
-    },
-    {
-      "name": "bilt-uncertainty-propagation.svg",
-      "width": 960,
-      "height": 278,
-      "title": "Uncertainty propagation through an inverse relationship",
-      "description": "With input energy held at 100, a distribution of output-energy measurements maps through the inverse equation to a distribution of efficiency. The first curve is muted; inferred efficiency is teal. This is uncertainty propagation, not statistical fitting.",
-      "operations": [
-        [
-          "text",
-          58,
-          36,
-          "Uncertainty propagation",
-          16,
-          "muted",
-          "start"
+          2
         ],
         [
           "text",
-          58,
-          69,
-          "Output energy",
-          16,
-          "body",
-          "start"
-        ],
-        [
-          "text",
-          585,
-          69,
-          "Efficiency",
-          16,
-          "body",
-          "start"
-        ],
-        [
-          "text",
-          58,
-          92,
-          "Eₒᵤₜ ~ N(36, 2²)",
-          17,
-          "math",
-          "start"
-        ],
-        [
-          "text",
-          585,
-          92,
-          "η ~ N(0.36, 0.02²)",
-          17,
-          "math",
-          "start"
-        ],
-        [
-          "line",
-          58,
-          236,
-          399,
-          236,
-          "ink",
-          1
-        ],
-        [
-          "line",
-          585,
-          236,
-          926,
-          236,
-          "ink",
-          1
-        ],
-        [
-          "line",
-          59,
-          235,
-          59,
-          241,
-          "ink",
-          1
-        ],
-        [
-          "text",
-          59,
-          260,
-          "30",
-          12,
-          "muted",
-          "start"
-        ],
-        [
-          "line",
-          230,
-          235,
-          230,
-          241,
-          "ink",
-          1
-        ],
-        [
-          "text",
-          230,
-          260,
-          "36",
-          12,
-          "muted",
+          300,
+          222,
+          "Δuᵢ = uᵢ₊₁ − uᵢ",
+          34,
+          "result",
           "middle"
         ],
         [
-          "line",
-          385,
-          235,
-          385,
-          241,
-          "ink",
-          1
-        ],
-        [
           "text",
-          385,
-          260,
-          "42",
-          12,
-          "muted",
-          "middle"
-        ],
-        [
-          "line",
-          585,
-          235,
-          585,
-          241,
-          "ink",
-          1
-        ],
-        [
-          "text",
-          585,
-          260,
-          "0.30",
-          12,
-          "muted",
-          "start"
-        ],
-        [
-          "line",
-          758,
-          235,
-          758,
-          241,
-          "ink",
-          1
-        ],
-        [
-          "text",
-          758,
-          260,
-          "0.36",
-          12,
-          "muted",
-          "middle"
-        ],
-        [
-          "line",
-          907,
-          235,
-          907,
-          241,
-          "ink",
-          1
-        ],
-        [
-          "text",
-          907,
-          260,
-          "0.42",
-          12,
-          "muted",
-          "middle"
-        ],
-        [
-          "normal",
-          59,
-          399,
-          235,
-          94,
-          "muted"
-        ],
-        [
-          "normal",
-          585,
-          925,
-          235,
-          94,
-          "accent"
-        ],
-        [
-          "text",
-          480,
-          145,
-          "η = Eₒᵤₜ / Eᵢₙ",
-          17,
+          300,
+          263,
+          "left: i    right: i + 1",
+          27,
           "math",
           "middle"
         ],
         [
-          "line",
-          405,
-          174,
-          560,
-          174,
-          "accent",
-          1.7
-        ],
-        [
-          "path",
-          "M554 169 L560 174 L554 179",
-          "accent",
-          1.7
+          "text",
+          300,
+          304,
+          "Prescribed u₀ · applied force F",
+          23,
+          "muted",
+          "middle"
         ]
       ]
     }

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="320" viewBox="0 0 600 320" role="img" aria-labelledby="title description">
+<title id="title">Derive spring force and tangent stiffness from energy</title>
+<desc id="description">The stored energy of a linear elastic spring is one half stiffness times extension squared. Symbolic differentiation with respect to extension at fixed stiffness gives tensile force and a second derivative gives tangent stiffness.</desc>
+<rect width="600" height="320" fill="#273137"/>
+<text x="300" y="38" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#A9B8B2" text-anchor="middle">Stored elastic energy</text>
+<line x1="80" y1="73" x2="80" y2="136" stroke="#DDE5DF" stroke-width="3"/>
+<line x1="80" y1="105" x2="100" y2="105" stroke="#DDE5DF" stroke-width="2"/>
+<path d="M100.0 105.0 L117.0 105.0 L117.0 93.0 L133.0 117.0 L149.0 93.0 L165.0 117.0 L181.0 93.0 L197.0 117.0 L213.0 93.0 L229.0 117.0 L245.0 93.0 L261.0 117.0 L277.0 93.0 L293.0 117.0 L309.0 93.0 L325.0 117.0 L341.0 93.0 L357.0 117.0 L373.0 93.0 L373.0 105.0 L390.0 105.0" fill="none" stroke="#DDE5DF" stroke-width="1.8" stroke-linejoin="round"/>
+<line x1="390" y1="105" x2="485" y2="105" stroke="#93C2B2" stroke-width="2.5"/>
+<path d="M475 98 L485 105 L475 112" fill="none" stroke="#93C2B2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="514" y="112" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="28" fill="#DDE5DF" text-anchor="middle">F</text>
+<text x="300" y="161" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="36" fill="#DDE5DF" text-anchor="middle">U = ½kx²</text>
+<line x1="26" y1="180" x2="574" y2="180" stroke="#536163" stroke-width="2"/>
+<text x="300" y="216" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="34" fill="#93C2B2" text-anchor="middle">F = ∂U/∂x = kx</text>
+<text x="300" y="261" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="33" fill="#DDE5DF" text-anchor="middle">∂F/∂x = k</text>
+<text x="300" y="304" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#A9B8B2" text-anchor="middle">Differentiate at fixed stiffness k</text>
+</svg>

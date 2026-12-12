@@ -1,0 +1,31 @@
+# Contributing to Bilt
+
+Questions and suggestions are welcome in [issues](https://github.com/bilt-framework/bilt/issues) and [discussions](https://github.com/bilt-framework/bilt/discussions).
+
+## Development setup
+
+```sh
+git clone https://github.com/bilt-framework/bilt.git
+cd bilt
+uv sync --locked --all-extras --all-groups
+```
+
+For an existing checkout, update the remote with `git remote set-url origin https://github.com/bilt-framework/bilt.git`.
+
+Run `uv run pytest` for the test suite and consult the [developer skill](.agents/skills/bilt-development/SKILL.md) for repository conventions. Keep experimental features and documentation explicitly separated from stable APIs.
+
+## README figures
+
+The README figures are generated from [`scripts/readme_figures.json`](scripts/readme_figures.json) with [`scripts/generate_readme_svgs.py`](scripts/generate_readme_svgs.py). Run `python scripts/generate_readme_svgs.py --check` to verify them.
+
+## Publishing a release (maintainers)
+
+Update the package version, merge the release changes to `main`, and push the matching Git tag (for example `0.5.1` or `0.6.0rc1`). Do not manually publish a GitHub release before the wheel workflow runs. A draft with custom release notes may be prepared in advance.
+
+The release workflow builds and smoke-tests wheels on all four supported platforms, attaches the complete immutable wheel set to a draft, then publishes it. It automatically deploys the documentation and package index, verifies the exact version can be installed from that public index on all four platforms, and only then promotes a new stable release to the GitHub Latest badge. Wait for the release workflow to succeed before announcing the release. Public release assets must be accessible before the index can be verified, so the release may be visible before verification finishes.
+
+To retry publication or repair an existing published release, dispatch the **release wheels** workflow from `main` with the existing tag. Existing assets are never overwritten; identical assets are reused.
+
+```sh
+gh workflow run release-wheels.yml --ref main --field tag=0.5.1
+```

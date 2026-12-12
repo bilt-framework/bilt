@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="230" viewBox="0 0 900 230" role="img" aria-labelledby="title description">
+<title id="title">Dimensional consistency is not physical correctness</title>
+<desc id="description">The incorrect kinetic energy E equals m v squared and momentum p equals m v have consistent dimensions, but differentiation gives twice the expected momentum. The independent energy-momentum identity detects the missing factor of one half.</desc>
+<rect width="900" height="230" fill="#273137"/>
+<text x="150" y="37" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#DDE5DF" text-anchor="middle">Dimensionally valid</text>
+<text x="450" y="37" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#DDE5DF" text-anchor="middle">Independent identity</text>
+<text x="750" y="37" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#DDE5DF" text-anchor="middle">Corrected law</text>
+<text x="150" y="97" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="38" fill="#DDE5DF" text-anchor="middle">E = mv²</text>
+<text x="150" y="140" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="32" fill="#DDE5DF" text-anchor="middle">p = mv</text>
+<text x="450" y="97" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="38" fill="#DDE5DF" text-anchor="middle">∂E/∂v = p</text>
+<text x="450" y="140" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="32" fill="#DDE5DF" text-anchor="middle">2mv ≠ mv</text>
+<text x="750" y="97" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="38" fill="#DDE5DF" text-anchor="middle">E = ½mv²</text>
+<text x="750" y="140" font-family="STIX Two Math, Cambria Math, Georgia, serif" font-size="31" fill="#DDE5DF" text-anchor="middle">∂E/∂v = mv</text>
+<line x1="300" y1="24" x2="300" y2="188" stroke="#536163" stroke-width="2"/>
+<line x1="600" y1="24" x2="600" y2="188" stroke="#536163" stroke-width="2"/>
+<text x="150" y="183" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#93C2B2" text-anchor="middle">Units agree</text>
+<text x="450" y="183" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#DDE5DF" text-anchor="middle">Symbolic mismatch</text>
+<text x="750" y="183" font-family="Arial, Helvetica, sans-serif" font-size="25" fill="#93C2B2" text-anchor="middle">Identity proven</text>
+<text x="450" y="217" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#A9B8B2" text-anchor="middle">Newtonian mechanics, fixed mass</text>
+</svg>
