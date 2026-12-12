@@ -9,6 +9,8 @@ Bilt is a Python framework for scientific and engineering models built from equa
 
 Rather than prescribing a calculation sequence, Bilt analyses the mathematical structure of a model to plan supported computations. The same approach underpins composition, dimensional checking and experimental mathematical verification.
 
+[Read about Bilt's modelling philosophy](https://bilt-framework.github.io/bilt/guide/modelling-philosophy/).
+
 ## Quick start
 
 Bilt requires **Python 3.15 or newer** and [uv](https://docs.astral.sh/uv/). Install a released wheel from the Bilt package index:
@@ -144,6 +146,7 @@ Verification is conditional on the equations, assumptions and supported scalar m
 Choose documentation matching your installed version: [stable](https://bilt-framework.github.io/bilt/) (latest release), [release candidate](https://bilt-framework.github.io/bilt/preview/) (when available), or [development](https://bilt-framework.github.io/bilt/dev/) (main). Older versions are available via Git tags. Development APIs may not yet be in stable wheels.
 
 - [Tutorials, how-to guides and API reference](https://bilt-framework.github.io/bilt/) — modelling, units, tensors, composition and backends.
+- [Modelling philosophy](https://bilt-framework.github.io/bilt/guide/modelling-philosophy/) — the principles behind equation-oriented modelling and mathematical reasoning.
 - [Worked examples](https://bilt-framework.github.io/bilt/#worked-examples) — springs, gas turbines, mission uncertainty and JAX.
 - [Model checking](https://bilt-framework.github.io/bilt/check/) — check model definitions locally or in CI.
 - [Migration guide](https://bilt-framework.github.io/bilt/dev/getting-started/migrate-0.5/) and [engineering example workspace](packages/examples/README.md).

@@ -1,56 +1,72 @@
-# Modelling with Bilt
+# Modelling philosophy
 
-Bilt is a Python framework for modelling interacting scientific and engineering systems.
+Bilt is a Python framework for scientific and engineering models built from
+equations and reusable systems. Describe the relationships once, preserve their
+mathematical structure, and use that structure to calculate, inspect and reason
+about the model.
 
-We describe the systems, the quantities they expose and the relationships between them. We then supply what is known and request what we want to calculate. Bilt works out a supported way to obtain it.
-
-This guide explains why we take that approach and how it shapes the rest of Bilt.
+An engineering model is more than a way to produce numbers. It represents
+relationships, assumptions and physical knowledge that we want to understand
+and investigate.
 
 ## 1. Why we built Bilt
 
-We developed Bilt at the Aviation Impact Accelerator at the University of Cambridge. Our work involves low order models of interacting systems: models that capture the important behaviour and trade-offs while remaining practical for broad scenario analysis.
+We developed Bilt at the [Aviation Impact Accelerator](https://aiazero.org/) at
+the Whittle Laboratory, University of Cambridge. Our work involves low-order
+models of interacting systems: models that capture important behaviour and
+trade-offs while remaining practical for broad scenario analysis.
 
-We need to look at those systems from several viewpoints. Given an energy supply, what can an aircraft achieve? Given a flight requirement, what energy supply and infrastructure would it need?
+Given an energy supply, what can an aircraft achieve? Given a flight
+requirement, what energy supply and infrastructure would it need? The
+relationships overlap, but the known quantities and the questions change.
 
-The relationships overlap, but the known quantities and the questions change.
+We also need to connect models, compare technologies and replace assumptions
+without repeatedly rewriting the surrounding calculations. Engineers and
+scientists who are not software specialists should be able to develop these
+models and understand what they are doing.
 
-We also need to connect models, compare technologies and replace assumptions without repeatedly rewriting the surrounding calculations. Analysts who are not software specialists should be able to develop these models and understand what they are doing.
-
-Bilt grew out of those needs. We want the structure and mathematics of a model to remain visible as it grows.
+These needs are not unique to aviation. They arise in thermodynamics, mechanics,
+chemical processes, electrical networks and many other engineering disciplines.
+Bilt is designed for general scientific and engineering problems.
 
 ## 2. A relationship can answer more than one question
 
-Consider a simple relationship between useful power, efficiency, fuel flow and fuel heating value:
+Consider a relationship between useful power, efficiency, fuel flow and fuel
+heating value:
 
 \[
 P = \eta\,\dot m\,H
 \]
 
-If we know fuel flow, efficiency and heating value, we can calculate power. If we know required power instead, we can calculate fuel flow.
+If we know fuel flow, efficiency and heating value, we can calculate power.
+If we know required power instead, with efficiency and heating value unchanged,
+we can calculate fuel flow where the rearrangement is well defined.
 
-These are two uses of the same relationship.
-
-In ordinary procedural code, we would usually choose a direction when writing a function. Changing the question may mean writing another function and reorganising the calculations around it. Across a larger model, dependency ordering, conversions and array handling become part of that work too.
-
-Bilt keeps equations as relationships. The known values and requested output determine how they are used.
+In procedural code we usually choose a direction when writing a function.
+Changing the question can mean writing another function and reorganising
+the calculations around it. Bilt keeps equations as relationships instead.
 
 > The model describes the available relationships. The request determines the computation.
 
-Some calculations do have an intrinsic direction. A numerical routine or empirical function may naturally calculate one output from particular inputs. Bilt represents these as **transforms**, which can be combined with equations in the same model.
+Some calculations have a natural direction. A numerical routine or empirical
+correlation may calculate one output from particular inputs. Bilt represents
+these as **transforms**, which can be combined with equations.
 
-Equations are usable in the directions Bilt supports; this does not make every model arbitrarily invertible.
+Equations are usable in the directions Bilt supports; not every relationship
+is invertible or every coupled system solvable. See
+[equations and acausal modelling](equations-and-acausal-modelling.md).
 
 ## 3. Separate description, planning and execution
 
-There are three distinct responsibilities:
-
 | Layer | Responsibility |
 | --- | --- |
-| Modelling API | Describe systems, quantities, relationships and assumptions in Python. |
+| Modelling | Describe systems, quantities and relationships in Python. |
 | Analysis and planning | Find a supported route from known values to the requested output. |
 | Execution | Carry out the resulting plan using a backend. |
 
-The modeller defines the engineering meaning. Bilt handles the structural analysis, dependency ordering, supported equation rearrangements, tensor alignment and lowering needed to construct the calculation.
+The modeller defines the engineering meaning. Bilt handles dependency ordering,
+supported equation rearrangements, coupled linear solves and tensor alignment
+when constructing a calculation.
 
 ```mermaid
 flowchart TD
@@ -62,44 +78,98 @@ flowchart TD
     E --> R["Requested result"]
 ```
 
-This separation reduces the bespoke computational code needed to ask different questions of a model. Particular numerical methods may still need a solver or routine supplied through a transform.
+The same model can support different analyses without prescribing a separate
+calculation sequence for each. Particular numerical methods may still need
+a solver or routine supplied through a transform.
 
-It also lets the modelling API, planning algorithms and execution backends develop separately, provided they preserve the meaning of the model.
+Separating these responsibilities also lets modelling interfaces, planning
+algorithms and backends develop independently while preserving model meaning.
+See [from models to computation](models-to-computation.md).
 
 ## 4. Keep the structure close to the engineering
 
-A **system** defines a meaningful boundary and the quantities it exposes. An **implementation** supplies equations, transforms and internal subsystems.
+A **system** defines a meaningful boundary and the quantities it exposes.
+An **implementation** supplies equations, transforms and internal subsystems.
 
-An aircraft model might contain propulsion and energy-storage systems. Their connections express shared quantities and constraints. The order of calculation follows from the values we know and the result we request.
+An aircraft model might contain propulsion and energy-storage systems. Their
+connections express shared quantities and constraints. Bilt can solve supported
+coupled linear equations across subsystem boundaries without the modeller
+having to flatten the model or assemble its matrix.
 
-The same system boundary can support different implementations. For example, a simple efficiency relationship and a more detailed component model may expose the same quantities. If they honour the same interface and conventions, we can compare them within the surrounding model.
+The same boundary can support different implementations: a simple efficiency
+relationship or a more detailed component model, for example. If they honour
+the same interface and conventions, we can compare them within the surrounding
+model.
 
-Choosing an implementation selects the relationships and assumptions. Choosing an execution backend selects how the resulting calculation runs.
+Choosing an implementation selects the relationships and assumptions.
+Choosing an execution backend selects how the calculation runs.
+
+See [composing reusable systems](systems-of-systems.md) and
+[coupled systems](coupled-systems.md).
 
 ## 5. Give quantities and arrays meaning
 
-Physical units are part of the model. They let Bilt check dimensional consistency and convert compatible inputs, while making the meaning of quantities more explicit.
+Physical dimensions describe what quantities measure. Units provide scales
+for their numerical values. Bilt checks dimensional consistency and converts
+compatible units.
 
-Array axes matter too. A quantity may vary over time, location, technology or scenario. Bilt represents these axes through symbolic tensor axes and domains.
+Array axes also carry meaning. A quantity may vary over time, location,
+technology or scenario. Named axes and domains tell Bilt how to align and
+broadcast values, rather than leaving their relationships implicit in
+positional reshaping.
 
-For example, time-varying demand and a set of technology efficiencies can participate in the same calculation. Their named axes tell Bilt how to align and broadcast them, rather than leaving that relationship implicit in positional reshaping.
+The modeller supplies the physical and domain meaning; Bilt handles the
+corresponding computational mechanics.
 
-The modeller supplies the meaning of each quantity and axis. Bilt handles the corresponding array mechanics.
+See [units](units.md) and [axes, domains and tensors](dimensions-domains-and-tensors.md).
 
-These checks help catch inconsistencies. Choosing valid scientific relationships, suitable assumptions and appropriate data remains the modeller's responsibility.
+## 6. Make the model open to inspection
 
-## 6. Make the planning process open to inspection
+A model's mathematical structure is useful even when no numerical result
+has been requested. We want to know which relationships contribute to a
+calculation, why a route was chosen and what assumptions it depends on.
 
-We want to understand how a calculation was chosen as well as how it produced a result.
+When a request cannot be satisfied, we want to distinguish missing information,
+inconsistent relationships and calculations Bilt does not support. When it
+succeeds, we still want to understand the result. A fuller public interface
+for inspecting planning decisions remains a design goal.
 
-Compiler decisions are often hidden unless something fails, when the user receives an error message. In scientific modelling, a successful calculation also deserves scrutiny. Which relationships were selected? Why was one route chosen? Which alternatives were rejected? What assumptions does the result depend on?
+The same principle motivates mathematical verification and constitutive
+identification: can we establish that a physical expectation follows from
+a model, or determine whether the available physical constraints are
+sufficient to specify a constitutive law? These are research directions
+with experimental implementations, not unrestricted stable capabilities.
+See the [preview features](../preview-features/index.md).
 
-If no valid route exists, we want to understand where the difficulty arose: missing information, incompatible relationships or a computation Bilt cannot yet support.
+## 7. Distinguish calculation from correctness
 
-> Explainability is a central aspiration: the reasoning from model to execution should be transparent and interrogable.
+A successful calculation is not sufficient evidence of a correct model.
 
-Bilt's explicit model structure provides a basis for that inspection. The aim is to make the planning process something modellers can examine and question, including when it succeeds. This is a design goal; the full inspection interface is still to be developed.
+| Question | Evidence |
+| --- | --- |
+| Are the model definitions and dimensions consistent? | Construction and model checks |
+| Is there a supported route to the requested result? | Structural analysis |
+| Does the calculation succeed for the supplied inputs? | Numerical evaluation and residual checks |
+| Does an independently justified property follow from the model? | Mathematical verification |
+| Does the model adequately represent the real system? | Analytical benchmarks, experiments, data and domain expertise |
 
-The [tutorials](../index.md#tutorials) introduce systems, equations, transforms, units and domains in practice.
+For example, the correct kinetic-energy law and a law missing its factor of
+one half have the same dimensions. Both can be evaluated, but only the former
+satisfies the classical energy–momentum identity at fixed mass.
+
+Keep the equations defining a model separate from the properties used to
+assess it, the assumptions under which those properties apply, and the
+observations used to assess physical validity. Adding an expectation as an
+equation just to make a check pass defeats the purpose of independent
+verification.
+
+Bilt provides [model checking](../check.md) for supported definition and API
+errors. Its experimental mathematical verification investigates particular
+claims within supported mathematical fragments. Such checks do not guarantee
+existence, uniqueness or physical validity. Choosing appropriate relationships,
+assumptions and validation evidence remains the modeller's responsibility.
+
+The [tutorials](../index.md#tutorials) introduce these modelling principles
+in practice.
 
 [Your first Bilt model](../getting-started/first-model.md) · [Concepts](../index.md#concepts) · [From models to computation](models-to-computation.md)
