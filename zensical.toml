@@ -53,6 +53,8 @@ nav = [
             { "Verifying mathematical properties" = "preview-features/property-declarations.md" },
             { "Verifying conservation laws" = "preview-features/conservation-verification.md" },
             { "Physical theories" = "preview-features/physical-theories.md" },
+            { "Identifying constitutive laws" = "preview-features/constitutive-identification.md" },
+            { "Theory notes for engineers" = "preview-features/verification-theory.md" },
         ] },
         { "Worked examples" = [
             { "Energy-based elastic rod" = "preview-features/verified-elastic-rod.md" },

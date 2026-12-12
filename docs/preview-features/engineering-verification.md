@@ -1,9 +1,10 @@
 # Engineering verification demonstrators
 
-These small scalar examples exercise the mathematical verification preview
-without adding new analysis algorithms. All claims are conditional on the
-specified physical laws, state boundary and sign assumptions. They are not
-general constitutive discovery or full-system physical validation.
+These scalar examples show how to recover relationships from physical laws,
+identify missing information and detect errors that dimensional checks miss.
+The results are conditional on the chosen physical laws and assumptions.
+Run them from a Bilt source checkout with the examples workspace installed
+(`uv sync --locked --all-extras --all-groups`).
 
 ## Recover relationships from physical constraints
 
@@ -78,5 +79,6 @@ From the repository root:
 uv run pytest packages/examples/tests/test_engineering_verification.py packages/examples/tests/test_engineering_models.py
 ```
 
-See [property declarations](property-declarations.md) for coverage, exact
-coefficient constraints, assumptions and unsupported cases.
+See [property verification](property-declarations.md),
+[constitutive identification](constitutive-identification.md) and the
+[theory notes](verification-theory.md) for the methods and their limitations.
