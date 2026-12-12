@@ -19,7 +19,9 @@ def _():
 
     root = (mo.notebook_dir() or Path("packages/examples/notebooks").resolve()).parents[2]
     load_model = run_path(str(root / "scripts/docs_examples.py"))["load_model"]
-    model = load_model(root / "docs/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md")
+    model = load_model(
+        root / "docs/worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md"
+    )
     return Axis, UNITLESS, beta, kilometer, kilowatthour, lognorm, mo, model, norm, np, plt, qmc, tensor, tonne
 
 

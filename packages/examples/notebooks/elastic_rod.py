@@ -64,7 +64,11 @@ def _(mo):
 
 @app.cell
 def _(element_model, law, mo, negative_energy_model, reversed_force_model, verify_element):
-    _models = {"Correct": element_model, "Reversed force": reversed_force_model, "Negative energy": negative_energy_model}
+    _models = {
+        "Correct": element_model,
+        "Reversed force": reversed_force_model,
+        "Negative energy": negative_energy_model,
+    }
     report = verify_element(_models[law.value]())
     assert report.all_proven == (law.value == "Correct")
     _rows = [{"Property": type(_result.property).__name__, "Status": _result.status} for _result in report.results]
