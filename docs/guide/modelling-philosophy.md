@@ -100,6 +100,6 @@ If no valid route exists, we want to understand where the difficulty arose: miss
 
 Bilt's explicit model structure provides a basis for that inspection. The aim is to make the planning process something modellers can examine and question, including when it succeeds. This is a design goal; the full inspection interface is still to be developed.
 
-The guides that follow introduce systems, equations, transforms, units and domains in practice.
+The [tutorials](../index.md#tutorials) introduce systems, equations, transforms, units and domains in practice.
 
-[← Your first Bilt model](../getting-started/first-model.md) · [Index](../index.md) · [Systems and values →](systems-and-values.md)
+[Your first Bilt model](../getting-started/first-model.md) · [Concepts](../index.md#concepts) · [From models to computation](models-to-computation.md)

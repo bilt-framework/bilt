@@ -143,7 +143,7 @@ Verification is conditional on the equations, assumptions and supported scalar m
 
 Choose documentation matching your installed version: [stable](https://bilt-framework.github.io/bilt/) (latest release), [release candidate](https://bilt-framework.github.io/bilt/preview/) (when available), or [development](https://bilt-framework.github.io/bilt/dev/) (main). Older versions are available via Git tags. Development APIs may not yet be in stable wheels.
 
-- [User guide and API reference](https://bilt-framework.github.io/bilt/) — modelling, units, tensors, composition and backends.
+- [Tutorials, how-to guides and API reference](https://bilt-framework.github.io/bilt/) — modelling, units, tensors, composition and backends.
 - [Worked examples](https://bilt-framework.github.io/bilt/#worked-examples) — springs, gas turbines, mission uncertainty and JAX.
 - [Model checking](https://bilt-framework.github.io/bilt/check/) — check model definitions locally or in CI.
 - [Migration guide](https://bilt-framework.github.io/bilt/dev/getting-started/migrate-0.5/) and [engineering example workspace](packages/examples/README.md).

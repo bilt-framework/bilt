@@ -89,4 +89,4 @@ In the next chapter, we'll introduce **acausal modelling** and **equations**, be
 
 ---
 
-[← Modelling with Bilt](modelling-philosophy.md) · [Index](../index.md) · [Equations and acausal modelling →](equations-and-acausal-modelling.md)
+[← Your first Bilt model](../getting-started/first-model.md) · [Index](../index.md) · [Equations and acausal modelling →](equations-and-acausal-modelling.md)

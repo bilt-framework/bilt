@@ -468,4 +468,4 @@ Continue with the [worked examples](../index.md#worked-examples), which combine 
 
 ---
 
-[← Backends](backends.md) · [Index](../index.md)
+[← Transforms and implementations](transforms-and-implementations.md) · [Index](../index.md) · [Axes, domains and tensors →](dimensions-domains-and-tensors.md)

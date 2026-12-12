@@ -299,4 +299,4 @@ evaluation sees the transform as one operation; it cannot inspect the chain of
 relationships used inside the nested JAX evaluation. Treat this as a workaround,
 not the preferred way to compose a model.
 
-[← Coupled systems](coupled-systems.md) · [Index](../index.md) · [Units →](units.md)
+[How-to guides](../index.md#how-to-guides) · [Compiling a Bilt model with JAX](../worked_examples/compiling-a-bilt-model-with-JAX.md)

@@ -590,6 +590,6 @@ So far, all of our values have been simple scalars.
 
 Real engineering models quickly need values that vary over time, location, operating point, or other axes.
 
-The next chapter introduces **axes, domains and tensors**, which let Bilt carry these same modelling ideas beyond scalar values.
+[Axes, domains and tensors](dimensions-domains-and-tensors.md) introduces how Bilt carries these same modelling ideas beyond scalar values.
 
-[← Transforms and implementations](transforms-and-implementations.md) · [Index](../index.md) · [Axes, domains and tensors →](dimensions-domains-and-tensors.md)
+[Modelling philosophy](modelling-philosophy.md) · [Concepts](../index.md#concepts) · [Axes, domains and tensors](dimensions-domains-and-tensors.md)

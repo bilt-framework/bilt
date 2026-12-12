@@ -31,13 +31,19 @@ well-defined rearrangement. [Learn how equations work](guide/equations-and-acaus
 
     Start with a small Python model and ask two different questions.
 
-    [First model](getting-started/first-model.md) · [Modelling philosophy](guide/modelling-philosophy.md)
+    [First model](getting-started/first-model.md) · [Tutorials](#tutorials)
 
 - **Build engineering models**
 
     Combine physical equations, directed calculations and reusable subsystems.
 
-    [User guide](#user-guide) · [Worked examples](#worked-examples)
+    [How-to guides](#how-to-guides) · [Worked examples](#worked-examples)
+
+- **Understand Bilt**
+
+    Explore why Bilt separates equations, systems, planning and execution.
+
+    [Concepts](#concepts)
 
 - **Find an API**
 
@@ -50,6 +56,40 @@ well-defined rearrangement. [Learn how equations work](guide/equations-and-acaus
     Investigate symbolic differentiation, spatial modelling and mathematical verification.
 
     [Experimental preview features](#preview-features)
+
+<a id="user-guide"></a>
+
+## Tutorials
+
+After [your first model](getting-started/first-model.md), work through these chapters in order:
+
+1. [Systems and values](guide/systems-and-values.md)
+2. [Equations and acausal modelling](guide/equations-and-acausal-modelling.md)
+3. [Combining equations and transforms](guide/transforms-and-implementations.md)
+4. [Units and dimensions](guide/units.md)
+5. [Axes, domains and tensors](guide/dimensions-domains-and-tensors.md)
+6. [Composing reusable systems](guide/systems-of-systems.md)
+7. [Coupled systems](guide/coupled-systems.md)
+
+<a id="tools-and-configuration"></a>
+
+## How-to guides
+
+- [Migrate to Bilt 0.5](getting-started/migrate-0.5.md)
+- [Use Python and JAX backends](guide/backends.md)
+- [Check model definitions](check.md) (`bilt check .`)
+- [Configure Ruff](config.md#ruff)
+
+## Concepts
+
+- [Modelling philosophy](guide/modelling-philosophy.md)
+- [From models to computation](guide/models-to-computation.md)
+
+## API reference
+
+[Systems and implementations](api/systems.md) · [Equations and transforms](api/relationships.md) ·
+[Units](api/units.md) · [Quantity annotations and typing](api/quantity-annotations.md) ·
+[Tensors](api/tensors.md) · [Backends](api/backends.md)
 
 ## Worked examples
 
@@ -87,15 +127,6 @@ decisions as well as the code.
 
     Compare numerical outputs across backends and distinguish compilation
     cost from repeated execution.
-
-## User guide
-
-| Topic | Start here |
-| --- | --- |
-| Modelling foundations | [Systems and values](guide/systems-and-values.md), [equations](guide/equations-and-acausal-modelling.md), [transforms and implementations](guide/transforms-and-implementations.md) |
-| Physical quantities and data | [Units and dimensions](guide/units.md), [axes and tensors](guide/dimensions-domains-and-tensors.md) |
-| System composition | [Systems of systems](guide/systems-of-systems.md), [coupled systems](guide/coupled-systems.md) |
-| Computation and execution | [Models to computation](guide/models-to-computation.md), [Python and JAX](guide/backends.md) |
 
 ## Preview features
 
@@ -137,18 +168,6 @@ See the [preview feature guide](preview-features/index.md) for opt-in instructio
 
 Verification is conditional on the supplied equations, assumptions and
 supported mathematical fragment. It does not establish complete physical validity.
-
-## API reference
-
-[Systems and implementations](api/systems.md) · [Equations and transforms](api/relationships.md) ·
-[Units](api/units.md) · [Quantity annotations and typing](api/quantity-annotations.md) ·
-[Tensors](api/tensors.md) · [Backends](api/backends.md)
-
-## Tools and configuration
-
-Use [model checking](check.md) (`bilt check .`) to detect supported
-model-definition and API errors, or configure [Ruff](config.md#ruff) to
-preserve imports needed by runtime annotations.
 
 ## Versions and project
 

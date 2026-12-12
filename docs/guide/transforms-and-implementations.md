@@ -189,8 +189,8 @@ Use an equation when you want to describe a mathematical relationship. Use a tra
 
 An implementation can combine either kind of relationship, and can later include other systems. The known values and requested result determine which relationships Bilt needs to use.
 
-The next chapter explains how Bilt turns those relationships into a computation plan.
+[From models to computation](models-to-computation.md) explains how Bilt turns those relationships into a computation plan.
 
 See the [Equations and transforms API](../api/relationships.md) and [Systems and implementations API](../api/systems.md) for details and restrictions.
 
-[← Equations and acausal modelling](equations-and-acausal-modelling.md) · [Index](../index.md) · [Models to computation →](models-to-computation.md)
+[← Equations and acausal modelling](equations-and-acausal-modelling.md) · [Index](../index.md) · [Units in models →](units.md)

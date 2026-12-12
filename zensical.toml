@@ -18,47 +18,30 @@ extra_javascript = [
 nav = [
     { "Home" = "index.md" },
 
-    { "Get started" = [
+    { "Getting started" = [
         { "Your first Bilt model" = "getting-started/first-model.md" },
-        { "Modelling with Bilt" = "guide/modelling-philosophy.md" },
+    ] },
+
+    { "Tutorials" = [
+        { "Systems and values" = "guide/systems-and-values.md" },
+        { "Equations and acausal modelling" = "guide/equations-and-acausal-modelling.md" },
+        { "Combining equations and transforms" = "guide/transforms-and-implementations.md" },
+        { "Units and dimensions" = "guide/units.md" },
+        { "Axes, domains and tensors" = "guide/dimensions-domains-and-tensors.md" },
+        { "Composing reusable systems" = "guide/systems-of-systems.md" },
+        { "Coupled systems" = "guide/coupled-systems.md" },
+    ] },
+
+    { "How-to guides" = [
         { "Migrate to Bilt 0.5" = "getting-started/migrate-0.5.md" },
+        { "Use Python and JAX backends" = "guide/backends.md" },
+        { "Check model definitions" = "check.md" },
+        { "Configure Ruff" = "config.md" },
     ] },
 
-    { "User guide" = [
-        { "Modelling foundations" = [
-            { "Systems and values" = "guide/systems-and-values.md" },
-            { "Equations and acausal modelling" = "guide/equations-and-acausal-modelling.md" },
-            { "Transforms and implementations" = "guide/transforms-and-implementations.md" },
-        ] },
-        { "Physical quantities and data" = [
-            { "Units and dimensions" = "guide/units.md" },
-            { "Axes, domains and tensors" = "guide/dimensions-domains-and-tensors.md" },
-        ] },
-        { "System composition" = [
-            { "Systems of systems" = "guide/systems-of-systems.md" },
-            { "Coupled systems" = "guide/coupled-systems.md" },
-        ] },
-        { "Computation and execution" = [
-            { "Models to computation" = "guide/models-to-computation.md" },
-            { "Python and JAX backends" = "guide/backends.md" },
-        ] },
-    ] },
-
-    { "Worked examples" = [
-
-        { "Systems of systems" = [
-            {"Two springs in series" = "worked_examples/two-springs-in-series.md"},
-            {"Two-shaft gas turbine" = "worked_examples/two-shaft-gas-turbine.md"},
-            {"Recuperated gas turbine" = "worked_examples/recuperated-gas-turbine.md"},
-        ] },
-
-        { "Axes, domains and tensors" = [
-            {"Battery-electric mission uncertainty analysis" = "worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md"},
-        ] },
-
-        { "Backends" = [
-            { "Compiling a Bilt model with JAX" = "worked_examples/compiling-a-bilt-model-with-JAX.md" },
-        ] },
+    { "Concepts" = [
+        { "Modelling philosophy" = "guide/modelling-philosophy.md" },
+        { "From models to computation" = "guide/models-to-computation.md" },
     ] },
 
     { "API reference" = [
@@ -70,16 +53,35 @@ nav = [
         { "Backends" = "api/backends.md" },
     ] },
 
+    { "Worked examples" = [
+        { "Mechanical and thermodynamic systems" = [
+            { "Two springs in series" = "worked_examples/two-springs-in-series.md" },
+            { "Two-shaft gas turbine" = "worked_examples/two-shaft-gas-turbine.md" },
+            { "Recuperated gas turbine" = "worked_examples/recuperated-gas-turbine.md" },
+        ] },
+        { "Uncertainty analysis" = [
+            { "Battery-electric mission uncertainty analysis" = "worked_examples/battery-electric-mission-model-with-quasi-monte-carlo-broadcasting.md" },
+        ] },
+        { "Compiled execution" = [
+            { "Compiling a Bilt model with JAX" = "worked_examples/compiling-a-bilt-model-with-JAX.md" },
+        ] },
+    ] },
+
     { "Preview features" = [
         { "Overview" = "preview-features/index.md" },
-        { "Symbolic differentiation" = "preview-features/symbolic-derivatives.md" },
-        { "Spatial and network modelling" = "preview-features/coordinate-connectivity.md" },
-        { "Mathematical verification" = [
-            { "Verifying mathematical properties" = "preview-features/property-declarations.md" },
-            { "Verifying conservation laws" = "preview-features/conservation-verification.md" },
-            { "Physical theories" = "preview-features/physical-theories.md" },
-            { "Identifying constitutive laws" = "preview-features/constitutive-identification.md" },
-            { "Verification implementation" = "preview-features/verification-implementation.md" },
+        { "How-to guides" = [
+            { "Derive equations symbolically" = "preview-features/symbolic-derivatives.md" },
+            { "Model spatial and network connectivity" = "preview-features/coordinate-connectivity.md" },
+            { "Verify mathematical properties" = "preview-features/property-declarations.md" },
+            { "Verify conservation laws" = "preview-features/conservation-verification.md" },
+            { "Apply physical theories" = "preview-features/physical-theories.md" },
+            { "Identify constitutive laws" = "preview-features/constitutive-identification.md" },
+        ] },
+        { "Worked examples" = [
+            { "Energy-based elastic rod" = "preview-features/verified-elastic-rod.md" },
+            { "Engineering verification demonstrators" = "preview-features/engineering-verification.md" },
+        ] },
+        { "Concepts and theory" = [
             { "Theory notes for engineers" = [
                 { "Overview" = "preview-features/verification-theory.md" },
                 { "1. Why verify a model?" = "preview-features/verification-purpose.md" },
@@ -91,19 +93,9 @@ nav = [
                 { "7. Generating candidate laws" = "preview-features/verification-synthesis.md" },
                 { "8. Choosing checks and understanding limits" = "preview-features/verification-limits.md" },
             ] },
-        ] },
-        { "Worked examples" = [
-            { "Energy-based elastic rod" = "preview-features/verified-elastic-rod.md" },
-            { "Engineering verification demonstrators" = "preview-features/engineering-verification.md" },
+            { "Verification implementation" = "preview-features/verification-implementation.md" },
         ] },
     ] },
-
-    { "Tools and configuration" = [
-        { "Check model definitions" = "check.md" },
-        { "Ruff configuration" = "config.md" },
-    ] },
-
-
 ]
 
 
