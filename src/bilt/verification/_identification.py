@@ -20,7 +20,7 @@ from bilt.core._mathematical_properties import (
 from bilt.core._property_expansion import expand_property_quantities, require_certified_gradient_sources
 from bilt.core._symbolic_boundary import substitute_symbols
 from bilt.symbolic._algebra._boundary_values import substitute_polynomial_values
-from bilt.symbolic._algebra._coefficient_identification import identify_coefficients
+from bilt.symbolic._algebra._coefficient_identification import _rows, identify_coefficients
 from bilt.symbolic._algebra._equivalence import compare_polynomial_expressions
 from bilt.symbolic._algebra._polynomial import Polynomial, PolynomialAnalysisError, as_polynomial
 from bilt.symbolic._tree import symbol_tree
@@ -54,6 +54,7 @@ class ConstitutiveIdentification:
     reason: str | None = None
     sign_certificates: tuple[tuple[MathematicalProperty[str], tuple[CoefficientSignConstraint, ...]], ...] = ()
     assumptions: tuple[tuple[str, SignAssumption], ...] = ()
+    equality_constraints: tuple[tuple[tuple[Fraction, ...], ...], ...] = ()
 
 
 def _family(implementation: Implementation, boundary: frozenset[str]) -> dict[str, Polynomial]:
@@ -244,7 +245,9 @@ def identify_constitutive(  # noqa: C901, PLR0913
                 continue
             residuals.append(_residual(implementation, property_, family, independent))
             checked.append(property_)
-        solution = identify_coefficients(tuple(residuals), tuple(sorted(parameters)))
+        ordered_parameters = tuple(sorted(parameters))
+        solution = identify_coefficients(tuple(residuals), ordered_parameters)
+        equality_constraints = tuple(_rows(residual, ordered_parameters) for residual in residuals)
     except (BiltError, PolynomialAnalysisError, NotImplementedError) as error:
         return ConstitutiveIdentification(None, unchecked_properties=requested, reason=str(error))
     return ConstitutiveIdentification(
@@ -253,4 +256,5 @@ def identify_constitutive(  # noqa: C901, PLR0913
         tuple(unchecked),
         sign_certificates=tuple(certificates),
         assumptions=tuple(sorted(signs.items())),
+        equality_constraints=equality_constraints,
     )

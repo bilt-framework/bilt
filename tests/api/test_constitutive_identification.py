@@ -9,7 +9,7 @@ from bilt import Implementation, Interface, Quantity, equation, field, preview, 
 from bilt.errors import BiltPreviewError
 from bilt.physics.mechanics import KineticEnergy, Mass, Momentum, Velocity
 from bilt.units.dimensions import DIMENSIONLESS
-from bilt.verification import identify_constitutive
+from bilt.verification import assess_property_independence, identify_constitutive
 from bilt.verification.properties import BoundaryValue, DifferentialIdentity, NonNegative
 
 Coefficient = Annotated[Quantity, DIMENSIONLESS]
@@ -79,6 +79,9 @@ def test_inertia_law_identifies_newtonian_coefficients() -> None:
     assert solution.status == "identified"
     assert solution.particular == (Fraction(1, 2), Fraction(1))
     assert solution.degrees_of_freedom == 0
+    independence = assess_property_independence(report, preview=True)
+    assert tuple(item.rank_gain for item in independence.contributions) == (1, 0, 1)
+    assert independence.minimal_subset == (0, 2)
 
 
 def test_preview_required() -> None:
