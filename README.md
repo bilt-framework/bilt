@@ -158,9 +158,15 @@ npx skills add bilt-framework/bilt --skill bilt
 
 This installs assistant instructions, not the Python package.
 
-## Research and project status
+## Research and collaboration
 
-Bilt is developed at the [Aviation Impact Accelerator, University of Cambridge](https://aiazero.org/). Research focuses on symbolic and structural analysis of equation-oriented models, mathematical verification, physics-constrained constitutive identification and reusable, reproducible engineering models.
+Bilt is developed by the [Aviation Impact Accelerator](https://aiazero.org/) at the Whittle Laboratory, University of Cambridge. Research focuses on symbolic and structural analysis of equation-oriented models, mathematical verification, physics-constrained constitutive identification and reusable, reproducible engineering models.
+
+We welcome collaboration with engineers and scientists applying Bilt to real-world modelling problems, as well as researchers exploring numerical methods, symbolic computation, programming languages and formal methods. We are particularly interested in new engineering applications, challenging modelling problems and opportunities for joint research.
+
+Share your ideas or get in touch through [GitHub discussions](https://github.com/bilt-framework/bilt/discussions).
+
+### Project status
 
 The API is under active development. Not every equation can be rearranged; coupled blocks currently need to be linear in the jointly solved unknowns. General nonlinear coupled solving and statistical calibration are not yet supported.
 
