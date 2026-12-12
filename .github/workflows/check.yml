@@ -121,6 +121,10 @@ jobs:
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' && steps.docs-build.outcome == 'success' }}
         run: uv run python scripts/check_docs_rendering.py
 
+      - name: Verify rendered executable documentation
+        if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' && steps.docs-build.outcome == 'success' }}
+        run: node .github/scripts/check-docs-execution.mjs site
+
       - name: Upload documentation preview
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'docs' && steps.docs-build.outcome == 'success' && steps.docs-rendering.outcome == 'success' && github.event_name == 'pull_request' }}
         uses: actions/upload-artifact@v4

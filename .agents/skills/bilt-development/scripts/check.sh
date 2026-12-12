@@ -57,6 +57,7 @@ run cargo test --all-targets --all-features
 run uv run python scripts/build_docs.py
 if (( last_status == 0 )); then
   run uv run python scripts/check_docs_rendering.py
+  run node .github/scripts/check-docs-execution.mjs site
 else
   printf '\nSkipping rendered documentation checks because the build failed.\n'
 fi
