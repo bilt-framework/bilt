@@ -170,7 +170,11 @@ def test_consumer_reference_links_target_documentation(path: Path) -> None:
     assert links
     for link in links:
         relative = urlsplit(link).path.removeprefix(urlsplit(DOCS_URL).path).strip("/")
-        if relative in {"", "preview", "dev"}:
+        # Published channels share the same source-relative page layout.
+        channel, _, page = relative.partition("/")
+        if channel in {"preview", "dev"}:
+            relative = page
+        if not relative:
             continue
         assert (DOCS / relative).with_suffix(".md").is_file() or (DOCS / relative / "index.md").is_file(), link
 
