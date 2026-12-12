@@ -13,10 +13,13 @@ from bilt.core._mathematical_properties import (
     Conservation,
     Convexity,
     DifferentialIdentity,
+    Even,
     Monotonicity,
     NonNegative,
+    Odd,
     Symmetry,
 )
+from bilt.core._parity_verification import verify_parity
 from bilt.core._polynomial_bounds import verify_polynomial_bounds
 from bilt.core._property_expansion import expand_property_quantities
 from bilt.core._signed_conservation import verify_signed_conservation
@@ -158,6 +161,17 @@ def _verify(  # noqa: C901
             frozenset(weights or {}),
             conservation,
             None if weights is not None else "No exact conservation certificate found.",
+        )
+    if isinstance(property_, (Even, Odd)):
+        parity, sources = verify_parity(implementation, property_, independent, assumptions)
+        return PropertyVerification(
+            property_,
+            "proven" if parity.status == "identical" else parity.status,
+            independent,
+            recorded,
+            sources,
+            parity,
+            parity.reason,
         )
     if isinstance(property_, (BoundaryValue, Symmetry)):
         return _verify_equality(implementation, property_, independent, assumptions, recorded)

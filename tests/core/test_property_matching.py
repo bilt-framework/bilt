@@ -12,8 +12,10 @@ from bilt.core._mathematical_properties import (
     Conservation,
     Convexity,
     DifferentialIdentity,
+    Even,
     Monotonicity,
     NonNegative,
+    Odd,
     Symmetry,
 )
 from bilt.core._property_matching import map_property, match_property
@@ -84,3 +86,14 @@ def test_mapping_preserves_property_parameters() -> None:
     )
     assert map_property(Symmetry("e", ("x", "y"), ("m",)), str.upper) == Symmetry("E", ("X", "Y"), ("M",))
     assert map_property(Conservation((("in", 1), ("out", -1))), str.upper) == Conservation((("IN", 1), ("OUT", -1)))
+
+
+def test_parity_matching() -> None:
+    scope = frozenset({"e", "p", "speed", "m"})
+    declarations = Particle.__bilt_port_declarations__
+    assert match_property(Even(KINETIC, VELOCITY, (MASS_KIND,)), declarations, scope=scope).bound == Even(
+        "e", "speed", ("m",)
+    )
+    assert match_property(Odd(MOMENTUM, VELOCITY, (MASS_KIND,)), declarations, scope=scope).bound == Odd(
+        "p", "speed", ("m",)
+    )

@@ -85,6 +85,24 @@ class Symmetry[T]:
 
 
 @dataclass(frozen=True, slots=True)
+class Even[T]:
+    """A quantity is invariant under reversal of one independent coordinate."""
+
+    quantity: T
+    wrt: T
+    held_constant: tuple[T, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Odd[T]:
+    """A quantity changes sign under reversal of one independent coordinate."""
+
+    quantity: T
+    wrt: T
+    held_constant: tuple[T, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Conservation[T]:
     """A signed sum of bound flows, sources and accumulation terms vanishes.
 

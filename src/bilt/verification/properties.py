@@ -10,8 +10,10 @@ from bilt.core._mathematical_properties import (
     Conservation,
     Convexity,
     DifferentialIdentity,
+    Even,
     Monotonicity,
     NonNegative,
+    Odd,
     Symmetry,
 )
 from bilt.core._physical_theory import ApplicabilityCondition, CoordinateSign, PhysicalTheory
@@ -25,8 +27,10 @@ __all__ = [
     "Convexity",
     "CoordinateSign",
     "DifferentialIdentity",
+    "Even",
     "Monotonicity",
     "NonNegative",
+    "Odd",
     "PhysicalTheory",
     "QuantityKind",
     "Symmetry",

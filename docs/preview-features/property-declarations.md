@@ -289,3 +289,16 @@ freedom. This is relative to the candidate family, not a claim that the
 zero-energy law is redundant in physics. Sign certificates and unchecked
 properties do not participate in equality-rank analysis. Inconsistent
 families are reported separately; missing provenance produces unknown.
+
+
+### Reflection parity
+
+`Even("energy", "velocity", ("mass",))` requires invariance under
+velocity reversal while mass is held fixed; `Odd("momentum", "velocity",
+("mass",))` requires a sign reversal. Both are structured properties,
+including semantic quantity-kind selectors. Verification uses exact
+polynomial coefficients on an explicit independent boundary. The caller
+establishes a reflection-invariant domain; a one-sided sign assumption on
+the reflected coordinate leaves the check unknown. A formal mismatch is
+not itself a validated counterexample. Reflection counterexample search
+and coefficient identification are not yet supported.
