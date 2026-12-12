@@ -27,11 +27,6 @@ def expressions(html: str) -> list[str]:
 
 def main() -> int:
     """Compare the rendered site against math and diagrams in its Markdown sources."""
-    homepage = (SITE / "index.html").read_text(encoding="utf-8")
-    # Reject Markdown accidentally emitted as text inside unsupported HTML containers.
-    if re.search(r"\]\([^\n<]+\.md(?:#[^\n<]*)?\)|\{ \.md-button", unescape(homepage)):
-        sys.stderr.write("Homepage contains unrendered Markdown links or button attributes\n")
-        return 1
     total = 0
     diagrams = 0
     for source in sorted(DOCS.rglob("*.md")):
@@ -82,5 +77,15 @@ def main() -> int:
     return 0
 
 
+def check_homepage() -> bool:
+    """Reject raw Markdown and unsupported attributes in the rendered homepage."""
+    homepage = (SITE / "index.html").read_text(encoding="utf-8")
+    # Reject Markdown accidentally emitted as text inside unsupported HTML containers.
+    if re.search(r"\]\([^\n<]+\.md(?:#[^\n<]*)?\)|\{ \.md-button", unescape(homepage)):
+        sys.stderr.write("Homepage contains unrendered Markdown links or button attributes\n")
+        return False
+    return True
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main() if check_homepage() else 1)
