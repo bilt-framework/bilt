@@ -58,6 +58,11 @@ assert not verify_resistor(incorrect=True).all_proven
 assert not verify_thermal_link(incorrect=True).all_proven
 ```
 
+The model checks use nonnegative dissipation, monotonicity and signed balances.
+Exact tangent identification is shown separately in the synthesis examples:
+model-level differential identities currently require a dependent right-hand
+quantity, unlike coefficient identification, which accepts an independent one.
+
 The incorrect models reverse a shear law or a signed balance while retaining
 dimensional compatibility. An unproven balance is not necessarily a disproof;
 only an independently validated admissible counterexample warrants that

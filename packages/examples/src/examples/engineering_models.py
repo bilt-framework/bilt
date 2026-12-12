@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Annotated
 from bilt import Implementation, Interface, Quantity, equation, field, system
 from bilt.units.dimensions import CURRENT, DYNAMIC_VISCOSITY, POWER, PRESSURE, RESISTANCE, TEMPERATURE, TIME, VOLTAGE
 from bilt.verification import verify_properties
-from bilt.verification.properties import Conservation, DifferentialIdentity, NonNegative
+from bilt.verification.properties import Conservation, Monotonicity, NonNegative
 
 if TYPE_CHECKING:
     from bilt.verification import PropertyReport
@@ -51,11 +51,11 @@ def dissipated_power(dissipation: Dissipation, stress: Stress, rate: Rate) -> bo
 
 
 def verify_shear(*, incorrect: bool = False) -> PropertyReport:
-    """Check the scalar viscosity law and dissipation before numerical solution."""
+    """Check passive dissipation and the sign of the shear response."""
     model = Implementation(Shear, [reversed_stress if incorrect else shear_stress, dissipated_power])
     return verify_properties(
         model,
-        (DifferentialIdentity("stress", "rate", "viscosity", ("viscosity",)), NonNegative("dissipation")),
+        (NonNegative("dissipation"), Monotonicity("stress", "rate", ("viscosity",))),
         independent=frozenset({"rate", "viscosity"}),
         assumptions={"viscosity": "nonnegative"},
         counterexamples=True,
@@ -142,12 +142,12 @@ def reversed_received_heat(received: Power, heat_flow: Power) -> bool:
 
 
 def verify_thermal_link(*, incorrect: bool = False) -> PropertyReport:
-    """Check heat transfer slope and signed energy balance of a steady link."""
+    """Check heat transfer monotonicity and signed energy balance of a steady link."""
     model = Implementation(ThermalLink, [conductive_flow, reversed_received_heat if incorrect else received_heat])
     return verify_properties(
         model,
         (
-            DifferentialIdentity("heat_flow", "delta", "conductance", ("conductance",)),
+            Monotonicity("heat_flow", "delta", ("conductance",)),
             Conservation((("heat_flow", 1), ("received", -1))),
         ),
         independent=frozenset({"delta", "conductance"}),
