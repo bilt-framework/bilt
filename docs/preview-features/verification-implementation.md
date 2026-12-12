@@ -115,22 +115,22 @@ membership.
 Consider a nonlinear resistive link whose constitutive equations supply
 the electrical power $P$ and heat dissipation $H$:
 
-$
+$$
 P=RI^2+KI^3,\qquad H=RI^2+KI^3.
-$
+$$
 
 The residuals are $r_1=P-RI^2-KI^3$ and
 $r_2=H-RI^2-KI^3$. Using the ordered monomial basis
 $z=(P,H,RI^2,KI^3)^{\mathsf T}$, their coefficients form the matrix
 
-$
+$$
 A=
 \begin{pmatrix}
 1&0&-1&-1\\
 0&1&-1&-1
 \end{pmatrix},
 \qquad Az=0.
-$
+$$
 
 The monomial entries of $z$ are not assumed to be independent physical
 variables. They are a coordinate basis for polynomial expressions.
@@ -138,9 +138,9 @@ The target $g=P-H$ has coefficient vector
 $c=(1,-1,0,0)^{\mathsf T}$. Finding a constant residual certificate
 amounts to solving
 
-$
+$$
 A^{\mathsf T}\lambda=c.
-$
+$$
 
 Here $\lambda=(1,-1)^{\mathsf T}$ gives $g=r_1-r_2$. The certificate
 is checkable by multiplying exact rational coefficient vectors, or by
@@ -158,11 +158,11 @@ restrictions.
 
 Now express the same link using an intermediate voltage:
 
-$
+$$
 r_1=V-RI-KI^2,\quad
 r_2=P-VI,\quad
 r_3=H-RI^2-KI^3.
-$
+$$
 
 The conservation certificate is $g=Ir_1+r_2-r_3$. The factor $I$ is
 state-dependent, so the current constant-weight method cannot construct
