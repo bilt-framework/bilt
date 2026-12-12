@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/docs.yml"
       - ".github/scripts/docs-versions*"
+      - ".github/scripts/check-docs-execution*"
       - ".github/scripts/package-index*"
       - ".github/scripts/release-assets*"
   workflow_dispatch:
@@ -58,7 +59,7 @@ jobs:
           cache-dependency-glob: "uv.lock"
 
       - name: Test documentation version selection and package index
-        run: node --test .github/scripts/docs-versions.test.mjs .github/scripts/package-index.test.mjs .github/scripts/release-assets.test.mjs
+        run: node --test .github/scripts/check-docs-execution.test.mjs .github/scripts/docs-versions.test.mjs .github/scripts/package-index.test.mjs .github/scripts/release-assets.test.mjs
 
       - name: Build versioned documentation and package index
         env:
