@@ -143,7 +143,7 @@ Verification is conditional on the equations, assumptions and supported scalar m
 
 ## Documentation and examples
 
-Choose documentation matching your installed version: [stable](https://bilt-framework.github.io/bilt/) (latest release), [release candidate](https://bilt-framework.github.io/bilt/preview/) (when available), or [development](https://bilt-framework.github.io/bilt/dev/) (main). Older versions are available via Git tags. Development APIs may not yet be in stable wheels.
+Use the [documentation](https://bilt-framework.github.io/bilt/) version selector to match your installed release. Stable releases from 0.5.0 onward are archived alongside development documentation and any current release candidate. Development APIs may not yet be in stable wheels.
 
 - [Tutorials, how-to guides and API reference](https://bilt-framework.github.io/bilt/) — modelling, units, tensors, composition and backends.
 - [Modelling philosophy](https://bilt-framework.github.io/bilt/guide/modelling-philosophy/) — the principles behind equation-oriented modelling and mathematical reasoning.
