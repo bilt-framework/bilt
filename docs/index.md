@@ -175,7 +175,6 @@ Choose documentation matching your installed version using the version selector.
 The root site and `stable/` follow the latest stable release. Published stable
 releases from 0.5.0 have their own version-specific URLs, `preview/` follows a
 newer published release candidate when available, and `dev/` follows `main`.
-The version links in the site navigation also work without JavaScript.
 
 Upgrading? See the [Bilt 0.5 migration guide](getting-started/migrate-0.5.md).
 The [engineering examples workspace](https://github.com/bilt-framework/bilt/tree/main/packages/examples)
