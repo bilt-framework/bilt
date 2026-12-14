@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { configureDocs, installationFor, selectVersions, versionNotice } from "./docs-versions.mjs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { configureDocs, installationFor, selectVersions, versionManifest, versionNotice, writeStableRedirects } from "./docs-versions.mjs";
 
 const platforms = ["manylinux_2_28_x86_64", "macosx_10_12_x86_64", "macosx_11_0_arm64", "win_amd64"];
 const release = (tag, options = {}) => ({
@@ -21,7 +23,7 @@ test("select highest complete stable and newer prerelease by numeric version acr
     [release("0.5.0rc2"), release("v0.5.0rc10"), release("0.4.11rc1", { assets: [] })],
   ]);
   assert.deepEqual(versions.map(({ kind, ref, path }) => ({ kind, ref, path })), [
-    { kind: "stable", ref: "refs/tags/0.4.10", path: "" },
+    { kind: "stable", ref: "refs/tags/0.4.10", path: "0.4.10/" },
     { kind: "preview", ref: "refs/tags/v0.5.0rc10", path: "preview/" },
     { kind: "dev", ref: "HEAD", path: "dev/" },
   ]);
@@ -41,9 +43,10 @@ test("version navigation, canonical site URLs and notices follow the selected ch
   const preview = configureDocs(config, versions[1], versions);
   assert.match(preview, /site_name = "Bilt — Preview 0.5.0rc1"/);
   assert.match(preview, /site_url = "https:\/\/bilt-framework.github.io\/bilt\/preview\/"/);
-  assert.match(preview, /"Stable 0.4.1" = "https:\/\/bilt-framework.github.io\/bilt\/"/);
+  assert.ok(preview.includes('"Stable 0.4.1" = "https://bilt-framework.github.io/bilt/0.4.1/"'));
   assert.match(preview, /"Development \(main\)" = "https:\/\/bilt-framework.github.io\/bilt\/dev\/"/);
   assert.match(preview, /"Home" = "index.md"/);
+  assert.match(preview, /\[project\.extra\.version\]\nprovider = "mike"\ndefault = "stable"/);
   assert.match(versionNotice(versions[2], versions), /Unreleased development documentation/);
   const withoutPreview = selectVersions([[release("0.4.1")]]);
   assert.doesNotMatch(configureDocs(config, withoutPreview[0], withoutPreview), /\/preview\//);
@@ -70,4 +73,37 @@ test("real tutorial preserves the correct primary installation in every channel"
   assert.equal(primary(dev), 'uv add "git+https://github.com/bilt-framework/bilt.git"');
   assert.match(dev, /\*\*Development:\*\*/);
   assert.doesNotMatch(dev, /^uv add bilt --index/m);
+});
+
+test("publish exact stable versions from the archival baseline and retain channels", () => {
+  const versions = selectVersions([[release("0.4.9"), release("0.5.0"), release("0.5.1"), release("0.6.0"), release("0.7.0rc1")]]);
+  assert.deepEqual(versions.map(v => v.path), ["0.6.0/", "0.5.1/", "0.5.0/", "preview/", "dev/"]);
+  assert.deepEqual(versionManifest(versions), [
+    { version: "0.6.0", title: "Stable 0.6.0", aliases: ["stable"] },
+    { version: "0.5.1", title: "0.5.1", aliases: [] },
+    { version: "0.5.0", title: "0.5.0", aliases: [] },
+    { version: "preview", title: "Preview 0.7.0rc1", aliases: [] },
+    { version: "dev", title: "Development (main)", aliases: [] },
+  ]);
+  const source = readFileSync(new URL("../../docs/getting-started/first-model.md", import.meta.url), "utf8");
+  assert.match(installationFor(versions[2], source), /uv add "bilt==0.5.0"/);
+  assert.match(versionNotice(versions[2], versions), /older release/);
+  assert.match(versionNotice(versions[2], versions), /0\.5\.1/);
+});
+
+test("stable alias and legacy deep links redirect without overwriting version pages", () => {
+  const root = mkdtempSync(join(tmpdir(), "bilt-docs-redirect-test-"));
+  try {
+    mkdirSync(join(root, "0.5.0", "guide"), { recursive: true });
+    writeFileSync(join(root, "0.5.0", "index.html"), "version home");
+    writeFileSync(join(root, "0.5.0", "guide", "index.html"), "version guide");
+    writeStableRedirects(root, "0.5.0/");
+    assert.match(readFileSync(join(root, "index.html"), "utf8"), /location\.replace\("0\.5\.0\/index\.html" \+ location\.search \+ location\.hash\)/);
+    assert.ok(readFileSync(join(root, "guide", "index.html"), "utf8").includes("../0.5.0/guide/index.html"));
+    assert.ok(readFileSync(join(root, "stable", "guide", "index.html"), "utf8").includes("../../0.5.0/guide/index.html"));
+    assert.equal(readFileSync(join(root, "0.5.0", "guide", "index.html"), "utf8"), "version guide");
+    assert.throws(() => writeStableRedirects(root, "0.5.0/"), /collides/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

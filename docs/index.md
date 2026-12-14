@@ -171,10 +171,11 @@ supported mathematical fragment. It does not establish complete physical validit
 
 ## Versions and project
 
-Choose documentation matching your installed version: the root site follows
-the latest stable release, the release-candidate site follows a newer published
-candidate when available, and the development site follows `main`.
-Use the version links in the site navigation or consult the corresponding Git tag.
+Choose documentation matching your installed version using the version selector.
+The root site and `stable/` follow the latest stable release. Published stable
+releases from 0.5.0 have their own version-specific URLs, `preview/` follows a
+newer published release candidate when available, and `dev/` follows `main`.
+The version links in the site navigation also work without JavaScript.
 
 Upgrading? See the [Bilt 0.5 migration guide](getting-started/migrate-0.5.md).
 The [engineering examples workspace](https://github.com/bilt-framework/bilt/tree/main/packages/examples)

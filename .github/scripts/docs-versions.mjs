@@ -1,8 +1,8 @@
 // Build the stable, preview and development documentation from isolated Git worktrees.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const baseUrl = "https://bilt-framework.github.io/bilt/";
@@ -44,32 +44,39 @@ export function selectVersions(pages) {
   const stable = releases.find(release => !release.prerelease);
   if (!stable) throw new Error("No published stable release with a complete wheel set");
   const preview = releases.find(release => release.prerelease && compare(release, stable) > 0);
+  // 0.5.0 is the first supported archival baseline. Older releases may not
+  // have the Zensical configuration or executable documentation build contract.
+  const archived = releases.filter(release => !release.prerelease && release !== stable &&
+    compare(release, { order: [0, 5, 0, 3, 0] }) >= 0);
   return [
-    { kind: "stable", label: "Stable " + stable.version, version: stable.version, ref: "refs/tags/" + stable.tag, path: "" },
+    { kind: "stable", label: "Stable " + stable.version, version: stable.version, ref: "refs/tags/" + stable.tag, path: stable.version + "/" },
+    ...archived.map(release => ({ kind: "archive", label: release.version, version: release.version, ref: "refs/tags/" + release.tag, path: release.version + "/" })),
     ...(preview ? [{ kind: "preview", label: "Preview " + preview.version, version: preview.version, ref: "refs/tags/" + preview.tag, path: "preview/" }] : []),
     { kind: "dev", label: "Development (main)", ref: "HEAD", path: "dev/" },
   ];
 }
 
-// Use native Zensical navigation and a versioned site title; no generated HTML rewriting.
+// Use Zensical’s mike-compatible header selector and retain navigation links as a fallback.
 export function configureDocs(config, current, versions) {
   if (!/^site_name\s*=/m.test(config) || !/^site_url\s*=/m.test(config) || !/^nav\s*=\s*\[/m.test(config)) {
     throw new Error("Unsupported Zensical configuration");
   }
-  const links = versions.filter(version => version.kind !== current.kind)
+  const links = versions.filter(version => version.path !== current.path)
     .map(version => "    { " + JSON.stringify(version.label) + " = " + JSON.stringify(baseUrl + version.path) + " },")
     .join("\n");
   return config
     .replace(/^site_name\s*=.*$/m, "site_name = " + JSON.stringify("Bilt — " + current.label))
     .replace(/^site_url\s*=.*$/m, "site_url = " + JSON.stringify(baseUrl + current.path))
-    .replace(/^nav\s*=\s*\[/m, "nav = [\n" + links);
+    .replace(/^nav\s*=\s*\[/m, "nav = [\n" + links)
+    + '\n[project.extra.version]\nprovider = "mike"\ndefault = "stable"\n';
 }
 
 export function versionNotice(current, versions) {
-  const others = versions.filter(version => version.kind !== current.kind)
+  const others = versions.filter(version => version.path !== current.path)
     .map(version => "[" + version.label + "](" + baseUrl + version.path + ")").join(" · ");
   const status = current.kind === "dev" ? "Unreleased development documentation. APIs may change."
     : current.kind === "preview" ? "Release candidate documentation. APIs may change before the stable release."
+      : current.kind === "archive" ? "Documentation for an older release. Install the matching package version."
       : "Documentation for the latest stable package.";
   return "**" + current.label + "** — " + status + "\n\nOther versions: " + others;
 }
@@ -78,13 +85,53 @@ export function installationFor(current, source) {
   const command = "uv add bilt --index bilt=https://bilt-framework.github.io/bilt/packages/ --no-build-package bilt";
   if (current.kind === "stable") return source;
   if (!source.includes(command)) throw new Error("Default installation command not found in first-model.md");
-  const replacement = current.kind === "preview"
+  const replacement = current.kind !== "dev"
     ? command.replace("uv add bilt", 'uv add "bilt==' + current.version + '"')
     : 'uv add "git+https://github.com/bilt-framework/bilt.git"';
   const note = current.kind === "preview"
     ? "**Preview:** pin this release candidate explicitly. Ordinary stable installation may select an older API."
+    : current.kind === "archive" ? "**Archived release:** pin this version to match the documentation."
     : "**Development:** install from GitHub (requires a [Rust toolchain](https://www.rust-lang.org/tools/install)). The stable wheel may not provide the API described here.";
   return source.replace(command, replacement).replace("## 1. Set up a project\n", "## 1. Set up a project\n\n" + note + "\n");
+}
+
+// The Zensical theme reads the same manifest that mike publishes. The
+// existing Pages artifact pipeline remains the sole deployment mechanism.
+export function versionManifest(versions) {
+  return versions.map(current => ({
+    version: current.path.slice(0, -1),
+    title: current.label,
+    aliases: current.kind === "stable" ? ["stable"] : [],
+  }));
+}
+
+// Retain old unversioned URLs and the stable alias, including deep links.
+// Use relative targets so a local artifact preview also works.
+export function redirectPage(target) {
+  const escaped = target.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+    '<meta name="robots" content="noindex"><link rel="canonical" href="' + escaped + '">' +
+    '<script>location.replace(' + JSON.stringify(target).replaceAll("<", "\\u003c") +
+    ' + location.search + location.hash)</script>' +
+    '<meta http-equiv="refresh" content="0; url=' + escaped + '">' +
+    '</head><body><a href="' + escaped + '">Go to stable documentation</a></body></html>\n';
+}
+
+export function writeStableRedirects(staged, stablePath) {
+  const source = join(staged, stablePath);
+  const pages = readdirSync(source, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith(".html"));
+  for (const entry of pages) {
+    const original = join(entry.parentPath, entry.name);
+    const page = relative(source, original);
+    for (const prefix of ["", "stable"]) {
+      const destination = join(staged, prefix, page);
+      if (existsSync(destination)) throw new Error("Stable redirect collides with " + destination);
+      mkdirSync(dirname(destination), { recursive: true });
+      const target = relative(dirname(destination), original).split(sep).map(encodeURIComponent).join("/");
+      writeFileSync(destination, redirectPage(target));
+    }
+  }
 }
 
 function run(command, args, cwd) {
@@ -113,7 +160,7 @@ function buildVersion(root, temporary, output, current, versions) {
     const site = join(source, "site");
     run("node", [join(root, ".github", "scripts", "check-docs-execution.mjs"), site], source);
     if (!existsSync(join(site, "index.html"))) throw new Error("Missing built documentation for " + current.label);
-    for (const reserved of ["dev", "preview", "packages"]) {
+    for (const reserved of ["dev", "preview", "stable", "packages", "versions.json", ...versions.map(version => version.path.slice(0, -1))]) {
       if (existsSync(join(site, reserved))) throw new Error("Documentation output uses reserved path: " + reserved);
     }
     const destination = join(output, current.path);
@@ -135,6 +182,8 @@ function buildSite(pages, output) {
       console.log("Building " + version.label + " from " + version.ref);
       buildVersion(root, temporary, staged, version, versions);
     }
+    writeStableRedirects(staged, versions[0].path);
+    writeFileSync(join(staged, "versions.json"), JSON.stringify(versionManifest(versions), null, 2) + "\n");
     rmSync(output, { recursive: true, force: true });
     cpSync(staged, output, { recursive: true });
   } finally {
