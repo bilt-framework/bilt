@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { configureDocs, installationFor, selectVersions, versionManifest, versionNotice, writeStableRedirects } from "./docs-versions.mjs";
+import { configureDocs, configureHome, installationFor, selectVersions, versionManifest, versionNotice, writeStableRedirects } from "./docs-versions.mjs";
 
 const platforms = ["manylinux_2_28_x86_64", "macosx_10_12_x86_64", "macosx_11_0_arm64", "win_amd64"];
 const release = (tag, options = {}) => ({
@@ -37,19 +37,18 @@ test("omit preview after stable promotion; reject missing complete stable", () =
   assert.throws(() => selectVersions([[broken]]), /No published stable/);
 });
 
-test("version navigation, canonical site URLs and notices follow the selected channels", () => {
+test("mike selector preserves navigation and site name and uses versioned canonical URLs", () => {
   const versions = selectVersions([[release("0.4.1"), release("0.5.0rc1")]]);
   const config = '[project]\nsite_name = "Bilt"\nsite_url = "https://bilt-framework.github.io/bilt/"\nnav = [\n    { "Home" = "index.md" },\n]\n';
-  const preview = configureDocs(config, versions[1], versions);
-  assert.match(preview, /site_name = "Bilt — Preview 0.5.0rc1"/);
+  const preview = configureDocs(config, versions[1]);
+  assert.match(preview, /site_name = "Bilt"/);
   assert.match(preview, /site_url = "https:\/\/bilt-framework.github.io\/bilt\/preview\/"/);
-  assert.ok(preview.includes('"Stable 0.4.1" = "https://bilt-framework.github.io/bilt/0.4.1/"'));
-  assert.match(preview, /"Development \(main\)" = "https:\/\/bilt-framework.github.io\/bilt\/dev\/"/);
-  assert.match(preview, /"Home" = "index.md"/);
+  assert.ok(preview.includes('nav = [\n    { "Home" = "index.md" },\n]'));
+  assert.doesNotMatch(preview, /Stable 0\.4\.1|Development \(main\)/);
   assert.match(preview, /\[project\.extra\.version\]\nprovider = "mike"\ndefault = "stable"/);
-  assert.match(versionNotice(versions[2], versions), /Unreleased development documentation/);
+  assert.match(versionNotice(versions[2]), /Unreleased development documentation/);
   const withoutPreview = selectVersions([[release("0.4.1")]]);
-  assert.doesNotMatch(configureDocs(config, withoutPreview[0], withoutPreview), /\/preview\//);
+  assert.doesNotMatch(configureDocs(config, withoutPreview[0]), /\/preview\//);
 });
 
 test("installation example matches the documentation channel", () => {
@@ -87,8 +86,8 @@ test("publish exact stable versions from the archival baseline and retain channe
   ]);
   const source = readFileSync(new URL("../../docs/getting-started/first-model.md", import.meta.url), "utf8");
   assert.match(installationFor(versions[2], source), /uv add "bilt==0.5.0"/);
-  assert.match(versionNotice(versions[2], versions), /older release/);
-  assert.match(versionNotice(versions[2], versions), /0\.5\.1/);
+  assert.match(versionNotice(versions[2]), /older release/);
+  assert.doesNotMatch(versionNotice(versions[2]), /Other versions|0\.5\.1/);
 });
 
 test("stable alias and legacy deep links redirect without overwriting version pages", () => {
@@ -106,4 +105,13 @@ test("stable alias and legacy deep links redirect without overwriting version pa
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("tagged homepages no longer describe the removed navigation links", () => {
+  const versions = selectVersions([[release("0.5.0"), release("0.6.0")]]);
+  const legacy = "Match the documentation to your installed Bilt version. The root site follows the latest stable release; the preview channel is available for a newer published release candidate; the development channel follows `main`. The site navigation identifies the active channel and links to other available versions. Consult the corresponding Git tag for older pinned versions.";
+  const home = configureHome("# Bilt\n\n" + legacy + "\n", versions[1]);
+  assert.match(home, /older release/);
+  assert.match(home, /version selector in the header/);
+  assert.doesNotMatch(home, /site navigation|Other versions|Git tag/);
 });

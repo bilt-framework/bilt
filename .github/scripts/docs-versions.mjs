@@ -56,29 +56,22 @@ export function selectVersions(pages) {
   ];
 }
 
-// Use Zensical’s mike-compatible header selector and retain navigation links as a fallback.
-export function configureDocs(config, current, versions) {
-  if (!/^site_name\s*=/m.test(config) || !/^site_url\s*=/m.test(config) || !/^nav\s*=\s*\[/m.test(config)) {
+// Use Zensical's mike-compatible header selector without modifying navigation.
+export function configureDocs(config, current) {
+  if (!/^site_name\s*=/m.test(config) || !/^site_url\s*=/m.test(config)) {
     throw new Error("Unsupported Zensical configuration");
   }
-  const links = versions.filter(version => version.path !== current.path)
-    .map(version => "    { " + JSON.stringify(version.label) + " = " + JSON.stringify(baseUrl + version.path) + " },")
-    .join("\n");
   return config
-    .replace(/^site_name\s*=.*$/m, "site_name = " + JSON.stringify("Bilt — " + current.label))
     .replace(/^site_url\s*=.*$/m, "site_url = " + JSON.stringify(baseUrl + current.path))
-    .replace(/^nav\s*=\s*\[/m, "nav = [\n" + links)
     + '\n[project.extra.version]\nprovider = "mike"\ndefault = "stable"\n';
 }
 
-export function versionNotice(current, versions) {
-  const others = versions.filter(version => version.path !== current.path)
-    .map(version => "[" + version.label + "](" + baseUrl + version.path + ")").join(" · ");
+export function versionNotice(current) {
   const status = current.kind === "dev" ? "Unreleased development documentation. APIs may change."
     : current.kind === "preview" ? "Release candidate documentation. APIs may change before the stable release."
       : current.kind === "archive" ? "Documentation for an older release. Install the matching package version."
       : "Documentation for the latest stable package.";
-  return "**" + current.label + "** — " + status + "\n\nOther versions: " + others;
+  return "**" + current.label + "** — " + status;
 }
 
 export function installationFor(current, source) {
@@ -134,6 +127,16 @@ export function writeStableRedirects(staged, stablePath) {
   }
 }
 
+// Older tagged homepages still describe the removed navigation-based selector.
+export function configureHome(source, current) {
+  if (!source.startsWith("# Bilt\n")) throw new Error("Unexpected documentation homepage");
+  const legacy = "Match the documentation to your installed Bilt version. The root site follows the latest stable release; the preview channel is available for a newer published release candidate; the development channel follows `main`. The site navigation identifies the active channel and links to other available versions. Consult the corresponding Git tag for older pinned versions.";
+  return source
+    .replace(legacy, "Use the version selector in the header to choose documentation matching your installed Bilt version.")
+    .replace("The version links in the site navigation also work without JavaScript.\n", "")
+    .replace("# Bilt\n", "# Bilt\n\n" + versionNotice(current) + "\n");
+}
+
 function run(command, args, cwd) {
   execFileSync(command, args, { cwd, stdio: "inherit" });
 }
@@ -143,11 +146,9 @@ function buildVersion(root, temporary, output, current, versions) {
   run("git", ["worktree", "add", "--detach", source, current.ref], root);
   try {
     const config = join(source, "zensical.toml");
-    writeFileSync(config, configureDocs(readFileSync(config, "utf8"), current, versions));
+    writeFileSync(config, configureDocs(readFileSync(config, "utf8"), current));
     const home = join(source, "docs", "index.md");
-    const homeText = readFileSync(home, "utf8");
-    if (!homeText.startsWith("# Bilt\n")) throw new Error("Unexpected documentation homepage");
-    writeFileSync(home, homeText.replace("# Bilt\n", "# Bilt\n\n" + versionNotice(current, versions) + "\n"));
+    writeFileSync(home, configureHome(readFileSync(home, "utf8"), current));
     const tutorial = join(source, "docs", "getting-started", "first-model.md");
     writeFileSync(tutorial, installationFor(current, readFileSync(tutorial, "utf8")));
     run("rustup", ["toolchain", "install"], source);
