@@ -2,6 +2,7 @@
 
 __all__ = ["unavoidable_coupled_outputs"]
 
+import dataclasses
 import typing
 
 import rustworkx as rx
@@ -12,6 +13,7 @@ from bilt.core._structural_analysis._linear_operator import (
     extract_supported_linear_block,
     extract_supported_qualified_block,
 )
+from bilt.core._structural_analysis._nonlinear_block import BiltNonlinearBlockError, extract_nonlinear_block
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._transform import BasicTransform
@@ -23,12 +25,20 @@ if typing.TYPE_CHECKING:
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class _CouplingCapabilities:
+    local_linear: bool
+    cross_boundary_linear: bool
+    local_nonlinear: bool
+
+
 def unavoidable_coupled_outputs(
     structure: ExpansionSnapshot,
     output: str,
     *,
     allow_local_linear: bool = False,
     allow_cross_boundary_linear: bool = False,
+    allow_local_nonlinear: bool = False,
 ) -> frozenset[str]:
     """Return coupled ancestors of the target in a complete square region.
 
@@ -86,8 +96,7 @@ def unavoidable_coupled_outputs(
         dependencies,
         assigned,
         required,
-        allow_local_linear=allow_local_linear,
-        allow_cross_boundary_linear=allow_cross_boundary_linear,
+        _CouplingCapabilities(allow_local_linear, allow_cross_boundary_linear, allow_local_nonlinear),
     )
 
 
@@ -95,24 +104,26 @@ def _unsupported_outputs(
     dependencies: rx.PyDiGraph,
     assigned: dict[str, ExpandedConstraint],
     required: set[int],
-    *,
-    allow_local_linear: bool,
-    allow_cross_boundary_linear: bool,
+    capabilities: _CouplingCapabilities,
 ) -> frozenset[str]:
     unsupported: set[str] = set()
     for component in rx.strongly_connected_components(dependencies):
         if len(component) <= 1 or not required.intersection(component):
             continue
         outputs = sorted(typing.cast("str", dependencies[node]) for node in component)
-        if allow_local_linear and _locally_supported(outputs, assigned):
+        if capabilities.local_linear and _locally_supported(
+            outputs, assigned, allow_nonlinear=capabilities.local_nonlinear
+        ):
             continue
-        if allow_cross_boundary_linear and _qualified_supported(outputs, assigned):
+        if capabilities.cross_boundary_linear and _qualified_supported(outputs, assigned):
             continue
         unsupported.update(outputs)
     return frozenset(unsupported)
 
 
-def _locally_supported(outputs: list[str], assigned: dict[str, ExpandedConstraint]) -> bool:
+def _locally_supported(
+    outputs: list[str], assigned: dict[str, ExpandedConstraint], *, allow_nonlinear: bool = False
+) -> bool:
     """Check a single owner's equations using child-local output names."""
     path = assigned[outputs[0]].path
     if any(assigned[name].path != path for name in outputs):
@@ -127,7 +138,13 @@ def _locally_supported(outputs: list[str], assigned: dict[str, ExpandedConstrain
     try:
         extract_supported_linear_block(block)
     except BiltLinearBlockError:
-        return False
+        # Limit the prototype to blocks owned by the current implementation.
+        if not allow_nonlinear or path:
+            return False
+        try:
+            extract_nonlinear_block(block)
+        except BiltNonlinearBlockError, BiltLinearBlockError:
+            return False
     return True
 
 

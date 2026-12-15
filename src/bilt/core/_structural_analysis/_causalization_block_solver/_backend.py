@@ -3,6 +3,7 @@ __all__ = ["CausalizationStructuralAnalyzer"]
 import typing
 from itertools import chain
 
+from bilt._backend._python._backend import PythonBackend
 from bilt.core._errors import BiltAnalysisError, BiltEquationDomainRequirementError
 from bilt.core._structural_analysis._causalization_block_solver import _planning as planning
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
@@ -303,7 +304,12 @@ class CausalizationStructuralAnalyzer:
     def _preflight(self, request: EvaluationRequest, structure: ValidatedStructure | None) -> BackendCase | None:
         """Keep local requests on their existing path; expand execution only for cross-boundary coupling."""
         if structure is None or not (
-            coupled := unavoidable_coupled_outputs(structure.well_determined, request.output, allow_local_linear=True)
+            coupled := unavoidable_coupled_outputs(
+                structure.well_determined,
+                request.output,
+                allow_local_linear=True,
+                allow_local_nonlinear=isinstance(self.backend, PythonBackend),
+            )
         ):
             return None
         if not unavoidable_coupled_outputs(
