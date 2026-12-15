@@ -48,8 +48,13 @@ docs = [
 ]
 
 [tool.pyrefly]
+# Optional marimo cells are validated in their own runtime, not the core environment.
+project-excludes = ["packages/examples/notebooks/**"]
 python_version = "3.15"
 search_path = ["src", "benchmarks"]
+
+[tool.ty.src]
+exclude = ["packages/examples/notebooks"]
 
 [tool.ty.environment]
 extra-paths = ["benchmarks"]
