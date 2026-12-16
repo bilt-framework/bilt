@@ -11,6 +11,7 @@ can be included in ordinary releases; they are distinct from release candidates.
 | Derive physical equations from energy or other relationships | `symbolic_differentiation` | [Symbolic differentiation](symbolic-derivatives.md) |
 | Model grids, networks and partially specified boundary conditions | `coordinate_connectivity` | [Spatial and network modelling](coordinate-connectivity.md) |
 | Check mathematical properties of equations | `mathematical_verification` | [Verifying mathematical properties](property-declarations.md) |
+| Discover mathematical structure and candidate physical interpretations | `mathematical_verification` | [Physical structure inference](physical-structure-inference.md) |
 | Discover and prove conservation laws | `mathematical_verification` | [Verifying conservation laws](conservation-verification.md) |
 | Identify or generate constitutive relationships | `mathematical_verification` | [Constitutive identification](constitutive-identification.md) |
 | Reuse expectations from a physical theory | `mathematical_verification` | [Physical theories](physical-theories.md) |

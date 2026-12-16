@@ -75,6 +75,7 @@ nav = [
             { "Verify mathematical properties" = "preview-features/property-declarations.md" },
             { "Verify conservation laws" = "preview-features/conservation-verification.md" },
             { "Apply physical theories" = "preview-features/physical-theories.md" },
+            { "Infer physical structure" = "preview-features/physical-structure-inference.md" },
             { "Identify constitutive laws" = "preview-features/constitutive-identification.md" },
         ] },
         { "Worked examples" = [

@@ -23,6 +23,15 @@ from ._constitutive_synthesis import ConstitutiveSynthesis, ConstitutiveTerm, sy
 from ._identification import ConstitutiveIdentification, identify_constitutive
 from ._properties import PropertyReport, verify_properties
 from ._property_independence import PropertyContribution, PropertyIndependence, assess_property_independence
+from ._structure import (
+    DifferentialStructure,
+    ExpandedQuantity,
+    PhysicalInterpretation,
+    StructureReport,
+    infer_physics,
+    infer_structure,
+    reconstruct_potential,
+)
 from ._theory import TheoryPropertyResult, TheoryReport, verify
 from ._theory_identification import TheoryIdentification, identify_theory
 
@@ -40,14 +49,18 @@ __all__ = [
     "ConstitutiveTerm",
     "CounterexampleSearch",
     "DerivativeCounterexample",
+    "DifferentialStructure",
+    "ExpandedQuantity",
     "GradientDerivation",
     "HomogeneousInvariant",
     "InvariantTerm",
+    "PhysicalInterpretation",
     "PointCounterexample",
     "PropertyContribution",
     "PropertyIndependence",
     "PropertyReport",
     "PropertyVerification",
+    "StructureReport",
     "TheoryIdentification",
     "TheoryPropertyResult",
     "TheoryReport",
@@ -58,6 +71,9 @@ __all__ = [
     "generate_constitutive_basis",
     "identify_constitutive",
     "identify_theory",
+    "infer_physics",
+    "infer_structure",
+    "reconstruct_potential",
     "synthesize_constitutive",
     "verify",
     "verify_conservation",
