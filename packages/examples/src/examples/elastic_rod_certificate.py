@@ -9,11 +9,11 @@ import typing
 from fractions import Fraction
 
 import numpy as np
-from examples.elastic_rod import elastic_rod, fixed_end_rod
-from examples.elastic_rod_verification import element_model, end_force_model, verify_element, verify_end_forces
 
 from bilt import PYTHON_BACKEND
 from bilt.verification import capture_coordinate_assemblies, capture_linear_solves
+from examples.elastic_rod import elastic_rod, fixed_end_rod
+from examples.elastic_rod_verification import element_model, end_force_model, verify_element, verify_end_forces
 
 if typing.TYPE_CHECKING:
     from bilt.verification import CoordinateAssembly, LinearSolveReport, PropertyReport

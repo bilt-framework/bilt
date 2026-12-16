@@ -17,7 +17,8 @@ def test_five_stage_rod_verification(elements: int) -> None:
     report = verify_fixed_end_rod(elements)
     assert report.material.all_proven
     assert report.balance.all_proven
-    assert report.assembly_matches and all(report.assembly_matches)
+    assert report.assembly_matches
+    assert all(report.assembly_matches)
     assert report.numerical_solves
     tolerance = 1e-12
     for solve in report.numerical_solves:
