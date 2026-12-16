@@ -4,6 +4,7 @@ import numpy as np
 
 from bilt._backend._errors import BiltLinearSolveError
 from bilt._backend._linear_assembly import LinearLayout, assemble_joint, assemble_pointwise, project_joint
+from bilt._backend._linear_diagnostics import record_linear_solve
 
 LINEAR_SOLVE_INTRINSIC_NAME = "__bilt_solve_linear__"
 LINEAR_BASIS_INTRINSIC_NAME = "__bilt_linear_basis__"
@@ -58,4 +59,5 @@ def numpy_solve_linear(
         problem = "the matrix is singular"
         raise BiltLinearSolveError(problem) from error
     validate_linear_solution(coefficients, rhs_values, solution)
+    record_linear_solve(coefficients, rhs_values, solution)
     return solution if layout is None else project_joint(solution, values, layout, xp=np)

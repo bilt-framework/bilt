@@ -21,6 +21,7 @@ from bilt.symbolic._domains import Domain
 from bilt.units import Quantity
 from bilt.units.dimensions import LENGTH
 from bilt.units.units import kilometer, meter
+from bilt.verification import capture_linear_solves
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCase
@@ -302,3 +303,18 @@ def test_linear_solve_capability_does_not_require_python_intrinsic_bindings(supp
 
     case = _case([total, difference], inputs, "x", selected)
     assert PYTHON_BACKEND.chain_case(case).callable(p=10.0, q=2.0) == pytest.approx(6.0)
+
+
+def test_capture_actual_compiled_linear_solve() -> None:
+    case = _case([total, difference], dict.fromkeys({"p", "q"}, Domain.scalar()), "x", PYTHON_BACKEND)
+    compiled = PYTHON_BACKEND.chain_case(case)
+    with capture_linear_solves(preview=True) as reports:
+        assert float(compiled.callable(p=10.0, q=2.0)) == pytest.approx(6.0)
+    assert len(reports) == 1
+    report = reports[0]
+    assert report.batch_shape == ()
+    assert len(report.systems) == 1
+    assert report.systems[0].backward_error_inf == pytest.approx(0.0)
+    assert report.systems[0].condition_2_estimate == pytest.approx(1.0)
+    compiled.callable(p=6.0, q=2.0)
+    assert len(reports) == 1

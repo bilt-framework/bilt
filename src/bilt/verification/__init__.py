@@ -1,5 +1,11 @@
 """Opt-in mathematical verification of acausal models."""
 
+from bilt._backend._linear_diagnostics import (
+    LinearSolveReport,
+    LinearSystemDiagnostics,
+    assess_linear_solution,
+    capture_linear_solves,
+)
 from bilt.core._balance_evaluation import BalanceEvaluation, InvariantTerm
 from bilt.core._counterexample_search import CounterexampleSearch
 from bilt.core._deferred_gradients import GradientDerivation
@@ -43,6 +49,8 @@ __all__ = [
     "GradientDerivation",
     "HomogeneousInvariant",
     "InvariantTerm",
+    "LinearSolveReport",
+    "LinearSystemDiagnostics",
     "PointCounterexample",
     "PropertyContribution",
     "PropertyIndependence",
@@ -53,7 +61,9 @@ __all__ = [
     "TheoryReport",
     "assess_coefficient_region",
     "assess_expected_conservation",
+    "assess_linear_solution",
     "assess_property_independence",
+    "capture_linear_solves",
     "discover_conservation",
     "generate_constitutive_basis",
     "identify_constitutive",
