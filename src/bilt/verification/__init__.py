@@ -13,6 +13,7 @@ from bilt.core._derivative_counterexample import DerivativeCounterexample
 from bilt.core._homogeneous_invariants import HomogeneousInvariant
 from bilt.core._point_counterexample import PointCounterexample
 from bilt.core._property_verification import PropertyVerification
+from bilt.core._system._coordinate_diagnostics import CoordinateAssembly, capture_coordinate_assemblies
 from bilt.symbolic._algebra._coefficient_identification import CoefficientSolution
 from bilt.symbolic._algebra._coefficient_sign import CoefficientSignConstraint
 
@@ -44,6 +45,7 @@ __all__ = [
     "ConstitutiveIdentification",
     "ConstitutiveSynthesis",
     "ConstitutiveTerm",
+    "CoordinateAssembly",
     "CounterexampleSearch",
     "DerivativeCounterexample",
     "GradientDerivation",
@@ -63,6 +65,7 @@ __all__ = [
     "assess_expected_conservation",
     "assess_linear_solution",
     "assess_property_independence",
+    "capture_coordinate_assemblies",
     "capture_linear_solves",
     "discover_conservation",
     "generate_constitutive_basis",

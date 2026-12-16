@@ -19,6 +19,7 @@ from bilt.core._structural_analysis._compact_incidence import (
 )
 from bilt.core._structural_analysis._linear_operator import validate_linear_operator
 from bilt.core._structural_analysis._linear_operator_lowering import OperatorLowering
+from bilt.core._system._coordinate_diagnostics import record_coordinate_assembly
 from bilt.core._system._lowering_and_lifting import generate_lifting_plan, lift_output, lower_inputs
 from bilt.core._tensors._expression_lowering import lower_expression
 from bilt.core._tensors._partial_tensor import PartialTensor
@@ -202,7 +203,9 @@ def execute_partial_plan(  # noqa: PLR0913, PLR0917
         msg = f"coordinate dense assembly requires 1 to {_MAX_DENSE_EXTENT} scalar rows and columns"
         raise BiltLinearSolveError(msg)
     matrix, rhs, columns, rows = _assemble(equations, unknown, known, row_domains, inputs, backend, width=width)
-    solved = _solve_route(matrix, rhs, columns, rows, plan, _prescribed_values(inputs), backend)
+    prescribed = _prescribed_values(inputs)
+    record_coordinate_assembly(matrix, rhs, columns, rows, prescribed)
+    solved = _solve_route(matrix, rhs, columns, rows, plan, prescribed, backend)
     domain = unknown[key.output]
     values = np.asarray([solved[UnknownCoordinate(key.output, indices)] for indices in _indices(domain)])
     return lift_output(values.reshape(_shape(domain)), generate_lifting_plan(domain, declaration))
