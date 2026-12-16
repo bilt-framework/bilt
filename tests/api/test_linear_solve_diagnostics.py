@@ -62,7 +62,7 @@ def test_componentwise_error_invariant_to_row_scaling() -> None:
     (([[1.0, 2.0]], [1.0], [1.0]), ([[1.0]], [1.0], [1.0, 2.0]), ([[float("nan")]], [1.0], [1.0])),
 )
 def test_invalid_inputs(matrix: list, rhs: list, solution: list) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Expected nonempty|require finite"):
         assess_linear_solution(matrix, rhs, solution, preview=True)
 
 
@@ -74,9 +74,10 @@ def test_overflow_not_reported_as_zero_error() -> None:
 def test_capture_nested_and_restored_on_exception() -> None:
     with capture_linear_solves(preview=True) as outer:
         numpy_solve_linear([[1.0]], [1.0])
-        with capture_linear_solves(preview=True) as inner, pytest.raises(RuntimeError, match="stop"):
+        with capture_linear_solves(preview=True) as inner:
             numpy_solve_linear([[2.0]], [1.0])
-            msg = "stop"
+        msg = "stop"
+        with pytest.raises(RuntimeError, match="stop"), capture_linear_solves(preview=True):
             raise RuntimeError(msg)
         numpy_solve_linear([[3.0]], [1.0])
     numpy_solve_linear([[4.0]], [1.0])

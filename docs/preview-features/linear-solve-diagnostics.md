@@ -31,7 +31,7 @@ Let $r=b-A\hat x$. Each report contains one entry per batch coordinate:
 | --- | --- |
 | `residual_inf` | $\lVert r\rVert_\infty$, in the supplied numerical coordinates |
 | `backward_error_inf` | $\lVert r\rVert_\infty/(\lVert A\rVert_\infty\lVert\hat x\rVert_\infty+\lVert b\rVert_\infty)$ |
-| `componentwise_backward_error` | $\max_i |r_i|/(|A||\hat x|+|b|)_i$, invariant to positive row scaling in exact arithmetic |
+| `componentwise_backward_error` | $\max_i \lvert r_i\rvert/(\lvert A\rvert\lvert\hat x\rvert+\lvert b\rvert)_i$, invariant to positive row scaling in exact arithmetic |
 | `condition_2_estimate` | Floating-point estimate of the 2-norm condition number; `None` if unavailable |
 
 Zero over zero contributes zero; a nonzero numerator over zero contributes
