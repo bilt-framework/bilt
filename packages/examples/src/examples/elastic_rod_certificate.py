@@ -24,7 +24,8 @@ type Row = tuple[int, tuple[int, ...]]
 
 def _grid_size(elements: int) -> None:
     # Dyadic spacing makes the specified rational load exactly representable.
-    if elements < 2 or elements & (elements - 1):  # noqa: PLR2004
+    minimum_elements = 2
+    if elements < minimum_elements or elements & (elements - 1):
         msg = "The certificate demonstrator requires a power-of-two element count of at least two."
         raise ValueError(msg)
 
@@ -107,7 +108,8 @@ class RodErrorCertificate:
 
 def _rational_values(values: np.ndarray, size: int) -> tuple[Fraction, ...]:
     array = np.asarray(values)
-    if array.shape != (size,) or array.dtype.kind != "f" or array.dtype.itemsize > 8:  # noqa: PLR2004
+    max_itemsize = 8
+    if array.shape != (size,) or array.dtype.kind != "f" or array.dtype.itemsize > max_itemsize:
         msg = "Expected a real floating-point vector of the specified size, at most binary64."
         raise ValueError(msg)
     if not np.isfinite(array).all():
@@ -116,7 +118,7 @@ def _rational_values(values: np.ndarray, size: int) -> tuple[Fraction, ...]:
     return tuple(Fraction(float(value)) for value in array)
 
 
-def certify_rod_solution(  # noqa: PLR0913
+def certify_rod_solution(
     elements: int,
     *,
     displacement: np.ndarray,

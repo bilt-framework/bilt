@@ -62,7 +62,7 @@ def test_componentwise_error_invariant_to_row_scaling() -> None:
     (([[1.0, 2.0]], [1.0], [1.0]), ([[1.0]], [1.0], [1.0, 2.0]), ([[float("nan")]], [1.0], [1.0])),
 )
 def test_invalid_inputs(matrix: list, rhs: list, solution: list) -> None:
-    with pytest.raises(ValueError, match="Expected nonempty|require finite"):
+    with pytest.raises(ValueError, match=r"Expected nonempty|require finite"):
         assess_linear_solution(matrix, rhs, solution, preview=True)
 
 

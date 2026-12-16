@@ -328,7 +328,7 @@ $h^2/8$ between nodes. Adding the certified nodal displacement error gives
 a bound on the continuum displacement of the reconstructed numerical rod.
 It does not validate the physical applicability of the continuum model.
 
-~~~python exec="on" source="above" session="verified-rod"
+```python exec="on" source="above" session="verified-rod"
 from examples.elastic_rod_certificate import verify_fixed_end_rod
 
 for elements in (4, 16):
@@ -340,15 +340,15 @@ for elements in (4, 16):
     print("  exact nodal error bound:", certificate.displacement_error, "m")
     print("  exact continuum error bound:", certificate.continuum_displacement_error, "m")
     print("  solve reports:", len(evidence.numerical_solves))
-~~~
+```
 
 The printed bounds are exact rational numbers, not rounded estimates.
 The adversarial tests deliberately corrupt an assembled coefficient and
 a candidate solution to check that the evidence distinguishes the two.
 
-~~~sh
+```sh
 uv run pytest packages/examples/tests/test_elastic_rod_certificate.py
-~~~
+```
 
 
 ## What has been established?
