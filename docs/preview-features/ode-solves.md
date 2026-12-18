@@ -125,7 +125,10 @@ units and the supplied coordinate tensor's named domain.
   and finite. Output coordinates may begin after the initial point. This
   preview supports only the single bound output axis.
 - Supply scalar parameters, not samples of evolving states. Every state has
-  one initial condition at the same coordinate. Backward integration is
+  one initial condition at the same coordinate, allowing at most one
+  floating-point spacing for rounding differences after unit conversion.
+  A first output point that far before the initial coordinate is treated as
+  the initial point. Backward integration is
   not supported.
 - `at()` is available only during `@equation` tracing; the existing
   local symbolic behaviour of `grad()` outside tracing is unchanged.

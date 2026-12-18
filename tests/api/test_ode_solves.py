@@ -440,3 +440,27 @@ def test_mixed_gradients_keep_introduced_parameter_dimensions() -> None:
         )
         assert model.x.unit == meter
         np.testing.assert_allclose(model.x.values, 3 * np.exp(-2 * times), atol=3e-8)
+
+
+@equation
+def rounded_initial_x(t: float, x: float, x0: float) -> bool:
+    return x0 == at(x, wrt=t, where=0.1 + 0.2, preview=True)
+
+
+@equation
+def rounded_initial_v(t: float, v: float, v0: float) -> bool:
+    return v0 == at(v, wrt=t, where=0.3, preview=True)
+
+
+def test_equivalent_roundoff_in_initial_locations_and_output_grid() -> None:
+    with Implementation(Oscillator, [position, acceleration, force, rounded_initial_x, rounded_initial_v]):
+        model = Oscillator(t=tensor([0.3, 0.8], over=SAMPLE), k=1.0, x0=1.0, v0=0.0)
+        np.testing.assert_allclose(model.x.values, np.cos([0.0, 0.5]), atol=3e-8)
+        np.testing.assert_allclose(model.v.values, -np.sin([0.0, 0.5]), atol=3e-8)
+
+
+def test_distinct_initial_locations_are_rejected_at_large_coordinate() -> None:
+    from bilt._backend._python._ode import _same_coordinate  # noqa: PLC0415
+
+    assert not _same_coordinate(1e12, 1e12 + 1.0)
+    assert not _same_coordinate(1e-15, 2e-15)
