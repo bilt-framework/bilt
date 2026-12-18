@@ -23,13 +23,14 @@ if typing.TYPE_CHECKING:
     from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 
 
-def plan_blocks(
+def plan_blocks(  # noqa: PLR0913
     assignments: collections.abc.Mapping[str, BiltModelConstituent],
     available: set[str],
     output: str,
     *,
     backend: Backend,
     preferred_boundaries: PreferredChildBoundaries = None,
+    allow_nonlinear: bool = False,
 ) -> tuple[PlanBlock, ...]:
     """Select target dependencies and preserve supported ordered blocks."""
     if output in available:
@@ -46,7 +47,7 @@ def plan_blocks(
         target=output,
         preferred_boundaries=preferred_boundaries,
     )
-    return _plan_settled_blocks(settled, available, (output,), joint=False)
+    return _plan_settled_blocks(settled, available, (output,), joint=False, allow_nonlinear=allow_nonlinear)
 
 
 def plan_blocks_many(
@@ -72,6 +73,7 @@ def _plan_settled_blocks(
     targets: tuple[str, ...],
     *,
     joint: bool,
+    allow_nonlinear: bool = False,
 ) -> tuple[PlanBlock, ...]:
     """Select the dependency closure and validate its ordered execution blocks."""
     by_output = {step.output: step for step in settled}
@@ -100,7 +102,7 @@ def _plan_settled_blocks(
         if not block.is_cyclic:
             continue
         try:
-            classify_coupled_block(block)
+            classify_coupled_block(block, allow_nonlinear=allow_nonlinear)
         except BiltLinearBlockError as error:
             if joint:
                 msg = f"Unsupported coupled multi-output block {sorted(block.outputs)!r}: {error}"

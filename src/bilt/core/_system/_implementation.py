@@ -8,6 +8,7 @@ import dataclasses
 import types
 import typing
 
+from bilt._preview._context import preview_enabled
 from bilt.core._deferred_gradients import needs_gradient_boundary, resolve_deferred_gradients
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
@@ -59,6 +60,7 @@ class _CompilationRequest:
 
 @dataclasses.dataclass(frozen=True)
 class _CompilationContext:
+    nonlinear: bool = dataclasses.field(default=False, kw_only=True)
     canonical_order: Domain
     coordinate_signature: tuple[
         tuple[Axis, tuple[Coordinate, ...]],
@@ -138,14 +140,18 @@ class Implementation:
             self._analysers[backend] = analyser
         return analyser
 
-    def _request_analyser(self, request: EvaluationRequest, backend: Backend) -> StructuralAnalyser:
+    def _request_analyser(
+        self, request: EvaluationRequest, backend: Backend, *, allow_nonlinear: bool = False
+    ) -> StructuralAnalyser:
         if not self._needs_gradient_boundary:
-            return self.analyser_for(backend)
+            if not allow_nonlinear:
+                return self.analyser_for(backend)
+            return CausalizationStructuralAnalyzer(tuple(self._components.values()), backend, allow_nonlinear=True)
         if any(not domain.is_scalar for domain in request.input_domains.values()):
             msg = "Automatic gradient resolution currently requires scalar input domains."
             raise BiltAnalysisError(msg)
         components = resolve_deferred_gradients(self._components, inputs=frozenset(request.input_domains))
-        return CausalizationStructuralAnalyzer(tuple(components.values()), backend)
+        return CausalizationStructuralAnalyzer(tuple(components.values()), backend, allow_nonlinear=allow_nonlinear)
 
     def coordinate_plan(
         self,
@@ -387,16 +393,23 @@ class Implementation:
         *,
         expose_intermediates: bool = False,
         available_intermediates: frozenset[str] = frozenset(),
+        allow_nonlinear: bool = True,
     ) -> BackendCallable:
         evaluation = current_evaluation()
         compilation_context = _CompilationContext(
+            nonlinear=allow_nonlinear and preview_enabled("nonlinear_solving"),
             canonical_order=evaluation.canonical_order,
             coordinate_signature=evaluation.domains.coordinate_signature(),
         )
         plan_key = (request.output, frozenset(request.input_domains.items()), backend, compilation_context)
         planned_case = self._plan_cache.get(plan_key)
         if planned_case is None:
-            planned_case = self._request_analyser(request, backend).analyse(request)
+            try:
+                planned_case = self._request_analyser(request, backend).analyse(request)
+            except BiltExecutionPlanError:
+                if not compilation_context.nonlinear:
+                    raise
+                planned_case = self._request_analyser(request, backend, allow_nonlinear=True).analyse(request)
             self._plan_cache[plan_key] = planned_case
 
         case = reuse_plan_outputs(planned_case, available_intermediates) if expose_intermediates else planned_case

@@ -70,13 +70,14 @@ class NestedCoupledTrial:
 
         original_plan = _planning.plan_blocks
 
-        def limited_plan(
+        def limited_plan(  # noqa: PLR0913
             assignments: typing.Mapping[str, BiltModelConstituent],
             available: set[str],
             output: str,
             *,
             backend: Backend,
             preferred_boundaries: PreferredChildBoundaries = None,
+            allow_nonlinear: bool = False,
         ) -> tuple[PlanBlock, ...]:
             self.plan_attempts += 1
             if self.plan_attempts > PLAN_ATTEMPT_BUDGET:
@@ -87,6 +88,7 @@ class NestedCoupledTrial:
                 output,
                 backend=backend,
                 preferred_boundaries=preferred_boundaries,
+                allow_nonlinear=allow_nonlinear,
             )
 
         try:

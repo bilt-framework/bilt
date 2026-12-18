@@ -1,6 +1,7 @@
 import ast
 import functools
 import inspect
+import typing
 
 import numpy as np
 
@@ -9,6 +10,10 @@ from bilt._backend._base_backend import ActivatableBackendMixin
 from bilt._backend._in_process_python_mixin import InProcessPythonMixin, PythonIntrinsicBindings
 from bilt._backend._linear_assembly import expand_linear_coefficient, linear_basis, linear_zero
 from bilt._backend._linear_solve import numpy_solve_linear
+from bilt._backend._nonlinear_solve import solve_nonlinear
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable
 from bilt._backend._ndarray_alignment_mixin import NDArrayAlignmentMixin
 
 
@@ -57,6 +62,11 @@ class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignm
             linear_expand=functools.partial(expand_linear_coefficient, xp=np),
             linear_zero=functools.partial(linear_zero, xp=np),
         )
+
+    def solve_nonlinear(
+        self, sides: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]], initial: np.ndarray
+    ) -> np.ndarray:
+        return solve_nonlinear(sides, initial)
 
     def chain_case(self, case: BackendCase) -> BackendCallable:
         """Chain a BackendCase into a single callable function."""

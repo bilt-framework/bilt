@@ -339,17 +339,25 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
     offered: list[frozenset[str]] = []
     compiled: list[frozenset[str]] = []
 
-    def defer_answer(
+    def defer_answer(  # noqa: PLR0913
         assignments: collections.abc.Mapping[str, BiltModelConstituent],
         available: set[str],
         output: str,
         *,
         backend: Backend,
         preferred_boundaries: PreferredChildBoundaries = None,
+        allow_nonlinear: bool = False,
     ) -> tuple[PlanBlock, ...]:
         if output == "answer" and solver.is_child_boundary_probe():
             raise solver.DeferredChildBoundaryError
-        return original_plan(assignments, available, output, backend=backend, preferred_boundaries=preferred_boundaries)
+        return original_plan(
+            assignments,
+            available,
+            output,
+            backend=backend,
+            preferred_boundaries=preferred_boundaries,
+            allow_nonlinear=allow_nonlinear,
+        )
 
     def prefer(
         incidence: FullIncidenceGraph, producers: dict[str, ExpandedConstraint], output: str
@@ -371,14 +379,14 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
             offered.append(frozenset(within))
         return original_required(operation, qualified_output, backend, within=within)
 
-    def compile_child(request: EvaluationRequest, backend: Backend) -> BackendCallable:
+    def compile_child(request: EvaluationRequest, backend: Backend, *, allow_nonlinear: bool = True) -> BackendCallable:
         if request.output == "c":
             boundary = frozenset(request.input_domains)
             compiled.append(boundary)
             if boundary == refused:
                 msg = "The backend refused the preferred child route."
                 raise BiltExecutionPlanError(msg) from BiltUnsupportedNodeError(msg)
-        return original_evaluation(request, backend)
+        return original_evaluation(request, backend, allow_nonlinear=allow_nonlinear)
 
     monkeypatch.setattr(solver.planning, "plan_blocks", defer_answer)
     monkeypatch.setattr(solver, "preferred_child_boundaries", prefer)

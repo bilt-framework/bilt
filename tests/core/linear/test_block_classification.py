@@ -99,7 +99,10 @@ def test_realization_classifies_once_and_compiles_the_selected_formulation(
     block = _formulation(balance, difference, qualified=qualified)
     calls = []
 
-    def classify(candidate: PlanBlock | QualifiedBlock) -> LinearBlock | LinearOperatorBlock:
+    def classify(
+        candidate: PlanBlock | QualifiedBlock, *, allow_nonlinear: bool = False
+    ) -> LinearBlock | LinearOperatorBlock:
+        assert not allow_nonlinear
         calls.append(candidate)
         return classify_coupled_block(candidate)
 

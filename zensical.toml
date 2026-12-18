@@ -71,6 +71,7 @@ nav = [
         { "Overview" = "preview-features/index.md" },
         { "How-to guides" = [
             { "Derive equations symbolically" = "preview-features/symbolic-derivatives.md" },
+            { "Solve nonlinear blocks" = "preview-features/nonlinear-solving.md" },
             { "Model spatial and network connectivity" = "preview-features/coordinate-connectivity.md" },
             { "Verify mathematical properties" = "preview-features/property-declarations.md" },
             { "Verify conservation laws" = "preview-features/conservation-verification.md" },

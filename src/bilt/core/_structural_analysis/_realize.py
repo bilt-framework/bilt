@@ -44,6 +44,7 @@ def realize_plan(
     backend: Backend,
     *,
     block_failures: dict[BlockRealizationKey, BlockRealizationFailure] | None = None,
+    allow_nonlinear: bool = False,
 ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
     """Realise ordered direct steps and supported linear blocks."""
     symbol_domains = plan.request.input_domains.copy()
@@ -55,7 +56,9 @@ def realize_plan(
             names = {mangle_name(step.output) for step in plan.steps} | set(map(mangle_name, plan.inputs))
             while name in names:
                 name += "_"
-            realized = _realize_cyclic_with_domains(block, backend, symbol_domains, name, block_failures)
+            realized = _realize_cyclic_with_domains(
+                block, backend, symbol_domains, name, block_failures, allow_nonlinear=allow_nonlinear
+            )
             if isinstance(realized, BlockRealizationFailure):
                 return realized
             callables, resolved = realized
@@ -100,12 +103,14 @@ def realize_plan(
     )
 
 
-def _realize_cyclic_with_domains(
+def _realize_cyclic_with_domains(  # noqa: PLR0913
     block: PlanBlock,
     backend: Backend,
     known: dict[str, Domain],
     solution_name: str,
     failures: dict[BlockRealizationKey, BlockRealizationFailure] | None,
+    *,
+    allow_nonlinear: bool = False,
 ) -> tuple[tuple[BackendCallable, ...], dict[str, Domain]] | BlockRealizationFailure:
     """Realise a joint block only when its selected equations meet minimum domains."""
     key: BlockRealizationKey = (
@@ -118,7 +123,9 @@ def _realize_cyclic_with_domains(
     try:
         for step in block.steps:
             _check_equation_domains(step, known, block.inputs)
-        callables = realize_coupled_block(block, backend, known, solution_name=solution_name)
+        callables = realize_coupled_block(
+            block, backend, known, solution_name=solution_name, allow_nonlinear=allow_nonlinear
+        )
         resolved = {
             output: _output_domain(callable_, output)
             for output, callable_ in zip(sorted(block.outputs), callables[1:], strict=True)
@@ -319,6 +326,7 @@ def _sub_system_to_callable(
         child_callable = sub_system.implementation.get_evaluation(
             child_request,
             backend,
+            allow_nonlinear=False,
         )
     except BiltAnalysisError as error:
         return RealizationFailure(

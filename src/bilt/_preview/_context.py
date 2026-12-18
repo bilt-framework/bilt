@@ -32,9 +32,13 @@ def preview(*features: str) -> collections.abc.Generator[None]:
         _enabled_features.reset(token)
 
 
+def preview_enabled(feature: str) -> bool:
+    """Check an implemented feature without raising for an inactive preview."""
+    return feature_status(feature) == "graduated" or feature in _enabled_features.get()
+
+
 def require_preview(feature: str, *, enabled: bool = False) -> None:
     """Allow a registered feature if graduated or explicitly opted into."""
-    status = feature_status(feature)
-    if status == "graduated" or enabled is True or feature in _enabled_features.get():
+    if preview_enabled(feature) or enabled is True:
         return
     raise BiltPreviewError(feature, known=True)

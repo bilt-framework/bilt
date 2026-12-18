@@ -1,6 +1,6 @@
 # Coupled systems
 
-Some equations must be solved together because their unknowns depend on one another. Bilt identifies these **coupled blocks** and currently supports solving blocks that are **linear in their unknowns**. Other calculations in the model may still be nonlinear.
+Some equations must be solved together because their unknowns depend on one another. Bilt identifies these **coupled blocks** and supports solving blocks that are **linear in their unknowns** through its stable API. Other calculations in the model may still be nonlinear.
 
 Coupled equations can span systems and subsystems. You do not need to flatten the model or rearrange the equations into matrix form.
 
@@ -82,7 +82,7 @@ a x+y=p
 
 is linear in `x` and `y` when `a` is known. The coefficient `a` may be supplied directly or calculated by a nonlinear relationship earlier in the plan.
 
-If both `a` and `x` are unknowns in the same block, their product is nonlinear. Bilt currently supports only linear coupled blocks; if no supported alternative formulation is available, analysis fails.
+If both `a` and `x` are unknowns in the same block, their product is nonlinear. The stable API supports only linear coupled blocks; if no supported alternative formulation is available, analysis fails. The [nonlinear solving preview](../preview-features/nonlinear-solving.md) additionally supports local scalar arithmetic blocks using explicit numerical initial guesses.
 
 The restriction therefore applies to the coupled block, not to every relationship in the model.
 
