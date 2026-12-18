@@ -1,0 +1,69 @@
+"""Exercise optional solvers from an installed candidate wheel."""
+
+import importlib.metadata
+import sys
+from pathlib import Path
+
+import numpy as np
+import scipy
+
+import bilt
+import bilt._native
+from bilt import Implementation, Interface, Tensor, at, axis, equation, field, grad, preview, solve_options, system, tensor
+
+expected, mode = sys.argv[1:]
+assert mode in {"nonlinear", "ode"}
+assert importlib.metadata.version("bilt") == expected
+assert Path(bilt.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+assert Path(bilt._native.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+
+
+@system
+class Pair(metaclass=Interface):
+    product: float = field()
+    x: float = field()
+    y: float = field()
+
+
+@equation
+def product(product: float, x: float, y: float) -> bool:
+    return product == x * y
+
+
+@equation
+def difference(x: float, y: float) -> bool:
+    return x - y == 1
+
+
+@system
+class Decay(metaclass=Interface):
+    t: Tensor = field()
+    x: Tensor = field()
+    x0: float = field()
+    k: float = field()
+
+
+@equation
+def rate(t: float, x: float, k: float) -> bool:
+    return grad(x, wrt=t, preview=True) == -k * x
+
+
+@equation
+def initial(t: float, x: float, x0: float) -> bool:
+    return at(x, wrt=t, where=0, preview=True) == x0
+
+
+if mode == "nonlinear":
+    with preview("nonlinear_solving"), solve_options(initial_guesses={"x": 2.9, "y": 1.9}):
+        with Implementation(Pair, [product, difference]):
+            pair = Pair(product=6.0)
+            np.testing.assert_allclose([pair.x, pair.y], [3.0, 2.0], atol=1e-8)
+
+if mode == "ode":
+    sample = axis("sample")
+    times = np.linspace(0.0, 1.0, 6)
+    with Implementation(Decay, [rate, initial]):
+        model = Decay(t=tensor(times, over=sample), x0=1.0, k=2.0)
+        np.testing.assert_allclose(model.x.values, np.exp(-2 * times), atol=2e-8)
+
+print(f"Installed wheel {expected}: {mode} preview passed (SciPy {scipy.__version__})")
