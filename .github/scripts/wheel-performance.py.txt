@@ -81,11 +81,11 @@ def broadcast():
     return np.asarray(value.values)
 
 
-def check(operation, reference, *, smoke):
+def check(operation, reference, *, smoke, rtol):
     started = perf_counter()
     result = operation()
     cold = (perf_counter() - started) * 1e3
-    np.testing.assert_allclose(result, reference, rtol=1e-7, atol=1e-9)
+    np.testing.assert_allclose(result, reference, rtol=rtol, atol=1e-9)
     if smoke:
         return None
     samples = []
@@ -93,14 +93,14 @@ def check(operation, reference, *, smoke):
         started = perf_counter()
         result = operation()
         samples.append((perf_counter() - started) * 1e3)
-        np.testing.assert_allclose(result, reference, rtol=1e-7, atol=1e-9)
+        np.testing.assert_allclose(result, reference, rtol=rtol, atol=1e-9)
     tracemalloc.start()
     try:
         result = operation()
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    np.testing.assert_allclose(result, reference, rtol=1e-7, atol=1e-9)
+    np.testing.assert_allclose(result, reference, rtol=rtol, atol=1e-9)
     return {
         "first_request_ms": cold,
         "warm_median_ms": statistics.median(samples),
@@ -123,8 +123,11 @@ def main():
     assert (5.0 * kilometer).convert_to(meter).value == 5000.0
     backend = bilt.JAX_BACKEND if args.jax else PYTHON_BACKEND
     with backend:
+        # JAX defaults to float32 unless x64 is explicitly enabled. Compare
+        # against the same analytical reference at the appropriate precision.
+        rtol = 5e-7 if args.jax else 1e-7
         results = {
-            name: check(operation, reference, smoke=args.smoke)
+            name: check(operation, reference, smoke=args.smoke, rtol=rtol)
             for name, operation, reference in (
                 ("scalar_forward", forward, 40.0),
                 ("scalar_inverse", inverse, 100.0),
