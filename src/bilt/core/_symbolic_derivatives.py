@@ -66,6 +66,8 @@ def grad(
     In equations, infer the independent boundary from supplied model inputs
     unless independent is explicitly specified. Outside tracing, omitted
     independent means local symbolic differentiation.
+    In an ODE region, a matching at(state, wrt=coordinate, ...) condition
+    identifies an automatic grad(state, wrt=coordinate) as a formal rate.
     Explicit preview opt-in is required.
     """
     require_preview("symbolic_differentiation", enabled=preview)

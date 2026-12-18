@@ -26,9 +26,9 @@ from bilt.core._tensors._protocols import QuantityTensor, Tensor
 from bilt.core._validation import validate_independently
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._atoms import QuantityType, SymbolType
-from bilt.symbolic._differential import DEFERRED_GRAD
+from bilt.symbolic._differential import AT, DEFERRED_GRAD
 from bilt.symbolic._expressions import Expr, SubSystemExpr, symbol_expr, tensor_symbol_expr
-from bilt.symbolic._tree import Tree, symbol_tree
+from bilt.symbolic._tree import Tree, equality_tree, symbol_tree
 from bilt.symbolic._walk import subtrees
 from bilt.units._errors import BiltDimensionalityError
 
@@ -300,7 +300,7 @@ def check_homogeneity(
         raise BiltEquationDimensionalityError(equation.__bilt_name__, msg)
 
 
-def _carried_under(
+def _carried_under(  # noqa: C901
     equation_name: str,
     tree: Tree,
     dimensionalities: collections.abc.Mapping[str, Dimension],
@@ -323,6 +323,9 @@ def _carried_under(
         return frozenset(), frozenset()
     if tree.head in (ops.CONDITIONAL, ops.WHERE):
         carried = under[1:]
+    elif tree.head is AT:
+        _carried_under(equation_name, equality_tree(*tree.args[1:]), dimensionalities)
+        carried = under[:1]
     elif tree.head is DEFERRED_GRAD:
         carried = under[:2]
     elif tree.head in (ops.POW, ops.ISEL):

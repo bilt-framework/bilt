@@ -10,6 +10,7 @@ type FeatureStatus = Literal["preview", "graduated"]
 # names for the documented compatibility period.
 _FEATURES: dict[str, FeatureStatus] = {
     "coordinate_connectivity": "preview",
+    "ode_solves": "preview",
     "mathematical_verification": "preview",
     "nonlinear_solving": "preview",
     "symbolic_differentiation": "preview",

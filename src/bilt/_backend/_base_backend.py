@@ -63,6 +63,21 @@ class NonlinearSolveBackend(typing.Protocol):
     ) -> np.ndarray: ...
 
 
+@typing.runtime_checkable
+class ODESolveBackend(Backend, typing.Protocol):
+    """Optional execution capability for a compiled initial-value region."""
+
+    def solve_ode(
+        self,
+        rhs: BackendCallable,
+        initial: BackendCallable,
+        states: tuple[str, ...],
+        coordinate: str,
+        names: tuple[str, ...],
+        *args: object,
+    ) -> object: ...
+
+
 class ActivatableBackendMixin:
     """Makes a backend the one dispatch selects for the duration of a `with` block."""
 
