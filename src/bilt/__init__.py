@@ -6,6 +6,7 @@ import typing
 from bilt._backend._python import PYTHON_BACKEND
 from bilt._preview import preview
 from bilt._solve_options import solve_options
+from bilt.core._differential_operators import at
 from bilt.core._equation import equation
 from bilt.core._interface import Interface
 from bilt.core._symbolic_derivatives import grad, hessian, jacobian
@@ -36,6 +37,7 @@ __all__ = [
     "QuantityTensor",
     "Tensor",
     "as_domain",
+    "at",
     "axis",
     "coordinate_axis",
     "coordinate_offset",

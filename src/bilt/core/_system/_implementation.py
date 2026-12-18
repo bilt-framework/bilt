@@ -18,6 +18,7 @@ from bilt.core._port import mangle_inputs, mangle_name
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralAnalysis
+from bilt.core._structural_analysis._ode import ODERegion
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system._dimensional_unification import check_dimensional_consistency
 from bilt.core._system._errors import (
@@ -86,9 +87,12 @@ class Implementation:
         sub_systems = _build_sub_system_constituents(named_components, internal)
         _validate_sub_systems(named_components, internal, sub_systems)
         check_dimensional_consistency(system, (named_components | sub_systems).values())
+        self._ode_region = ODERegion.extract((named_components | sub_systems).values())
         derivations: dict[str, tuple[GradientDerivation, ...]] = {}
         self._components: types.MappingProxyType[str, BiltModelConstituent] = types.MappingProxyType(
-            resolve_deferred_gradients(named_components | sub_systems, derivations=derivations)
+            named_components | sub_systems
+            if self._ode_region is not None
+            else resolve_deferred_gradients(named_components | sub_systems, derivations=derivations)
         )
         self._gradient_derivations = types.MappingProxyType(derivations)
         self._needs_gradient_boundary = needs_gradient_boundary(self._components)
@@ -122,6 +126,9 @@ class Implementation:
 
     def structural_analysis(self) -> StructuralAnalysis:
         """Return backend-independent analysis of this implementation's structure."""
+        if self._ode_region is not None:
+            msg = "ODE regions do not yet support ordinary structural inspection or subsystem composition."
+            raise BiltAnalysisError(msg)
         if self._needs_gradient_boundary:
             msg = "Automatic gradients require an evaluation input boundary for structural analysis."
             raise BiltAnalysisError(msg)
@@ -131,6 +138,9 @@ class Implementation:
 
     def analyser_for(self, backend: Backend) -> StructuralAnalyser:
         """The structural analyser for this implementation's components under ``backend``."""
+        if self._ode_region is not None:
+            msg = "ODE regions require a trajectory evaluation request and cannot yet be composed as subsystems."
+            raise BiltAnalysisError(msg)
         if self._needs_gradient_boundary:
             msg = "Automatic gradients require an evaluation input boundary for planning."
             raise BiltAnalysisError(msg)
@@ -162,6 +172,9 @@ class Implementation:
     ) -> CoordinatePlan:
         """Preview structural plan for a flat equation system with partial inputs."""
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs, allow_partial=True)
+        if self._ode_region is not None:
+            msg = "Partial coordinate planning is not supported for ODE regions."
+            raise BiltAnalysisError(msg)
         if self._needs_gradient_boundary:
             msg = "Coordinate planning requires explicitly resolved gradients."
             raise BiltAnalysisError(msg)
@@ -248,7 +261,7 @@ class Implementation:
             evaluation.domains.bind_all(outputs.values())
         return outputs
 
-    def _evaluate_many_with_intermediates(
+    def _evaluate_many_with_intermediates(  # noqa: PLR0911
         self,
         inputs: dict[str, object],
         outputs: tuple[str, ...],
@@ -271,6 +284,8 @@ class Implementation:
             missing = tuple(target for target in targets if target not in known)
             if not missing:
                 return {}
+            if self._ode_region is not None:
+                return self._fallback_multi_targets(inputs, missing, backend, cached=cached)
             if len(missing) == 1:
                 return self._evaluate_with_intermediates(inputs, missing[0], backend, cached=cached)
 
@@ -330,6 +345,9 @@ class Implementation:
         axes: tuple[CoordinateAxis, ...],
     ) -> object:
         validate_inputs(self._system.__bilt_name__, self._port_declarations, inputs, allow_partial=True)
+        if self._ode_region is not None:
+            msg = "Partial coordinate planning is not supported for ODE regions."
+            raise BiltAnalysisError(msg)
         if self._needs_gradient_boundary:
             msg = "Coordinate planning requires explicitly resolved gradients."
             raise BiltAnalysisError(msg)
@@ -397,19 +415,22 @@ class Implementation:
     ) -> BackendCallable:
         evaluation = current_evaluation()
         compilation_context = _CompilationContext(
-            nonlinear=allow_nonlinear and preview_enabled("nonlinear_solving"),
+            nonlinear=self._ode_region is None and allow_nonlinear and preview_enabled("nonlinear_solving"),
             canonical_order=evaluation.canonical_order,
             coordinate_signature=evaluation.domains.coordinate_signature(),
         )
         plan_key = (request.output, frozenset(request.input_domains.items()), backend, compilation_context)
         planned_case = self._plan_cache.get(plan_key)
         if planned_case is None:
-            try:
-                planned_case = self._request_analyser(request, backend).analyse(request)
-            except BiltExecutionPlanError:
-                if not compilation_context.nonlinear:
-                    raise
-                planned_case = self._request_analyser(request, backend, allow_nonlinear=True).analyse(request)
+            if self._ode_region is not None:
+                planned_case = self._ode_region.analyse(request, backend)
+            else:
+                try:
+                    planned_case = self._request_analyser(request, backend).analyse(request)
+                except BiltExecutionPlanError:
+                    if not compilation_context.nonlinear:
+                        raise
+                    planned_case = self._request_analyser(request, backend, allow_nonlinear=True).analyse(request)
             self._plan_cache[plan_key] = planned_case
 
         case = reuse_plan_outputs(planned_case, available_intermediates) if expose_intermediates else planned_case

@@ -47,7 +47,7 @@ with Implementation(Particle, [momentum]):
 
 | Call | Result |
 | --- | --- |
-| `grad(expression, wrt=x, preview=True)` | Symbolic partial derivative |
+| `grad(expression, wrt=x, preview=True)` | Symbolic derivative; formal state rate in an ODE region with a matching point condition |
 | `grad(expression, wrt=(x, y), preview=True)` | Tuple of derivatives in specified order |
 | `jacobian((f, g), wrt=(x, y), preview=True)` | Nested tuples, rows by expression and columns by variable |
 | `hessian(f, wrt=(x, y), preview=True)` | Nested tuples of second partial derivatives |
@@ -96,6 +96,11 @@ differentiates the result. It retains the original equations and checks
 the derived equation. Explicit derivatives resolve at implementation
 construction (or evaluation if automatic derivatives are also present).
 Automatic derivatives resolve before numerical planning for each set of inputs.
+In a model with the separate [ODE solves preview](ode-solves.md), an
+automatic gradient of a state with respect to the coordinate in its
+matching `at()` condition is instead retained for integration. Other
+gradients retain the algebraic semantics, with the instantaneous states
+available as independent quantities.
 
 ## Supported cases and limitations
 
@@ -119,7 +124,7 @@ use nested automatic `grad` inside equations for model-dependent higher derivati
 
 Expressions must be defined and differentiable where used. This preview
 does not prove that, guarantee canonical polynomial form, provide numerical
-instance sensitivities or integrate ODEs. Zero follows Bilt's context-dependent
+instance sensitivities or integrate ODEs without the separate ODE preview. Zero follows Bilt's context-dependent
 dimensionality rules. Substitution can grow expressions.
 
 Missing opt-in raises `BiltPreviewError`; unsupported symbolic operations

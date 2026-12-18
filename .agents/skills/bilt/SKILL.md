@@ -14,6 +14,8 @@ Preview features are distinct from release-candidate documentation. Use only fea
 
 The symbolic differentiation preview offers local `grad`, `jacobian` and `hessian` in equations. It requires explicit opt-in, supports scalar arithmetic and integer powers, and does not infer dependencies through other equations. See the [reference](https://bilt-framework.github.io/bilt/preview-features/symbolic-derivatives/).
 
+The `ode_solves` and `symbolic_differentiation` previews together define first-order differential relationships with `grad(state, wrt=coordinate)` and initial conditions with `at(state, wrt=coordinate, where=initial_coordinate)`. Bilt identifies formal rates by matching state and coordinate pairs; other gradients resolve algebraically. Supply a one-dimensional output-coordinate tensor and scalar parameters, then access the state fields normally. It requires the Python backend and optional `ode` extra. See the [guide](https://bilt-framework.github.io/bilt/dev/preview-features/ode-solves/).
+
 The `mathematical_verification` preview exposes `discover_conservation`, `verify_conservation` and `assess_expected_conservation` from `bilt.verification`. It discovers exact scalar boundary identities from supported dimensioned equations, verifies independently specified expected laws and assesses their residuals without adding constraints to the model. An unproven law is not necessarily violated; a numerical residual is an operating-point diagnostic rather than a symbolic proof. See the [reference](https://bilt-framework.github.io/bilt/preview-features/conservation-verification/).
 
 ## Typical workflow

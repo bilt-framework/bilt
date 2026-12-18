@@ -8,7 +8,7 @@ import typing
 from bilt.core._errors import BiltEquationDimensionalityError
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._atoms import CoordinateType, FloatType, IntType, NamedAxisType, QuantityType, SymbolType
-from bilt.symbolic._differential import DEFERRED_GRAD
+from bilt.symbolic._differential import AT, DEFERRED_GRAD
 from bilt.units._errors import BiltDimensionalityError
 from bilt.units.dimensions import DIMENSIONLESS
 
@@ -68,6 +68,9 @@ def _dimensionality_at(tree: Tree, operands: list[Dimension | None]) -> Dimensio
         case _ if tree.head is DEFERRED_GRAD:
             numerator, denominator = operands[:2]
             return None if numerator is None or denominator is None else numerator / denominator
+        case _ if tree.head is AT:
+            _shared(operands[1:])
+            return operands[0]
         case ops.CONDITIONAL | ops.WHERE:
             return _shared(operands[1:])
         case ops.ADD | ops.NEG | ops.MEAN | ops.SUM | ops.MIN | ops.MAX:
@@ -166,8 +169,13 @@ def absoluteness_of(
     return _absoluteness_operation(equation_name, tree, operands)
 
 
-def _absoluteness_operation(equation_name: str, tree: Tree, operands: list[frozenset[int]]) -> frozenset[int]:
+def _absoluteness_operation(equation_name: str, tree: Tree, operands: list[frozenset[int]]) -> frozenset[int]:  # noqa: PLR0911
     match tree.head:
+        case _ if tree.head is AT:
+            if not operands[1] & operands[2]:
+                msg = "uses an incompatible absolute/relative initial coordinate."
+                raise BiltEquationDimensionalityError(equation_name, msg)
+            return operands[0]
         case ops.CONDITIONAL | ops.WHERE:
             compatible = operands[1] & operands[2]
             if not compatible:

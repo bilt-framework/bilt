@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError, BiltDefinitionError
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._symbolic_boundary import BoundaryResolver, symbol_name
+from bilt.core._symbolic_boundary import BoundaryResolver, symbol_name, symbol_names
 from bilt.symbolic._differential import DEFERRED_GRAD, has_automatic_gradient, has_deferred_gradient
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._errors import BiltSymbolicError
@@ -66,6 +66,8 @@ def _resolve_tree(
     incidence: FullIncidenceGraph,
     inputs: frozenset[str] | None,
     derivations: list[GradientDerivation] | None = None,
+    *,
+    evolving: frozenset[str] | None = None,
 ) -> Tree:
     cache: dict[Tree, Tree] = {}
     resolvers: dict[frozenset[str], BoundaryResolver] = {}
@@ -84,6 +86,17 @@ def _resolve_tree(
                 resolver = BoundaryResolver(incidence, set(boundary))
                 resolvers[boundary] = resolver
             expanded, sources = resolver.expand_with_sources(visit(expression))
+            if (
+                evolving is not None
+                and not independent
+                and symbol_name(selector) not in evolving
+                and symbol_names(expanded) & evolving
+            ):
+                msg = (
+                    "A gradient of a state-dependent expression with respect to a coordinate or parameter "
+                    "requires a supported differential relationship or an explicit independent boundary."
+                )
+                raise BiltDefinitionError(msg)
             result = jvp_tree(expanded, {symbol_name(selector): int_tree(1)})
             if derivations is not None:
                 derivations.append(
@@ -112,12 +125,17 @@ def resolve_deferred_gradients(
     *,
     inputs: frozenset[str] | None = None,
     derivations: dict[str, tuple[GradientDerivation, ...]] | None = None,
+    sources: collections.abc.Iterable[BiltModelConstituent] | None = None,
+    evolving: frozenset[str] | None = None,
 ) -> dict[str, BiltModelConstituent]:
     """Expand local scalar model derivatives and return ordinary equations.
 
     All derivative-bearing equations are excluded from the source relation
     set; no derivative can provide its own dependencies. The original
     equations remain simultaneous constraints in the resulting implementation.
+    A differential region can restrict sources to its ordinary equations and
+    specify evolving states so a total trajectory derivative is not silently
+    evaluated as a partial derivative at fixed state.
     """
     deferred = {
         name: component
@@ -138,10 +156,19 @@ def resolve_deferred_gradients(
         # so no derivative-derived row can become a source on the later request.
         return dict(components)
 
-    incidence = FullIncidenceGraph(component for name, component in components.items() if name not in deferred)
+    source_components = (
+        tuple(component for name, component in components.items() if name not in deferred)
+        if sources is None
+        else tuple(
+            component
+            for component in sources
+            if isinstance(component, BasicEquation) and not has_deferred_gradient(component.__bilt_equation_tree__)
+        )
+    )
+    incidence = FullIncidenceGraph(source_components)
     declarations = {
         name: declaration
-        for component in components.values()
+        for component in (*source_components, *components.values())
         for name, declaration in component.__bilt_port_declarations__.items()
     }
     resolved = dict(components)
@@ -149,7 +176,11 @@ def resolve_deferred_gradients(
         try:
             records: list[GradientDerivation] = []
             tree = _resolve_tree(
-                equation.__bilt_equation_tree__, incidence, inputs, records if derivations is not None else None
+                equation.__bilt_equation_tree__,
+                incidence,
+                inputs,
+                records if derivations is not None else None,
+                evolving=evolving,
             )
             resolved[name] = equation.with_resolved_tree(tree, declarations)
             if derivations is not None:

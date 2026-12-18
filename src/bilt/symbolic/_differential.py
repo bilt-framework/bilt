@@ -8,6 +8,8 @@ from bilt.symbolic._walk import subtrees
 if typing.TYPE_CHECKING:
     from bilt.symbolic._tree import Tree
 
+AT = Atom(OpType, "at")
+
 DEFERRED_GRAD = Atom(OpType, "deferred_grad")
 _AUTOMATIC_ARGUMENT_COUNT = 2
 

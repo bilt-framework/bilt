@@ -22,8 +22,9 @@ _evaluation_stack: list[EvaluationContext] = []
 class EvaluationContext:
     """State shared across one Bilt evaluation."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, isolated: bool = False) -> None:
         self.domains = DomainRegistry()
+        self._isolated = isolated
 
     @functools.cached_property
     def canonical_order(self) -> Domain:
@@ -31,7 +32,7 @@ class EvaluationContext:
         return _derive_canonical_order(self)
 
     def __enter__(self) -> typing.Self:
-        evaluation = _evaluation_stack[-1] if _evaluation_stack else self
+        evaluation = _evaluation_stack[-1] if _evaluation_stack and not self._isolated else self
         _evaluation_stack.append(evaluation)
         return typing.cast("typing.Self", evaluation)
 

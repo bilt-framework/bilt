@@ -11,6 +11,7 @@ from bilt._backend._in_process_python_mixin import InProcessPythonMixin, PythonI
 from bilt._backend._linear_assembly import expand_linear_coefficient, linear_basis, linear_zero
 from bilt._backend._linear_solve import numpy_solve_linear
 from bilt._backend._nonlinear_solve import solve_nonlinear
+from bilt._backend._python._ode import solve_ode
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
@@ -76,6 +77,17 @@ class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignm
         options: SolveOptions,
     ) -> np.ndarray:
         return solve_nonlinear(sides, initial, jacobian=jacobian, scales=scales, bounds=bounds, options=options)
+
+    def solve_ode(
+        self,
+        rhs: BackendCallable,
+        initial: BackendCallable,
+        states: tuple[str, ...],
+        coordinate: str,
+        names: tuple[str, ...],
+        *args: object,
+    ) -> np.ndarray:
+        return solve_ode(rhs, initial, states, coordinate, names, *args)
 
     def chain_case(self, case: BackendCase) -> BackendCallable:
         """Chain a BackendCase into a single callable function."""
