@@ -4,6 +4,9 @@ import typing
 
 if typing.TYPE_CHECKING:
     import ast
+    from collections.abc import Callable
+
+    import numpy as np
 
     from bilt.core._tensors._tensor_alignment import AlignmentPlan
 
@@ -39,6 +42,15 @@ class LinearSolveBackend(typing.Protocol):
     def transpile_linear_solve(self, function_definition: ast.FunctionDef) -> BackendCallable:
         """Compile a function containing Bilt's linear-solve intrinsic."""
         ...
+
+
+@typing.runtime_checkable
+class NonlinearSolveBackend(typing.Protocol):
+    """Optional capability for numerical scalar equation blocks."""
+
+    def solve_nonlinear(
+        self, sides: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]], initial: np.ndarray
+    ) -> np.ndarray: ...
 
 
 class ActivatableBackendMixin:

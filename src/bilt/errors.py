@@ -35,11 +35,15 @@ __all__ = [
     "BiltImplementationDimensionalityError",
     "BiltInputDimensionalityError",
     "BiltInvalidDomainError",
+    "BiltInvalidInitialGuessesError",
     "BiltIsolationError",
     "BiltLinearSolveError",
     "BiltMetadataError",
+    "BiltMissingInitialGuessesError",
     "BiltNameError",
     "BiltNoActiveEvaluationError",
+    "BiltNonlinearConvergenceError",
+    "BiltNonlinearSolveError",
     "BiltPortDeclarationError",
     "BiltPreviewError",
     "BiltSubSystemConflictError",
@@ -63,9 +67,20 @@ __all__ = [
     "BiltUnresolvedAnnotationError",
     "BiltUnsupportedIsolationError",
     "BiltUnsupportedNodeError",
+    "BiltUnsupportedSolveError",
 ]
 
-from bilt._backend._errors import BiltBackendError, BiltCompilationError, BiltLinearSolveError, BiltUnsupportedNodeError
+from bilt._backend._errors import (
+    BiltBackendError,
+    BiltCompilationError,
+    BiltInvalidInitialGuessesError,
+    BiltLinearSolveError,
+    BiltMissingInitialGuessesError,
+    BiltNonlinearConvergenceError,
+    BiltNonlinearSolveError,
+    BiltUnsupportedNodeError,
+    BiltUnsupportedSolveError,
+)
 from bilt._base_error import BiltError
 from bilt._preview._errors import BiltPreviewError
 from bilt._tooling._errors import BiltCheckConfigurationError, BiltCheckError

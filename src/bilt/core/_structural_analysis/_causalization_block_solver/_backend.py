@@ -68,8 +68,11 @@ class CausalizationStructuralAnalyzer:
         self,
         constituents: typing.Collection[BiltModelConstituent],
         backend: Backend,
+        *,
+        allow_nonlinear: bool = False,
     ) -> None:
         self.backend = backend
+        self.allow_nonlinear = allow_nonlinear
         self.full_incidence_graph = FullIncidenceGraph(constituents)
         self._failures: dict[PlanStep, RealizationFailure] = {}
         # A successful matching is only a starting point for later targets.
@@ -116,7 +119,9 @@ class CausalizationStructuralAnalyzer:
         last_error: Exception | None = None
         try:
             with child_boundary_probe():
-                initial_blocks = planning.plan_blocks(first, available, request.output, backend=self.backend)
+                initial_blocks = planning.plan_blocks(
+                    first, available, request.output, backend=self.backend, allow_nonlinear=self.allow_nonlinear
+                )
         except DeferredChildBoundaryError, BiltAnalysisError:
             preferred = self._try_preferred_boundaries(request, available, structure.well_determined, block_failures)
             if isinstance(preferred, (RealizationFailure, BlockRealizationFailure)):
@@ -147,7 +152,13 @@ class CausalizationStructuralAnalyzer:
             while True:
                 try:
                     if initial_blocks is None:
-                        blocks = planning.plan_blocks(assignments, available, request.output, backend=self.backend)
+                        blocks = planning.plan_blocks(
+                            assignments,
+                            available,
+                            request.output,
+                            backend=self.backend,
+                            allow_nonlinear=self.allow_nonlinear,
+                        )
                     else:
                         blocks, initial_blocks = initial_blocks, None
                 except BiltAnalysisError as error:
@@ -194,7 +205,12 @@ class CausalizationStructuralAnalyzer:
             return None
         try:
             blocks = planning.plan_blocks(
-                assignments, available, request.output, backend=self.backend, preferred_boundaries=boundaries
+                assignments,
+                available,
+                request.output,
+                backend=self.backend,
+                preferred_boundaries=boundaries,
+                allow_nonlinear=self.allow_nonlinear,
             )
         except BiltAnalysisError:
             return None
@@ -208,7 +224,12 @@ class CausalizationStructuralAnalyzer:
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
         """Realise a single-output candidate; leave retry decisions to the caller."""
-        result = realize_plan(AnalysisPlan(request=request, blocks=blocks), self.backend, block_failures=block_failures)
+        result = realize_plan(
+            AnalysisPlan(request=request, blocks=blocks),
+            self.backend,
+            block_failures=block_failures,
+            allow_nonlinear=self.allow_nonlinear,
+        )
         if isinstance(result, (RealizationFailure, BlockRealizationFailure)):
             # Invalidate dependent parent answers before the next route query.
             invalidate_route_cache()
@@ -303,11 +324,20 @@ class CausalizationStructuralAnalyzer:
     def _preflight(self, request: EvaluationRequest, structure: ValidatedStructure | None) -> BackendCase | None:
         """Keep local requests on their existing path; expand execution only for cross-boundary coupling."""
         if structure is None or not (
-            coupled := unavoidable_coupled_outputs(structure.well_determined, request.output, allow_local_linear=True)
+            coupled := unavoidable_coupled_outputs(
+                structure.well_determined,
+                request.output,
+                allow_local_linear=True,
+                allow_local_nonlinear=self.allow_nonlinear,
+            )
         ):
             return None
         if not unavoidable_coupled_outputs(
-            structure.well_determined, request.output, allow_local_linear=True, allow_cross_boundary_linear=True
+            structure.well_determined,
+            request.output,
+            allow_local_linear=True,
+            allow_cross_boundary_linear=True,
+            allow_local_nonlinear=self.allow_nonlinear,
         ):
             return analyse_expanded(request, structure.well_determined, self.backend)
         msg = (

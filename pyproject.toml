@@ -19,6 +19,7 @@ Issues = "https://github.com/bilt-framework/bilt/issues"
 bilt = "bilt._tooling.cli:main"
 
 [project.optional-dependencies]
+nonlinear = ["scipy>=1.18.1"]
 jax = [
     "jax>=0.10.2",
 ]

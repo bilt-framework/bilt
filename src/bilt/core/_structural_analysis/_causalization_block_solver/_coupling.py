@@ -26,6 +26,7 @@ def unavoidable_coupled_outputs(
     *,
     allow_local_linear: bool = False,
     allow_cross_boundary_linear: bool = False,
+    allow_local_nonlinear: bool = False,
 ) -> frozenset[str]:
     """Return coupled ancestors of the target in a complete square region.
 
@@ -85,23 +86,25 @@ def unavoidable_coupled_outputs(
         required,
         allow_local_linear=allow_local_linear,
         allow_cross_boundary_linear=allow_cross_boundary_linear,
+        allow_local_nonlinear=allow_local_nonlinear,
     )
 
 
-def _unsupported_outputs(
+def _unsupported_outputs(  # noqa: PLR0913
     dependencies: rx.PyDiGraph,
     assigned: dict[str, ExpandedConstraint],
     required: set[int],
     *,
     allow_local_linear: bool,
     allow_cross_boundary_linear: bool,
+    allow_local_nonlinear: bool,
 ) -> frozenset[str]:
     unsupported: set[str] = set()
     for component in rx.strongly_connected_components(dependencies):
         if len(component) <= 1 or not required.intersection(component):
             continue
         outputs = sorted(typing.cast("str", dependencies[node]) for node in component)
-        if allow_local_linear and _locally_supported(outputs, assigned):
+        if allow_local_linear and _locally_supported(outputs, assigned, allow_nonlinear=allow_local_nonlinear):
             continue
         if allow_cross_boundary_linear and _qualified_supported(outputs, assigned):
             continue
@@ -109,7 +112,9 @@ def _unsupported_outputs(
     return frozenset(unsupported)
 
 
-def _locally_supported(outputs: list[str], assigned: dict[str, ExpandedConstraint]) -> bool:
+def _locally_supported(
+    outputs: list[str], assigned: dict[str, ExpandedConstraint], *, allow_nonlinear: bool = False
+) -> bool:
     """Check a single owner's equations using child-local output names."""
     path = assigned[outputs[0]].path
     if any(assigned[name].path != path for name in outputs):
@@ -122,7 +127,7 @@ def _locally_supported(outputs: list[str], assigned: dict[str, ExpandedConstrain
         is_cyclic=True,
     )
     try:
-        classify_coupled_block(block)
+        classify_coupled_block(block, allow_nonlinear=allow_nonlinear and not path)
     except BiltLinearBlockError:
         return False
     return True

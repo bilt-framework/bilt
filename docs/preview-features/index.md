@@ -9,13 +9,14 @@ can be included in ordinary releases; they are distinct from release candidates.
 | Goal | Feature name | Guide |
 | --- | --- | --- |
 | Derive physical equations from energy or other relationships | `symbolic_differentiation` | [Symbolic differentiation](symbolic-derivatives.md) |
+| Solve coupled scalar nonlinear equations | `nonlinear_solving` | [Nonlinear equation blocks](nonlinear-solving.md) |
 | Model grids, networks and partially specified boundary conditions | `coordinate_connectivity` | [Spatial and network modelling](coordinate-connectivity.md) |
 | Check mathematical properties of equations | `mathematical_verification` | [Verifying mathematical properties](property-declarations.md) |
 | Discover and prove conservation laws | `mathematical_verification` | [Verifying conservation laws](conservation-verification.md) |
 | Identify or generate constitutive relationships | `mathematical_verification` | [Constitutive identification](constitutive-identification.md) |
 | Reuse expectations from a physical theory | `mathematical_verification` | [Physical theories](physical-theories.md) |
 
-The [energy-based elastic rod](verified-elastic-rod.md) combines all three
+The [energy-based elastic rod](verified-elastic-rod.md) combines the symbolic, coordinate and verification
 features, from defining a model to verifying and solving it. The
 [engineering verification demonstrators](engineering-verification.md) cover
 scalar constitutive synthesis, sign checks and deliberately incorrect laws.

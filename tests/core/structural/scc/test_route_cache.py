@@ -115,10 +115,11 @@ def test_analysis_shares_queries_but_discards_them_before_next_request(
         backend: Backend,
         *,
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure] | None = None,
+        allow_nonlinear: bool = False,
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
         assert child.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
         assert child.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
-        return original(plan, backend, block_failures=block_failures)
+        return original(plan, backend, block_failures=block_failures, allow_nonlinear=allow_nonlinear)
 
     monkeypatch.setattr(solver, "realize_plan", realise)
     request = EvaluationRequest(output="b", input_domains={"a": Domain.scalar()})

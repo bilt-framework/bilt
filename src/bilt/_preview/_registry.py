@@ -11,6 +11,7 @@ type FeatureStatus = Literal["preview", "graduated"]
 _FEATURES: dict[str, FeatureStatus] = {
     "coordinate_connectivity": "preview",
     "mathematical_verification": "preview",
+    "nonlinear_solving": "preview",
     "symbolic_differentiation": "preview",
 }
 
