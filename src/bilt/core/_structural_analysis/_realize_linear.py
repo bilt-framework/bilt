@@ -23,8 +23,6 @@ from bilt.core._structural_analysis._linear_block import (
 from bilt.core._structural_analysis._linear_domains import declared_linear_domains
 from bilt.core._structural_analysis._linear_operator import (
     LinearOperatorBlock,
-    extract_supported_linear_block,
-    extract_supported_qualified_block,
     linear_operator_rows,
 )
 from bilt.core._structural_analysis._linear_operator_lowering import OperatorLowering, expression_ast
@@ -35,7 +33,6 @@ from bilt.symbolic._expressions import Expr
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCallable
-    from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.symbolic._tree import Tree
 
 
@@ -43,7 +40,7 @@ type Lowered = tuple[ast.expr, Domain]
 
 
 def realize_linear_block(
-    block: PlanBlock | QualifiedBlock,
+    linear: LinearBlock | LinearOperatorBlock,
     backend: Backend,
     symbol_domains: dict[str, Domain],
     *,
@@ -53,10 +50,6 @@ def realize_linear_block(
     if not isinstance(backend, LinearSolveBackend):
         message = "The selected backend does not support linear blocks."
         raise BiltLinearBlockError(message)
-    if isinstance(block, QualifiedBlock):
-        linear = extract_supported_qualified_block(block)
-    else:
-        linear = extract_supported_linear_block(block)
     lowering = _LinearLowering(linear, symbol_domains, solution_name)
     batch_rank = len(lowering.canonical.axes)
     rhs = (

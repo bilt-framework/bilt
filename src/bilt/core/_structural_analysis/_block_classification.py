@@ -1,0 +1,25 @@
+"""Classify coupled blocks consistently in local and expanded planning."""
+
+import typing
+
+from bilt.core._structural_analysis._linear_operator import (
+    extract_supported_linear_block,
+    extract_supported_qualified_block,
+)
+from bilt.core._structural_analysis._qualified_block import QualifiedBlock
+
+if typing.TYPE_CHECKING:
+    from bilt.core._structural_analysis._linear_block import LinearBlock
+    from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock
+    from bilt.core._structural_analysis._plan import PlanBlock
+
+
+def classify_coupled_block(block: PlanBlock | QualifiedBlock) -> LinearBlock | LinearOperatorBlock:
+    """Select a supported mathematical formulation without compiling or evaluating it.
+
+    Preserve local and qualified equation identity, and prefer the existing
+    pointwise affine representation to a general linear tensor operator.
+    """
+    if isinstance(block, QualifiedBlock):
+        return extract_supported_qualified_block(block)
+    return extract_supported_linear_block(block)

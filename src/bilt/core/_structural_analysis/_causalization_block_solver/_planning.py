@@ -4,6 +4,7 @@ __all__ = ["plan_blocks", "plan_blocks_many"]
 
 import typing
 
+from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._causalization_block_solver._blocks import ordered_blocks
 from bilt.core._structural_analysis._causalization_block_solver._dependency_graph import build_dependency_graph
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
@@ -12,7 +13,6 @@ from bilt.core._structural_analysis._causalization_block_solver._settle_assignme
     settle_assignments_many,
 )
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
-from bilt.core._structural_analysis._linear_operator import extract_supported_linear_block
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -100,7 +100,7 @@ def _plan_settled_blocks(
         if not block.is_cyclic:
             continue
         try:
-            extract_supported_linear_block(block)
+            classify_coupled_block(block)
         except BiltLinearBlockError as error:
             if joint:
                 msg = f"Unsupported coupled multi-output block {sorted(block.outputs)!r}: {error}"

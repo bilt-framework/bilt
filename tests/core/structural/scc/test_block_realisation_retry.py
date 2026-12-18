@@ -162,7 +162,7 @@ def test_lowering_failure_reports_the_entire_block_and_preserves_its_cause(
     def refuse(*_: object, **__: object) -> typing.Never:
         raise error
 
-    monkeypatch.setattr(realization, "realize_linear_block", refuse)
+    monkeypatch.setattr(realization, "realize_coupled_block", refuse)
     plan = _plan()
     with EvaluationContext():
         failure = realize_plan(plan, PYTHON_BACKEND)
