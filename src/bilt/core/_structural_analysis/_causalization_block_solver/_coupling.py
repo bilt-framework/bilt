@@ -106,7 +106,9 @@ def _unsupported_outputs(  # noqa: PLR0913
         outputs = sorted(typing.cast("str", dependencies[node]) for node in component)
         if allow_local_linear and _locally_supported(outputs, assigned, allow_nonlinear=allow_local_nonlinear):
             continue
-        if allow_cross_boundary_linear and _qualified_supported(outputs, assigned):
+        if allow_cross_boundary_linear and _qualified_supported(
+            outputs, assigned, allow_nonlinear=allow_local_nonlinear
+        ):
             continue
         unsupported.update(outputs)
     return frozenset(unsupported)
@@ -133,7 +135,9 @@ def _locally_supported(
     return True
 
 
-def _qualified_supported(outputs: list[str], assigned: dict[str, ExpandedConstraint]) -> bool:
+def _qualified_supported(
+    outputs: list[str], assigned: dict[str, ExpandedConstraint], *, allow_nonlinear: bool = False
+) -> bool:
     if not all(isinstance(assigned[name].operation, BasicEquation) for name in outputs):
         return False
     try:
@@ -144,7 +148,7 @@ def _qualified_supported(outputs: list[str], assigned: dict[str, ExpandedConstra
             ),
             tuple(outputs),
         )
-        classify_coupled_block(block)
+        classify_coupled_block(block, allow_nonlinear=allow_nonlinear)
     except BiltLinearBlockError:
         return False
     return True

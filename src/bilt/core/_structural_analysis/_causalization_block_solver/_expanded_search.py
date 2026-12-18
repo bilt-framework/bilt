@@ -59,19 +59,25 @@ def candidate_assignments(
                 pending.append(alternative)
 
 
-def analyse_expanded(request: EvaluationRequest, structure: ExpansionSnapshot, backend: Backend) -> BackendCase:
+def analyse_expanded(
+    request: EvaluationRequest, structure: ExpansionSnapshot, backend: Backend, *, allow_nonlinear: bool = False
+) -> BackendCase:
     """Retry qualified formulations without altering structural validation or child caches."""
     failures: set[QualifiedStep] = set()
     block_failures: dict[QualifiedFailureKey, QualifiedRealizationFailure] = {}
     last_error = None
     for assignments in candidate_assignments(planning.matching_graph(structure), failures, request.output):
         try:
-            blocks = planning.plan_blocks(assignments, set(request.input_domains), request.output)
+            blocks = planning.plan_blocks(
+                assignments, set(request.input_domains), request.output, allow_nonlinear=allow_nonlinear
+            )
         except BiltAnalysisError as error:
             if last_error is None:
                 last_error = error
             continue
-        result = realize_qualified_plan(QualifiedPlan(request, blocks), backend, block_failures)
+        result = realize_qualified_plan(
+            QualifiedPlan(request, blocks), backend, block_failures, allow_nonlinear=allow_nonlinear
+        )
         if not isinstance(result, QualifiedRealizationFailure):
             return result
         last_error = result.cause

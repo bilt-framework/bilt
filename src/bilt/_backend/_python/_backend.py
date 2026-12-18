@@ -14,6 +14,8 @@ from bilt._backend._nonlinear_solve import solve_nonlinear
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
+
+    from bilt._solve_options import SolveOptions
 from bilt._backend._ndarray_alignment_mixin import NDArrayAlignmentMixin
 
 
@@ -63,10 +65,17 @@ class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignm
             linear_zero=functools.partial(linear_zero, xp=np),
         )
 
-    def solve_nonlinear(
-        self, sides: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]], initial: np.ndarray
+    def solve_nonlinear(  # noqa: PLR0913
+        self,
+        sides: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]],
+        initial: np.ndarray,
+        *,
+        jacobian: Callable[[np.ndarray], np.ndarray] | None,
+        scales: np.ndarray | None,
+        bounds: tuple[np.ndarray, np.ndarray],
+        options: SolveOptions,
     ) -> np.ndarray:
-        return solve_nonlinear(sides, initial)
+        return solve_nonlinear(sides, initial, jacobian=jacobian, scales=scales, bounds=bounds, options=options)
 
     def chain_case(self, case: BackendCase) -> BackendCallable:
         """Chain a BackendCase into a single callable function."""

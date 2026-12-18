@@ -8,11 +8,14 @@ from bilt import Implementation, Interface, Quantity, equation, field, preview, 
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
+from bilt.core._structural_analysis._nonlinear_block import ResidualBlock
+from bilt.core._sub_system import SubSystemConstituent
 from bilt.errors import (
     BiltAnalysisError,
     BiltInvalidInitialGuessesError,
     BiltMissingInitialGuessesError,
     BiltNonlinearConvergenceError,
+    BiltNonlinearSolveError,
     BiltPreviewError,
     BiltUnsupportedSolveError,
 )
@@ -261,3 +264,151 @@ def test_invalid_guess_shapes_and_types(guess: object) -> None:
 def test_preview_does_not_make_underdetermined_system_solvable() -> None:
     with preview("nonlinear_solving"), model, pytest.raises(BiltAnalysisError):
         _ = Pair(product=6.0).x
+
+
+def test_bounds_and_scales() -> None:
+    with (
+        preview("nonlinear_solving"),
+        model,
+        solve_options(
+            initial_guesses={"x": 1.5, "y": 0.5},
+            bounds={"x": (0.0, None), "y": (0.0, None)},
+            variable_scales={"x": 3.0, "y": 2.0},
+        ),
+    ):
+        assert Pair(product=6.0, difference=1.0).x == pytest.approx(3.0)
+
+
+def test_evaluation_budget_rejects_unchecked_answer() -> None:
+    with (
+        preview("nonlinear_solving"),
+        model,
+        solve_options(initial_guesses={"x": 1.5, "y": 0.5}, max_evaluations=1),
+        pytest.raises(BiltNonlinearSolveError, match="maximum scaled residual"),
+    ):
+        _ = Pair(product=6.0, difference=1.0).x
+
+
+def test_cross_boundary_nonlinear_block() -> None:
+
+    @equation
+    def feedback(inner: Pair, difference: float) -> bool:
+        return inner.x - inner.y == difference
+
+    parent = Implementation(Pair, [SubSystemConstituent("inner", Implementation(Pair, [product])), feedback])
+    with preview("nonlinear_solving"), solve_options(initial_guesses={"inner.x": 2.8, "inner.y": 1.8}):
+        assert parent.evaluate({"inner.product": 6.0, "difference": 1.0}, "inner.x", PYTHON_BACKEND) == pytest.approx(
+            3.0
+        )
+
+
+def test_child_local_guesses_are_qualified() -> None:
+
+    @equation
+    def supply_product(product: float, inner: Pair) -> bool:
+        return inner.product == product
+
+    @equation
+    def supply_difference(difference: float, inner: Pair) -> bool:
+        return inner.difference == difference
+
+    @equation
+    def expose(x: float, inner: Pair) -> bool:
+        return x == inner.x
+
+    parent = Implementation(
+        Pair, [supply_product, supply_difference, expose], internal_implementations={"inner": model}
+    )
+    with preview("nonlinear_solving"), solve_options(initial_guesses={"inner.x": 2.8, "inner.y": 1.8}):
+        assert parent.evaluate({"product": 6.0, "difference": 1.0}, "x", PYTHON_BACKEND) == pytest.approx(3.0)
+
+
+def test_fractional_power_falls_back_to_numerical_jacobian() -> None:
+    @equation
+    def fractional(x: float, y: float, product: float) -> bool:
+        return x**0.5 * y == product
+
+    implementation = Implementation(Pair, [fractional, difference])
+    with preview("nonlinear_solving"), implementation, solve_options(initial_guesses={"x": 3.8, "y": 2.8}):
+        assert Pair(product=6.0, difference=1.0).x == pytest.approx(4.0)
+
+
+def test_missing_qualified_guess_is_not_resolved_by_leaf_name() -> None:
+    @equation
+    def feedback(inner: Pair, difference: float) -> bool:
+        return inner.x - inner.y == difference
+
+    parent = Implementation(Pair, [SubSystemConstituent("inner", Implementation(Pair, [product])), feedback])
+    with (
+        preview("nonlinear_solving"),
+        solve_options(initial_guesses={"x": 2.8, "y": 1.8}),
+        pytest.raises(BiltNonlinearSolveError, match=r"inner\.x"),
+    ):
+        parent.evaluate({"inner.product": 6.0, "difference": 1.0}, "inner.x", PYTHON_BACKEND)
+
+
+def test_quantity_scales_and_bounds() -> None:
+    implementation = Implementation(Rectangle, [area, total_length])
+    with (
+        preview("nonlinear_solving"),
+        implementation,
+        solve_options(
+            initial_guesses={"x": 290 * centimeter, "y": 210 * centimeter},
+            variable_scales={"x": 300 * centimeter},
+            bounds={"x": (250 * centimeter, 350 * centimeter), "y": (None, 250 * centimeter)},
+        ),
+    ):
+        rectangle = Rectangle(area=6 * meter**2, total_length=5 * meter)
+        assert rectangle.x.value == pytest.approx(3.0)
+        assert rectangle.y.value == pytest.approx(2.0)
+
+
+def test_initial_guess_outside_bounds() -> None:
+    with (
+        preview("nonlinear_solving"),
+        model,
+        solve_options(initial_guesses={"x": 2.8, "y": 1.8}, bounds={"x": (3.0, None)}),
+        pytest.raises(BiltInvalidInitialGuessesError, match="within bounds"),
+    ):
+        _ = Pair(product=6.0, difference=1.0).x
+
+
+@pytest.mark.parametrize("scale", (0.0, -1.0, float("inf")))
+def test_invalid_scale(scale: float) -> None:
+    with (
+        preview("nonlinear_solving"),
+        model,
+        solve_options(initial_guesses={"x": 2.8, "y": 1.8}, variable_scales={"x": scale}),
+        pytest.raises(BiltNonlinearSolveError, match="scale"),
+    ):
+        _ = Pair(product=6.0, difference=1.0).x
+
+
+def test_analytic_jacobian_reuses_symbolic_derivative(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = ResidualBlock.jacobian
+    calls = []
+
+    def jacobian(block: ResidualBlock) -> object:
+        result = original(block)
+        calls.append(result)
+        return result
+
+    monkeypatch.setattr(ResidualBlock, "jacobian", jacobian)
+    implementation = Implementation(Pair, [product, difference])
+    with preview("nonlinear_solving"), implementation, solve_options(initial_guesses={"x": 2.8, "y": 1.8}):
+        assert Pair(product=6.0, difference=1.0).x == pytest.approx(3.0)
+    assert len(calls) == 1
+    assert calls[0] is not None
+
+
+def test_qualified_missing_without_options() -> None:
+    @equation
+    def feedback(inner: Pair, difference: float) -> bool:
+        return inner.x - inner.y == difference
+
+    parent = Implementation(Pair, [SubSystemConstituent("inner", Implementation(Pair, [product])), feedback])
+    with preview("nonlinear_solving"), pytest.raises(BiltMissingInitialGuessesError) as raised:
+        parent.evaluate({"inner.product": 6.0, "difference": 1.0}, "inner.x", PYTHON_BACKEND)
+    assert set(raised.value.unknowns) == {"inner.x", "inner.y"}
+    assert set(raised.value.missing) == {"inner.x", "inner.y"}
+    assert set(raised.value.equations) == {"inner.product", "feedback"}

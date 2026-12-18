@@ -34,9 +34,9 @@ def classify_coupled_block(
     Preserve local and qualified equation identity, and prefer the existing
     pointwise affine representation to a general linear tensor operator.
     """
-    if isinstance(block, QualifiedBlock):
-        return extract_supported_qualified_block(block)
     try:
+        if isinstance(block, QualifiedBlock):
+            return extract_supported_qualified_block(block)
         return extract_supported_linear_block(block)
     except BiltLinearBlockError:
         if allow_nonlinear and (residual := extract_residual_block(block)) is not None:

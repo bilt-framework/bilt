@@ -67,7 +67,8 @@ Unused keys do not participate in planning.
 
 The preview is enabled independently of the numerical starting values.
 Bilt first searches for an ordinary explicit or linear execution route.
-Only if that search fails does it try a supported local nonlinear block.
+Only if that search fails does it try a supported nonlinear block, using the
+same local or expanded primitive planning paths as linear blocks.
 Consequently a directly computable output does not require guesses, even when
 nonlinear solving is enabled.
 
@@ -76,7 +77,9 @@ no solve-options context has been entered, raises
 `BiltMissingInitialGuessesError`. Its `unknowns`, `equations` and `missing`
 attributes identify the block and the values that need to be supplied.
 
-Supply guesses for each unknown in the numerical block, using its port name.
+Supply guesses for each unknown in the numerical block, using its port name relative to the evaluated model root, e.g.
+`"inner.x"` for a child port. A bare leaf name is never substituted for a
+qualified port.
 Quantity guesses must have compatible units and are converted to coherent
 units. Guesses are read during execution, not captured in compiled plans or
 treated as supplied inputs. No default numerical guesses are invented.
@@ -84,33 +87,70 @@ Nested solve-options scopes restore the outer guesses on exit. Use a fresh
 system instance when selecting a different root, since evaluated instance
 values are cached.
 
+## Numerical controls
+
+The same scoped API accepts optional numerical controls:
+
+```python exec="off"
+with preview("nonlinear_solving"), model:
+    with solve_options(
+        initial_guesses={"x": 2.8, "y": 1.8},
+        variable_scales={"x": 3.0, "y": 2.0},
+        bounds={"x": (0.0, None), "y": (0.0, None)},
+        rtol=1e-8,
+        atol=1e-10,
+        max_evaluations=100,
+    ):
+        pair = Pair(product=6.0, difference=1.0)
+        print(pair.x)
+```
+
+| Option | Meaning |
+| --- | --- |
+| `variable_scales` | Positive characteristic magnitudes in the units of the corresponding ports. If none are supplied, the solver adapts its variable scales using the Jacobian; when explicit scales apply to a block, omitted scales default to the absolute starting magnitude (or one at zero). |
+| `bounds` | Lower and upper limits for each unknown. Use `None` for an unbounded endpoint. Bounds must be ordered and contain the initial guess. |
+| `rtol` | Positive, finite relative tolerance for each original equality (default `1e-8`). |
+| `atol` | Positive, finite absolute residual tolerance in coherent units (default `1e-10`), applied independently to each equality. |
+| `max_evaluations` | Positive integer limit on the solver's function evaluations, or `None` for the numerical library default. Numerical differentiation evaluations may not count towards this limit. |
+
+These controls are runtime options, not additional model equations. Bounds
+constrain the numerical search, rather than prove physical admissibility.
+Use the same qualified keys and compatible units for guesses, scales and
+bounds. A nested options context replaces the outer options until exit.
+
 ## Error contract
 
 | Error | Meaning |
 | --- | --- |
 | `BiltAnalysisError` | No structurally valid or supported computational route exists. |
 | `BiltMissingInitialGuessesError` | A valid nonlinear block lacks starting values. |
-| `BiltInvalidInitialGuessesError` | A guess is not a finite real scalar with compatible units. |
+| `BiltInvalidInitialGuessesError` | A guess is not a finite real scalar with compatible units, or lies outside specified bounds. |
 | `BiltUnsupportedSolveError` | The selected backend or installation lacks the numerical solve capability. |
 | `BiltNonlinearConvergenceError` | No finite residual-checked root was obtained. |
 
-The four numerical errors derive from `BiltNonlinearSolveError`.
+The four numerical errors derive from `BiltNonlinearSolveError`. Invalid
+scales and bounds also raise this base error. Invalid global tolerance or
+evaluation-limit settings raise `ValueError` when entering the context.
 Import them from `bilt.errors`.
 
 ## Scope and numerical contract
 
-- Square coupled scalar primitive arithmetic equations within the evaluated
-  implementation. Nonlinear feedback spanning subsystems, nonlinear tensor
-  blocks and transform feedback are not supported in this increment.
-- The Python backend uses SciPy's hybrid root method with numerical
-  derivatives and fixed residual scaling. Each original equality must
-  independently satisfy a residual check at the returned candidate: the
-  absolute difference divided by the maximum of one and the magnitudes of
-  the original equality sides must not exceed `1e-8` in coherent units.
+- Square coupled scalar primitive arithmetic equations within an implementation
+  or across subsystem boundaries in the structurally validated expanded scope.
+  Nonlinear tensor blocks, transform feedback and general implicit singleton
+  isolation remain unsupported.
+- The Python backend uses SciPy trust-region least squares. Equation row scales
+  derive from the magnitudes of the original equality sides at the starting
+  point (one if both are zero). Variable scales can adapt using the Jacobian or
+  be supplied explicitly. Analytic Jacobians reuse Bilt's symbolic directional
+  differentiation; unsupported symbolic derivatives or non-finite initial
+  derivatives fall back to numerical differentiation.
+- The solver independently checks each original equality at the final candidate:
+  the absolute difference must not exceed `atol + rtol * max(abs(left), abs(right))`
+  in coherent units. A numerical library success flag alone is not enough, and
+  a candidate satisfying this contract may be accepted at the evaluation limit.
 - The result is a local numerical root, not a proof of uniqueness, global
   convergence or physical admissibility. Different starting values may
-  select different roots.
-- This scope does not yet include analytic Jacobians, user-configurable
-  scaling, bounds, tolerances, or nonlinear JAX execution. Initial guesses
-  for algebraic equations are distinct from differential-equation initial
-  conditions.
+  select different roots. Numerical JAX execution remains unsupported.
+- Initial guesses for algebraic equations are distinct from differential-equation
+  initial conditions.

@@ -82,4 +82,4 @@ The Python backend also implements an optional scalar nonlinear solve capability
 Use `preview("nonlinear_solving")` and `solve_options(initial_guesses=...)` to
 solve an eligible block without selecting a different backend. See
 [Nonlinear equation blocks](../preview-features/nonlinear-solving.md) for the
-starting-value contract and numerical error types.
+starting-value contract, qualified port names, numerical controls and error types.
