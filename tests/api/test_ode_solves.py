@@ -29,7 +29,7 @@ from bilt.units.dimensions import LENGTH, TIME
 from bilt.units.units import meter, second
 
 if typing.TYPE_CHECKING:
-    from bilt._backend import BackendCallable, BackendCase
+    from bilt._backend import Backend, BackendCallable, BackendCase
     from bilt.core._system._instance import SystemInstance
 
 SAMPLE = axis("sample")
@@ -440,3 +440,162 @@ def test_mixed_gradients_keep_introduced_parameter_dimensions() -> None:
         )
         assert model.x.unit == meter
         np.testing.assert_allclose(model.x.values, 3 * np.exp(-2 * times), atol=3e-8)
+
+
+@system
+class ScopedDecay(metaclass=Interface):
+    t: Tensor = field()
+    x: Tensor = field()
+    k: float = field()
+    x0: float = field()
+    y: float = field()
+    z: float = field()
+
+
+@equation
+def decay_rate(t: float, x: float, k: float) -> bool:
+    return -k * x == grad(x, wrt=t, preview=True)
+
+
+@equation
+def independent_output(y: float, k: float) -> bool:
+    return y == 2 * k
+
+
+@equation
+def constrain_state(x: float, y: float) -> bool:
+    return x == y
+
+
+SCOPED_DECAY = Implementation(ScopedDecay, [decay_rate, initial_x, independent_output])
+
+
+@pytest.mark.parametrize("backend", (PythonBackend(), JAX_BACKEND))
+@pytest.mark.parametrize("with_time", (False, True))
+def test_independent_output_does_not_need_ode_capability(
+    backend: Backend, with_time: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scipy import integrate  # noqa: PLC0415
+
+    def unexpected_solve(*_args: object, **_kwargs: object) -> typing.NoReturn:
+        pytest.fail("Independent algebraic output must not integrate.")
+
+    monkeypatch.setattr(integrate, "solve_ivp", unexpected_solve)
+    with backend, SCOPED_DECAY:
+        # The missing initial state, and even an invalid unused time grid,
+        # cannot prevent computation of an independent output.
+        model = ScopedDecay(k=2.0, t=tensor([1.0, 0.0], over=SAMPLE)) if with_time else ScopedDecay(k=2.0)
+        assert model.y == pytest.approx(4.0)
+
+
+def test_independent_output_preserves_trajectory_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scipy import integrate  # noqa: PLC0415
+
+    original = integrate.solve_ivp
+    calls = []
+
+    def counted(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:  # noqa: ANN401
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(integrate, "solve_ivp", counted)
+    with SCOPED_DECAY:
+        model = ScopedDecay(t=tensor([0.0, 1.0], over=SAMPLE), k=2.0, x0=1.0)
+        assert model.y == pytest.approx(4.0)
+        assert not calls
+        np.testing.assert_allclose(model.x.values, np.exp([0.0, -2.0]), atol=1e-8)
+        assert len(calls) == 1
+        assert model.y == pytest.approx(4.0)
+        assert len(calls) == 1
+
+
+def test_algebraic_route_cannot_hide_differential_constraint() -> None:
+    with (
+        Implementation(ScopedDecay, [decay_rate, initial_x, independent_output, constrain_state]),
+        pytest.raises(BiltAnalysisError, match="Overconstrained"),
+    ):
+        _ = ScopedDecay(t=tensor([0.0, 1.0], over=SAMPLE), k=2.0, x0=1.0).y
+
+
+@equation
+def independent_product(y: float, z: float, k: float) -> bool:
+    return y * z == k
+
+
+@equation
+def independent_difference(y: float, z: float) -> bool:
+    return y - z == 1
+
+
+def test_independent_nonlinear_block_retains_preview_fallback() -> None:
+    with Implementation(ScopedDecay, [decay_rate, initial_x, independent_product, independent_difference]):
+        with pytest.raises(BiltAnalysisError):
+            _ = ScopedDecay(k=6.0).y
+        with preview("nonlinear_solving"), solve_options(initial_guesses={"y": 2.9, "z": 1.9}):
+            model = ScopedDecay(k=6.0)
+            assert model.y == pytest.approx(3.0)
+            assert model.z == pytest.approx(2.0)
+        with pytest.raises(BiltAnalysisError):
+            _ = ScopedDecay(k=6.0).y
+
+
+@equation
+def independent_potential(y: float, k: float) -> bool:
+    return y == k**2
+
+
+@equation
+def independent_gradient(z: float, y: float, k: float) -> bool:
+    return z == grad(y, wrt=k, preview=True)
+
+
+def test_independent_gradient_ignores_unrelated_time_grid() -> None:
+    with Implementation(ScopedDecay, [decay_rate, initial_x, independent_potential, independent_gradient]):
+        model = ScopedDecay(t=tensor([0.0, 1.0], over=SAMPLE), k=3.0)
+        assert model.z == pytest.approx(6.0)
+
+
+@equation
+def rate_parameter(k: float, z: float) -> bool:
+    return k == z
+
+
+def test_scope_depends_on_supplied_boundary() -> None:
+    with Implementation(ScopedDecay, [decay_rate, initial_x, independent_output, rate_parameter]):
+        # A supplied rate coefficient separates the algebraic request.
+        assert ScopedDecay(k=2.0).y == pytest.approx(4.0)
+        # Deriving the shared coefficient from an unknown connects the request
+        # to the differential constraints until the coordinate is provided.
+        with pytest.raises(BiltAnalysisError, match="supplied one-dimensional tensor"):
+            _ = ScopedDecay(z=2.0).y
+        model = ScopedDecay(z=2.0, t=tensor([0.0, 1.0], over=SAMPLE), x0=1.0)
+        assert model.y == pytest.approx(4.0)
+        np.testing.assert_allclose(model.x.values, np.exp([0.0, -2.0]), atol=1e-8)
+
+
+def test_prefetch_mixed_independent_and_trajectory_requests() -> None:
+    from bilt.core._system._dispatch import _prefetch_outputs  # noqa: PLC0415
+
+    with SCOPED_DECAY:
+        model = ScopedDecay(t=tensor([0.0, 1.0], over=SAMPLE), k=2.0, x0=1.0)
+        _prefetch_outputs(typing.cast("SystemInstance", model), ("y", "x"))
+        assert model.y == pytest.approx(4.0)
+        np.testing.assert_allclose(model.x.values, np.exp([0.0, -2.0]), atol=1e-8)
+
+
+@equation
+def explicit_gradient(z: float, y: float, k: float) -> bool:
+    return z == grad(y, wrt=k, independent=(k,), preview=True)
+
+
+@equation
+def constrain_decay(x: float, k: float) -> bool:
+    return x == 2 * k
+
+
+def test_explicit_gradient_cannot_hide_state_constraints_behind_supplied_value() -> None:
+    with (
+        Implementation(ScopedDecay, [decay_rate, initial_x, constrain_state, constrain_decay, explicit_gradient]),
+        pytest.raises(BiltAnalysisError, match="Overconstrained"),
+    ):
+        _ = ScopedDecay(t=tensor([0.0, 1.0], over=SAMPLE), k=2.0, x0=1.0, y=4.0).z

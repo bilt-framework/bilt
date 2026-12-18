@@ -151,8 +151,17 @@ class Implementation:
         return analyser
 
     def _request_analyser(
-        self, request: EvaluationRequest, backend: Backend, *, allow_nonlinear: bool = False
+        self,
+        request: EvaluationRequest,
+        backend: Backend,
+        *,
+        allow_nonlinear: bool = False,
+        independent_equations: tuple[BasicEquation, ...] | None = None,
     ) -> StructuralAnalyser:
+        if self._ode_region is not None and independent_equations is not None:
+            return self._ode_region.algebraic_analyser(
+                request, independent_equations, backend, allow_nonlinear=allow_nonlinear
+            )
         if not self._needs_gradient_boundary:
             if not allow_nonlinear:
                 return self.analyser_for(backend)
@@ -414,23 +423,29 @@ class Implementation:
         allow_nonlinear: bool = True,
     ) -> BackendCallable:
         evaluation = current_evaluation()
+        independent = self._ode_region.independent_equations(request) if self._ode_region is not None else None
+        requires_ode = self._ode_region is not None and independent is None
         compilation_context = _CompilationContext(
-            nonlinear=self._ode_region is None and allow_nonlinear and preview_enabled("nonlinear_solving"),
+            nonlinear=not requires_ode and allow_nonlinear and preview_enabled("nonlinear_solving"),
             canonical_order=evaluation.canonical_order,
             coordinate_signature=evaluation.domains.coordinate_signature(),
         )
         plan_key = (request.output, frozenset(request.input_domains.items()), backend, compilation_context)
         planned_case = self._plan_cache.get(plan_key)
         if planned_case is None:
-            if self._ode_region is not None:
+            if self._ode_region is not None and requires_ode:
                 planned_case = self._ode_region.analyse(request, backend)
             else:
                 try:
-                    planned_case = self._request_analyser(request, backend).analyse(request)
+                    planned_case = self._request_analyser(request, backend, independent_equations=independent).analyse(
+                        request
+                    )
                 except BiltExecutionPlanError:
                     if not compilation_context.nonlinear:
                         raise
-                    planned_case = self._request_analyser(request, backend, allow_nonlinear=True).analyse(request)
+                    planned_case = self._request_analyser(
+                        request, backend, allow_nonlinear=True, independent_equations=independent
+                    ).analyse(request)
             self._plan_cache[plan_key] = planned_case
 
         case = reuse_plan_outputs(planned_case, available_intermediates) if expose_intermediates else planned_case
