@@ -20,7 +20,13 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_scop
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_structure
 from bilt.core._symbolic_boundary import symbol_name, symbol_names
 from bilt.symbolic._atoms import SymbolType
-from bilt.symbolic._differential import AT, is_automatic_gradient
+from bilt.symbolic._differential import (
+    AT,
+    DEFERRED_GRAD,
+    has_automatic_gradient,
+    has_deferred_gradient,
+    is_automatic_gradient,
+)
 from bilt.symbolic._domains import Domain
 from bilt.symbolic._tree import Tree, equality_tree, symbol_tree
 from bilt.symbolic._walk import subtrees
@@ -81,6 +87,9 @@ class ODERegion:
     _instantaneous_cache: dict[
         tuple[Backend, frozenset[str]], tuple[BackendCallable, BackendCallable, tuple[BasicEquation, ...]]
     ] = dataclasses.field(default_factory=dict, compare=False, repr=False)
+    _independent_cache: dict[tuple[str, frozenset[str]], tuple[BasicEquation, ...] | None] = dataclasses.field(
+        default_factory=dict, compare=False, repr=False
+    )
 
     @classmethod
     def extract(cls, components: Iterable[BiltModelConstituent]) -> ODERegion | None:
@@ -150,6 +159,59 @@ class ODERegion:
             (*ordinary, *(row for state in states for row in initial[state])),
             tuple(ordinary),
         )
+
+    @functools.cached_property
+    def _rhs_analysis(self) -> StructuralAnalysis:
+        return StructuralAnalysis(self.rhs)
+
+    @functools.cached_property
+    def _gradient_source_analysis(self) -> StructuralAnalysis:
+        return StructuralAnalysis(row for row in self.ordinary if not has_deferred_gradient(row.__bilt_equation_tree__))
+
+    def _gradient_reaches_state(self, rows: tuple[BasicEquation, ...]) -> bool:
+        # An explicit symbolic boundary may expand a supplied expression
+        # through ordinary sources that the request scope otherwise stops at.
+        for row in rows:
+            for node in subtrees(row.__bilt_equation_tree__):
+                if node.head is DEFERRED_GRAD and not is_automatic_gradient(node):
+                    boundary = frozenset(map(symbol_name, node.args[2:]))
+                    scope = self._gradient_source_analysis.inspect(boundary, symbol_names(node.args[0]))
+                    if scope.attributes & set(self.states):
+                        return True
+        return False
+
+    def independent_equations(self, request: EvaluationRequest) -> tuple[BasicEquation, ...] | None:
+        """Select ordinary constraints only when disconnected from differential unknowns."""
+        boundary = frozenset(request.input_domains)
+        key = (request.output, boundary)
+        if key not in self._independent_cache:
+            # Inspect before making trajectories available as inputs: doing
+            # that first could hide constraints on the evolving states.
+            scope = self._rhs_analysis.inspect(boundary, {request.output})
+            differential = set(self.states) | {_rate(state) for state in self.states}
+            rows = typing.cast("tuple[BasicEquation, ...]", scope.constraints)
+            self._independent_cache[key] = (
+                None if scope.attributes & differential or self._gradient_reaches_state(rows) else rows
+            )
+        return self._independent_cache[key]
+
+    def algebraic_analyser(
+        self,
+        request: EvaluationRequest,
+        equations: tuple[BasicEquation, ...],
+        backend: Backend,
+        *,
+        allow_nonlinear: bool = False,
+    ) -> CausalizationStructuralAnalyzer:
+        """Plan an independent ordinary request using the usual algebraic solver."""
+        resolved = self._resolve_algebraic(equations, set(request.input_domains))
+        if any(has_automatic_gradient(row.__bilt_equation_tree__) for row in equations):
+            # An unrelated trajectory grid is not part of a scalar gradient boundary.
+            attributes = {name for row in (*equations, *resolved) for name in row.__bilt_parameters__}
+            if any(not domain.is_scalar for name, domain in request.input_domains.items() if name in attributes):
+                msg = "Automatic gradient resolution currently requires scalar input domains."
+                raise BiltAnalysisError(msg)
+        return CausalizationStructuralAnalyzer(resolved, backend, allow_nonlinear=allow_nonlinear)
 
     def analyse(self, request: EvaluationRequest, backend: Backend) -> BackendCase:
         """Create one outer solver operation with two ordinary scalar subplans."""

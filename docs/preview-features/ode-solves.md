@@ -169,6 +169,14 @@ state projections. Requesting another state on the same instance reuses
 the already calculated trajectories. Ordinary algebraic outputs can be
 planned after integration and reuse those trajectories.
 
+An ordinary algebraic output whose request-scoped constraints do not reach
+any evolving state or formal rate is planned directly by the algebraic solver.
+It does not require a coordinate tensor, initial values or an ODE-capable
+backend. The supplied-input boundary determines this scope; simply being
+algebraic does not make an output independent of the differential region.
+Independent algebraic blocks also retain the usual opt-in nonlinear solving
+behaviour.
+
 ## Limitations and next steps
 
 The preview is deliberately restricted to first-order explicit IVPs after
