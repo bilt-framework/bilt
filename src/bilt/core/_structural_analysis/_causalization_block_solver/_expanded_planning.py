@@ -46,9 +46,13 @@ def matching_step(graph: rx.PyGraph, first: int, second: int) -> QualifiedStep:
 
 
 def plan_blocks(
-    assignments: collections.abc.Mapping[str, QualifiedStep], available: set[str], output: str
+    assignments: collections.abc.Mapping[str, QualifiedStep],
+    available: set[str],
+    output: str,
+    *,
+    allow_nonlinear: bool = False,
 ) -> tuple[QualifiedStep | QualifiedBlock, ...]:
-    """Select the target closure and retain ordered supported linear equation SCCs."""
+    """Select the target closure and retain ordered supported coupled equation SCCs."""
     selected = {}
     pending = [output]
     while pending:
@@ -66,10 +70,19 @@ def plan_blocks(
     for name, step in selected.items():
         for dependency in step.inputs - available:
             graph.add_edge(nodes[dependency], nodes[name], None)
-    return ordered_scc_blocks(graph, _make_block)
+
+    def make_block(steps: tuple[QualifiedStep, ...], cyclic: bool) -> QualifiedStep | QualifiedBlock:  # noqa: FBT001
+        return _make_block(steps, cyclic=cyclic, allow_nonlinear=allow_nonlinear)
+
+    return ordered_scc_blocks(graph, make_block)
 
 
-def _make_block(steps: tuple[QualifiedStep, ...], cyclic: bool) -> QualifiedStep | QualifiedBlock:  # noqa: FBT001
+def _make_block(
+    steps: tuple[QualifiedStep, ...],
+    *,
+    cyclic: bool,
+    allow_nonlinear: bool = False,
+) -> QualifiedStep | QualifiedBlock:
     if not cyclic:
         return steps[0]
     if not all(isinstance(step.source, BasicEquation) for step in steps):
@@ -80,7 +93,7 @@ def _make_block(steps: tuple[QualifiedStep, ...], cyclic: bool) -> QualifiedStep
         tuple(step.output for step in steps),
     )
     try:
-        classify_coupled_block(block)
+        classify_coupled_block(block, allow_nonlinear=allow_nonlinear)
     except BiltLinearBlockError as error:
         message = f"Execution of coupled blocks is not yet supported for this qualified formulation: {error}"
         raise BiltExecutionPlanError(message) from error

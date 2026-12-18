@@ -8,6 +8,7 @@ if typing.TYPE_CHECKING:
 
     import numpy as np
 
+    from bilt._solve_options import SolveOptions
     from bilt.core._tensors._tensor_alignment import AlignmentPlan
 
     from ._callable import BackendCallable
@@ -46,10 +47,19 @@ class LinearSolveBackend(typing.Protocol):
 
 @typing.runtime_checkable
 class NonlinearSolveBackend(typing.Protocol):
-    """Optional capability for numerical scalar equation blocks."""
+    """Optional runtime capability for scalar residual solves."""
 
-    def solve_nonlinear(
-        self, sides: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]], initial: np.ndarray
+    def transpile(self, function_definition: ast.FunctionDef) -> BackendCallable: ...
+
+    def solve_nonlinear(  # noqa: PLR0913
+        self,
+        sides: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]],
+        initial: np.ndarray,
+        *,
+        jacobian: Callable[[np.ndarray], np.ndarray] | None,
+        scales: np.ndarray | None,
+        bounds: tuple[np.ndarray, np.ndarray],
+        options: SolveOptions,
     ) -> np.ndarray: ...
 
 

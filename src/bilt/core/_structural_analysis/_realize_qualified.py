@@ -34,6 +34,8 @@ def realize_qualified_plan(
     plan: QualifiedPlan,
     backend: Backend,
     block_failures: dict[QualifiedFailureKey, QualifiedRealizationFailure],
+    *,
+    allow_nonlinear: bool = False,
 ) -> BackendCase | QualifiedRealizationFailure:
     """Keep block rejections request-local and preserve qualified step identity."""
     domains = plan.request.input_domains.copy()
@@ -49,7 +51,9 @@ def realize_qualified_plan(
             while name in reserved:
                 name += "_"
             try:
-                callables = realize_coupled_block(block, backend, domains, solution_name=name)
+                callables = realize_coupled_block(
+                    block, backend, domains, solution_name=name, allow_nonlinear=allow_nonlinear
+                )
             except (BiltLinearBlockError, BiltSymbolicLoweringError, BiltTensorDomainError) as error:
                 sources = ", ".join(row.label for row in block.rows)
                 cause = BiltLinearBlockError(f"Qualified block from [{sources}] was rejected: {error}")
