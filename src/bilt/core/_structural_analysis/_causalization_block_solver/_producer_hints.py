@@ -8,10 +8,7 @@ import rustworkx as rx
 
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
-from bilt.core._structural_analysis._linear_operator import (
-    extract_supported_linear_block,
-    extract_supported_qualified_block,
-)
+from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._sub_system import SubSystemConstituent
@@ -153,7 +150,7 @@ def _supported_linear_component(selected: dict[str, ExpandedConstraint]) -> bool
                 ),
                 is_cyclic=True,
             )
-            extract_supported_linear_block(block)
+            classify_coupled_block(block)
         else:
             block = QualifiedBlock(
                 rows=tuple(
@@ -162,7 +159,7 @@ def _supported_linear_component(selected: dict[str, ExpandedConstraint]) -> bool
                 ),
                 unknowns=tuple(outputs),
             )
-            extract_supported_qualified_block(block)
+            classify_coupled_block(block)
     except BiltAnalysisError:
         return False
     return True

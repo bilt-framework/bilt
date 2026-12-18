@@ -14,7 +14,7 @@ from bilt.core._evaluation_context import current_evaluation
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._port import mangle_name
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
-from bilt.core._structural_analysis._realize_linear import realize_linear_block
+from bilt.core._structural_analysis._realize_block import realize_coupled_block
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
 from bilt.core._tensors._expression_lowering import lower_expression
@@ -118,7 +118,7 @@ def _realize_cyclic_with_domains(
     try:
         for step in block.steps:
             _check_equation_domains(step, known, block.inputs)
-        callables = realize_linear_block(block, backend, known, solution_name=solution_name)
+        callables = realize_coupled_block(block, backend, known, solution_name=solution_name)
         resolved = {
             output: _output_domain(callable_, output)
             for output, callable_ in zip(sorted(block.outputs), callables[1:], strict=True)

@@ -7,11 +7,8 @@ import typing
 import rustworkx as rx
 
 from bilt.core._equation import BasicEquation
+from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
-from bilt.core._structural_analysis._linear_operator import (
-    extract_supported_linear_block,
-    extract_supported_qualified_block,
-)
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._transform import BasicTransform
@@ -125,7 +122,7 @@ def _locally_supported(outputs: list[str], assigned: dict[str, ExpandedConstrain
         is_cyclic=True,
     )
     try:
-        extract_supported_linear_block(block)
+        classify_coupled_block(block)
     except BiltLinearBlockError:
         return False
     return True
@@ -142,7 +139,7 @@ def _qualified_supported(outputs: list[str], assigned: dict[str, ExpandedConstra
             ),
             tuple(outputs),
         )
-        extract_supported_qualified_block(block)
+        classify_coupled_block(block)
     except BiltLinearBlockError:
         return False
     return True

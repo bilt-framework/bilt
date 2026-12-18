@@ -11,7 +11,7 @@ from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._plan import PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedPlan, QualifiedStep
 from bilt.core._structural_analysis._realize import RealizationFailure, _operation_to_callable, _output_domain
-from bilt.core._structural_analysis._realize_linear import realize_linear_block
+from bilt.core._structural_analysis._realize_block import realize_coupled_block
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
 
 if typing.TYPE_CHECKING:
@@ -49,7 +49,7 @@ def realize_qualified_plan(
             while name in reserved:
                 name += "_"
             try:
-                callables = realize_linear_block(block, backend, domains, solution_name=name)
+                callables = realize_coupled_block(block, backend, domains, solution_name=name)
             except (BiltLinearBlockError, BiltSymbolicLoweringError, BiltTensorDomainError) as error:
                 sources = ", ".join(row.label for row in block.rows)
                 cause = BiltLinearBlockError(f"Qualified block from [{sources}] was rejected: {error}")
