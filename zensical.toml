@@ -76,6 +76,7 @@ nav = [
             { "Model spatial and network connectivity" = "preview-features/coordinate-connectivity.md" },
             { "Verify mathematical properties" = "preview-features/property-declarations.md" },
             { "Verify conservation laws" = "preview-features/conservation-verification.md" },
+            { "Assess numerical linear solutions" = "preview-features/linear-solve-diagnostics.md" },
             { "Apply physical theories" = "preview-features/physical-theories.md" },
             { "Identify constitutive laws" = "preview-features/constitutive-identification.md" },
         ] },

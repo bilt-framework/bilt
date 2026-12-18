@@ -8,10 +8,10 @@ against an analytical solution. No stiffness or incidence matrix is supplied.
 
 The runnable example uses the engineering examples workspace in a Bilt source
 checkout. From the repository root, run `uv sync --locked --all-extras --all-groups`.
-The two modules are
+The main modules are
 [`elastic_rod.py`](https://github.com/bilt-framework/bilt/blob/main/packages/examples/src/examples/elastic_rod.py)
-and
-[`elastic_rod_verification.py`](https://github.com/bilt-framework/bilt/blob/main/packages/examples/src/examples/elastic_rod_verification.py).
+[`elastic_rod_verification.py`](https://github.com/bilt-framework/bilt/blob/main/packages/examples/src/examples/elastic_rod_verification.py)
+and [`elastic_rod_certificate.py`](https://github.com/bilt-framework/bilt/blob/main/packages/examples/src/examples/elastic_rod_certificate.py).
 Both are experimental, not part of the stable API.
 
 ## 1. Model the spatial relationships
@@ -239,16 +239,130 @@ subtract that contribution to obtain the support reactions.
 uv run pytest packages/examples/tests/test_elastic_rod.py packages/examples/tests/test_elastic_rod_verification.py
 ```
 
+
+## 6. Trace evidence through all five stages
+
+The earlier local proofs and analytical comparison are now complemented by
+an independent checker for this particular fixed-end rod. The checker does
+not use the compiler to construct its reference matrix.
+
+### Stage 1: mathematical specification
+
+Reuse the local constitutive and force-balance certificates above.
+Strictly positive stiffness and both fixed ends imply a unique discrete
+solution: the displacement energy Hessian is positive definite.
+This is a mathematical argument specific to the rod, not a generic
+Bilt uniqueness prover.
+
+### Stage 2: exact affine reference
+
+For element $i$, expand compatibility and constitutive equations to
+
+$
+e_i+u_i-u_{i+1}=0,\qquad f_i-ne_i=0.
+$
+
+For interior node $i$, the equilibrium residual is
+
+$
+p_i-f_{i-1}+f_i=0.
+$
+
+At the left endpoint omit the incoming force, and at the right endpoint
+omit the outgoing force. Here $n$ is the number of elements. The independent
+checker constructs every scalar coefficient as an integer and every full
+right-hand side as zero, before prescribed values are eliminated.
+This is an exact reference expansion of the stated rod equations, not an
+automated proof for arbitrary tensor expressions.
+
+### Stage 3: verify actual assembly
+
+The preview capture API records the actual full coordinate matrix, RHS,
+row equation indices, column coordinate positions and prescribed values.
+Compare every coefficient and RHS entry exactly against the reference,
+using the recorded row/column mappings instead of relying on matrix order.
+Check the prescribed zero end displacements and interior loads as well.
+This demonstrator uses powers of two so the unit-rod load is exactly
+representable in binary floating point.
+
+This checks assembly before route elimination; it does not independently
+certify the planner's selected submatrix or projection. The final certificate
+below checks the returned quantities against the complete constrained
+reference problem instead.
+
+### Stage 4: numerical execution
+
+Capture the actual Python backend solves using
+[linear solve diagnostics](linear-solve-diagnostics.md).
+Residuals, backward errors and condition estimates refer to the selected
+numerical matrices. They are floating-point diagnostics, not proof.
+
+### Stage 5: certify the returned solution
+
+Eliminating element extensions and forces from the reference gives the
+interior stiffness matrix $K=n\,\operatorname{tridiag}(-1,2,-1)$ and
+right-hand side $h=1/n$ in each row. The fixed ends remove the nullspace.
+The matrix inverse is nonnegative (the discrete maximum principle).
+Its row sums solve $Kw=\mathbf{1}$, giving $w_i=i(n-i)/(2n)$.
+Consequently the maximum row sum is $n/8$ for the even grids used here.
+
+For candidate displacement $\hat u$, compute the reduced residual exactly
+using rational representations of the binary floating-point values:
+
+$
+\lVert u-\hat u\rVert_\infty
+\le \frac{n}{8}\lVert h\mathbf{1}-K\hat u\rVert_\infty.
+$
+
+The checker enforces the prescribed boundary values and propagates the
+displacement bound through compatibility, the force law and equilibrium,
+including each candidate's exact equation defect. Thus extensions, forces
+and net nodal loads have their own absolute error bounds. The trust base
+is Python rational arithmetic, the reference equations and the mathematical
+inverse bound, not the numerical solver. This is a rod-specific certificate,
+not a general rigorous linear algebra backend.
+
+For the continuum displacement, the exact nodal solution is quadratic.
+Piecewise-linear interpolation introduces a separate error bounded by
+$h^2/8$ between nodes. Adding the certified nodal displacement error gives
+a bound on the continuum displacement of the reconstructed numerical rod.
+It does not validate the physical applicability of the continuum model.
+
+```python exec="on" source="above" session="verified-rod"
+from examples.elastic_rod_certificate import verify_fixed_end_rod
+
+for elements in (4, 16):
+    evidence = verify_fixed_end_rod(elements)
+    assert evidence.material.all_proven and evidence.balance.all_proven
+    assert evidence.assembly_matches and all(evidence.assembly_matches)
+    certificate = evidence.certificate
+    print(f"{elements} elements")
+    print("  exact nodal error bound:", certificate.displacement_error, "m")
+    print("  exact continuum error bound:", certificate.continuum_displacement_error, "m")
+    print("  solve reports:", len(evidence.numerical_solves))
+```
+
+The printed bounds are exact rational numbers, not rounded estimates.
+The adversarial tests deliberately corrupt an assembled coefficient and
+a candidate solution to check that the evidence distinguishes the two.
+
+```sh
+uv run pytest packages/examples/tests/test_elastic_rod_certificate.py
+```
+
+
 ## What has been established?
 
 | Check | Evidence |
 | --- | --- |
 | Local energy-force identity and sign properties | Conditional exact scalar certificates |
 | Two-end force balance | Exact scalar conservation certificate |
-| Global rod conservation | Analytical cancellation argument and numerical tests, not a Bilt tensor certificate |
-| Full rod solution at tested resolutions | Structural planning and numerical comparison against the analytical solution |
-| Uniqueness for strictly positive stiffness and fixed ends | Mathematical argument, not a Bilt uniqueness certificate |
+| Full coordinate assembly | Exact comparison with independent scalar affine reference on the captured grids |
+| Actual numerical linear solve | Floating-point residual, backward error and conditioning diagnostics |
+| Full returned discrete solution | Exact rational error bounds specific to the fixed-end rod |
+| Continuum displacement reconstruction | Certified nodal error plus analytical interpolation error |
+| Uniqueness for strictly positive stiffness and fixed ends | Mathematical argument, not a general Bilt uniqueness certificate |
 
-The local proofs do not establish full-grid correctness. See the
+The local proofs alone do not establish full-grid correctness. The concrete assembly and solution checks supply additional, separately scoped evidence. See the
 [verification limits](property-declarations.md) and
 [spatial solver limits](coordinate-connectivity.md).

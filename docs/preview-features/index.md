@@ -13,6 +13,7 @@ can be included in ordinary releases; they are distinct from release candidates.
 | Integrate first-order initial-value problems | `ode_solves` | [ODE solves](ode-solves.md) |
 | Model grids, networks and partially specified boundary conditions | `coordinate_connectivity` | [Spatial and network modelling](coordinate-connectivity.md) |
 | Check mathematical properties of equations | `mathematical_verification` | [Verifying mathematical properties](property-declarations.md) |
+| Assess numerical linear solutions | `mathematical_verification` | [Linear solve diagnostics](linear-solve-diagnostics.md) |
 | Discover and prove conservation laws | `mathematical_verification` | [Verifying conservation laws](conservation-verification.md) |
 | Identify or generate constitutive relationships | `mathematical_verification` | [Constitutive identification](constitutive-identification.md) |
 | Reuse expectations from a physical theory | `mathematical_verification` | [Physical theories](physical-theories.md) |
