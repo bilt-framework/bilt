@@ -23,6 +23,11 @@ def _scalar(value: object) -> float:
     return number
 
 
+def _same_coordinate(first: float, second: float) -> bool:
+    """Admit at most one representable step of roundoff."""
+    return first == second or abs(first - second) <= max(math.ulp(first), math.ulp(second))
+
+
 def solve_ode(
     rhs: BackendCallable,
     initial: BackendCallable,
@@ -46,12 +51,15 @@ def solve_ode(
     count = len(states)
     locations = initial_values[count:]
     start = locations[0]
-    if any(location != start for location in locations):
+    if any(not _same_coordinate(location, start) for location in locations):
         msg = "All ODE states must share the same initial coordinate."
         raise BiltEvaluationError(msg)
     if times[0] < start:
-        msg = "ODE output coordinates must not precede the initial coordinate."
-        raise BiltEvaluationError(msg)
+        if not _same_coordinate(float(times[0]), start):
+            msg = "ODE output coordinates must not precede the initial coordinate."
+            raise BiltEvaluationError(msg)
+        # Start at the requested point; avoid an out-of-range t_eval.
+        start = float(times[0])
     y0 = np.asarray(initial_values[:count])
 
     def evaluate_rhs(time: float, values: np.ndarray) -> np.ndarray:
