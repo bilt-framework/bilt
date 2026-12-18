@@ -33,3 +33,21 @@ To retry publication or repair an existing published release, dispatch the **rel
 ```sh
 gh workflow run release-wheels.yml --ref main --field tag=0.5.1
 ```
+
+### Validating a published release candidate
+
+After the release workflow has published and verified the candidate, dispatch
+the **Published wheel validation** workflow with the exact version, for example:
+
+```sh
+gh workflow run validate-published-wheels.yml --ref main -f version=0.6.0rc1
+```
+
+The workflow installs only binary distributions from the Bilt package index on
+the four release platforms. It exercises the nonlinear and ODE extras in
+separate environments, and JAX on Linux. It also compares the candidate with
+0.5.0 in one dependency environment on a single Linux runner; the uploaded
+artifact contains the dependency list and fresh-process timing samples.
+This is a numerical smoke test and a performance signal, not a benchmark
+guarantee. During pull request checks the workflow instead tests the already
+published 0.5.0 wheel; it does not claim to validate an unpublished candidate.
