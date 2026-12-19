@@ -70,8 +70,63 @@ def _rewrite(source: BasicEquation, tree: Tree, extra: Mapping[str, PortDeclarat
 
 
 @dataclasses.dataclass(frozen=True)
+class PointCondition:
+    """A point operation and its unmodified source equation."""
+
+    source: BasicEquation
+    point: Tree
+
+
+@dataclasses.dataclass(frozen=True)
+class DifferentialRegion:
+    """Differential declarations, before choosing an IVP or BVP formulation.
+
+    Rate candidates are not yet classified as formal rates: automatic
+    gradients of ordinary algebraic quantities can use the same coordinate.
+    Retaining the original point equations also permits future boundary
+    residual analysis without reconstructing their provenance.
+    """
+
+    coordinate: str
+    equations: tuple[BasicEquation, ...]
+    points: tuple[PointCondition, ...]
+    rate_candidates: frozenset[Tree]
+
+    @classmethod
+    def extract(cls, components: Iterable[BiltModelConstituent]) -> DifferentialRegion | None:
+        components = tuple(components)
+        equations = tuple(component for component in components if isinstance(component, BasicEquation))
+        points = tuple(
+            PointCondition(equation, node)
+            for equation in equations
+            for node in subtrees(equation.__bilt_equation_tree__)
+            if node.head is AT
+        )
+        if not points:
+            return None
+        if len(equations) != len(components) or any(equation.__bilt_sub_systems__ for equation in equations):
+            msg = "ODE preview requires local equations without transforms or subsystems."
+            raise BiltDefinitionError(msg)
+        states = {symbol_name(item.point.args[0]) for item in points}
+        coordinates = {symbol_name(item.point.args[1]) for item in points}
+        if len(coordinates) != 1 or states & coordinates:
+            msg = "ODEs require first-order states and one distinct common independent coordinate."
+            raise BiltDefinitionError(msg)
+        coordinate = next(iter(coordinates))
+        candidates = frozenset(
+            node
+            for equation in equations
+            for node in subtrees(equation.__bilt_equation_tree__)
+            if is_automatic_gradient(node)
+            and node.args[0].head.atom_type is SymbolType
+            and symbol_name(node.args[1]) == coordinate
+        )
+        return cls(coordinate, equations, points, candidates)
+
+
+@dataclasses.dataclass(frozen=True)
 class ODERegion:
-    """A local first-order IVP; still symbolic until an input boundary is supplied."""
+    """An IVP lowered from differential declarations."""
 
     coordinate: str
     states: tuple[str, ...]
@@ -84,48 +139,26 @@ class ODERegion:
 
     @classmethod
     def extract(cls, components: Iterable[BiltModelConstituent]) -> ODERegion | None:
-        components = tuple(components)
-        equations = tuple(component for component in components if isinstance(component, BasicEquation))
-        conditions = {
-            node for equation in equations for node in subtrees(equation.__bilt_equation_tree__) if node.head is AT
-        }
-        if not conditions:
-            # A model without point conditions retains the existing algebraic
-            # gradient semantics, independent of selector names or input rank.
+        region = DifferentialRegion.extract(components)
+        if region is None:
+            # Models without point conditions retain algebraic gradient semantics.
             return None
-        if len(equations) != len(components) or any(equation.__bilt_sub_systems__ for equation in equations):
-            msg = "ODE preview requires local equations without transforms or subsystems."
-            raise BiltDefinitionError(msg)
-        states = {symbol_name(node.args[0]) for node in conditions}
-        coordinates = {symbol_name(node.args[1]) for node in conditions}
-        if len(coordinates) != 1 or states & coordinates:
-            msg = "ODEs require first-order states and one distinct common independent coordinate."
-            raise BiltDefinitionError(msg)
-        coordinate = next(iter(coordinates))
-        rates = {
-            node
-            for equation in equations
-            for node in subtrees(equation.__bilt_equation_tree__)
-            if is_automatic_gradient(node)
-            and node.args[0].head.atom_type is SymbolType
-            and symbol_name(node.args[0]) in states
-            and symbol_name(node.args[1]) == coordinate
-        }
+        states = {symbol_name(item.point.args[0]) for item in region.points}
+        rates = {node for node in region.rate_candidates if symbol_name(node.args[0]) in states}
         if {symbol_name(node.args[0]) for node in rates} != states:
             msg = "Every state initial condition requires a matching first-order grad(state, wrt=coordinate)."
             raise BiltDefinitionError(msg)
-        return cls._from_equations(equations, tuple(sorted(states)), coordinate, rates)
+        return cls._from_declarations(region, tuple(sorted(states)), rates)
 
     @classmethod
-    def _from_equations(
-        cls, equations: tuple[BasicEquation, ...], states: tuple[str, ...], coordinate: str, rates: set[Tree]
-    ) -> ODERegion:
+    def _from_declarations(cls, region: DifferentialRegion, states: tuple[str, ...], rates: set[Tree]) -> ODERegion:
+        coordinate = region.coordinate
         rhs: list[BasicEquation] = []
         ordinary: list[BasicEquation] = []
         initial: dict[str, tuple[BasicEquation, BasicEquation]] = {}
-        for equation in equations:
+        for equation in region.equations:
             tree = equation.__bilt_equation_tree__
-            operations = {node for node in subtrees(tree) if node in rates or node.head is AT}
+            operations = {item.point for item in region.points if item.source is equation} | (subtrees(tree) & rates)
             if not tree.is_equality:
                 msg = "ODE regions currently require equality equations."
                 raise BiltDefinitionError(msg)
