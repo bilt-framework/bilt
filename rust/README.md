@@ -3,7 +3,9 @@
 This is the contributor-facing migration contract, not a description of a
 new public API. The tracking issue is [#63](https://github.com/bilt-framework/bilt/issues/63);
 symbolic atoms are tracked by [#96](https://github.com/bilt-framework/bilt/issues/96).
-The PyO3 extension is deliberately still a placeholder in PR 1.
+PR 2 introduces the native immutable symbolic DAG and an explicit bulk
+import boundary. There is not yet a native mathematical transformation
+or change to the normal Python model construction/evaluation path.
 
 ## Compiler boundary
 
@@ -66,6 +68,40 @@ determinacy, mathematical realisability and numerical solvability. See
 - Keep the existing numerical solvers and Python/JAX backends during
   migration. A new solver, matching algorithm or optimisation pass is
   a separate change with its own mathematical and performance evidence.
+
+## Symbolic graph representation
+
+The native symbolic module distinguishes atom IDs from expression IDs.
+An expression is an atom head and an ordered list of child expression
+IDs. IDs are local to one imported forest, not stable source names or
+memory addresses. Nodes are stored in child-before-parent order; repeated
+child/root references preserve sharing and multiplicity without recursion.
+
+`NativeExpressionGraph.from_trees()` builds a single request-owned snapshot
+from already hash-consed Python trees, and crosses PyO3 once for the
+whole forest. The native graph independently validates its references
+and stores no Python objects. The Python sidecar retains original atom
+and expression objects, preserving custom atom-type identity, provenance
+and opaque payloads. Its lifetime is the lifetime of the imported graph,
+not a global cache.
+
+Native atoms represent canonical operator identities, symbols, integer
+and axis-index values (lossless hexadecimal, not a fixed-width integer)
+and IEEE binary64 bit patterns. Domains, coordinates and quantities
+currently retain their source identity as typed opaque metadata; arbitrary
+hashable atoms are opaque rather than being coerced. Equal payloads
+do not imply equal imported atom identities. The import intentionally
+does not re-intern already interned source nodes: even distinct live
+objects after a cache reset remain distinct.
+
+This is the starting representation for native operations, not a public
+serialisation format. Symbolic constructors and weak interning remain
+in Python for now. The subsequent migration should operate on the
+imported native graph directly, adding native construction/interning
+for transformed expressions as required and measuring the whole
+transfer-plus-operation cost before switching callers. Avoid adding
+a Rust handle to every Python expression constructor just to maintain
+a duplicate graph that the current Python passes do not yet use.
 
 ## Incremental acceptance
 

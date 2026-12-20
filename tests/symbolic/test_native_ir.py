@@ -1,0 +1,196 @@
+import datetime as dt
+import gc
+import struct
+import weakref
+
+import pytest
+
+from bilt._native import NativeDag
+from bilt.symbolic import _atoms as ops
+from bilt.symbolic import _tree as trees
+from bilt.symbolic._axes import axis
+from bilt.symbolic._differential import AT, DEFERRED_GRAD
+from bilt.symbolic._native_ir import NativeExpressionGraph
+from bilt.units.dimensions import LENGTH
+
+
+def test_shared_dag_and_multiple_roots_preserve_source_identity() -> None:
+    x, y = trees.symbol_tree("native_x"), trees.symbol_tree("native_y")
+    product = trees.Tree(ops.MUL, (x, y))
+    root = trees.Tree(ops.ADD, (product, product, x))
+    graph = NativeExpressionGraph.from_trees((root, product, root))
+
+    expected_nodes = 4
+    expected_atoms = 4
+    assert graph.dag.node_count == expected_nodes
+    assert graph.dag.atom_count == expected_atoms
+    assert tuple(graph.trees[index] for index in graph.dag.roots) == (root, product, root)
+
+    for index, tree in enumerate(graph.trees):
+        head, children = graph.dag.node(index)
+        assert graph.atoms[head] is tree.head
+        assert tuple(graph.trees[child] for child in children) == tree.args
+        assert all(child < index for child in children)
+
+    _, children = graph.dag.node(graph.dag.roots[0])
+    assert children[0] == children[1]
+    assert graph.trees[children[0]] is product
+
+
+def test_distinct_atom_types_with_the_same_name_remain_distinct() -> None:
+    builtin = trees.symbol_tree("native_x")
+    custom1 = trees.Tree(ops.AtomType("Symbol")("native_x"))
+    custom2 = trees.Tree(ops.AtomType("Symbol")("native_x"))
+    graph = NativeExpressionGraph.from_trees((builtin, custom1, custom2))
+
+    expected_atoms = 3
+    assert graph.dag.atom_count == expected_atoms
+    assert graph.dag.roots == [0, 1, 2]
+    assert graph.dag.atom(0) == ("symbol", "native_x")
+    assert graph.dag.atom(1) == graph.dag.atom(2) == ("opaque", "")
+    assert graph.atoms[1] is custom1.head
+    assert graph.atoms[2] is custom2.head
+    assert graph.atoms[1] is not graph.atoms[2]
+
+
+def test_equal_payload_does_not_merge_atom_identities_after_cache_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = trees.symbol_tree("native_retained")
+    monkeypatch.setattr(ops, "_atom_cache", weakref.WeakValueDictionary())
+    second = trees.symbol_tree("native_retained")
+    graph = NativeExpressionGraph.from_trees((first, second))
+
+    assert first is not second
+    expected_atoms = 2
+    assert graph.dag.atom_count == expected_atoms
+    assert graph.dag.atom(0) == graph.dag.atom(1)
+    assert graph.dag.roots == [0, 1]
+
+
+def test_operator_spelling_does_not_replace_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = trees.Tree(ops.ADD)
+    monkeypatch.setattr(ops, "_atom_cache", weakref.WeakValueDictionary())
+    imitator = trees.Tree(ops.Atom(ops.OpType, "add"))
+    graph = NativeExpressionGraph.from_trees((original, imitator))
+
+    assert original.head is not imitator.head
+    assert graph.dag.atom(0) == ("operator", "add")
+    assert graph.dag.atom(1) == ("opaque", "")
+
+
+def test_equal_node_rows_do_not_merge_source_tree_identities(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = trees.symbol_tree("native_retained_tree")
+    monkeypatch.setattr(trees, "_tree_cache", weakref.WeakValueDictionary())
+    second = trees.Tree(first.head)
+    graph = NativeExpressionGraph.from_trees((first, second))
+
+    assert first is not second
+    assert graph.dag.atom_count == 1
+    assert graph.dag.node(0) == graph.dag.node(1)
+    assert graph.dag.roots == [0, 1]
+
+
+def test_payloads_are_lossless_or_explicitly_opaque(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ops, "_atom_cache", weakref.WeakValueDictionary())
+    large = -(2**20_000)
+    bits = "7ff800000000002a"
+    nan = struct.unpack(">d", bytes.fromhex(bits))[0]
+    reference = dt.date(2026, 12, 20)
+    source = (
+        trees.int_tree(large),
+        trees.float_tree(-0.0),
+        trees.float_tree(nan),
+        trees.axis_tree(1),
+        trees.named_axis_tree(axis("native_time")),
+        trees.coordinate_tree(reference),
+        trees.quantity_tree(2.5, LENGTH, absolute=False),
+        trees.symbol_tree("\ud800"),
+        trees.Tree(AT),
+        trees.Tree(DEFERRED_GRAD),
+        trees.Tree(ops.Atom(ops.OpType, "custom")),
+        trees.Tree(ops.AtomType("Custom")(("arbitrary", 3))),
+    )
+    graph = NativeExpressionGraph.from_trees(source)
+    assert tuple(graph.dag.atom(index) for index in range(graph.dag.atom_count)) == (
+        ("integer", hex(large)),
+        ("float", "8000000000000000"),
+        ("float", bits),
+        ("axis_index", "0x1"),
+        ("named_axis", ""),
+        ("coordinate", ""),
+        ("quantity", ""),
+        ("opaque", ""),
+        ("operator", "at"),
+        ("operator", "deferred_grad"),
+        ("opaque", ""),
+        ("opaque", ""),
+    )
+    assert all(graph.atoms[index] is tree.head for index, tree in enumerate(source))
+
+
+def test_import_is_iterative_for_deep_trees() -> None:
+    tree = trees.symbol_tree("native_deep")
+    depth = 2000
+    for _ in range(depth):
+        tree = trees.Tree(ops.NEG, (tree,))
+
+    graph = NativeExpressionGraph.from_trees((tree,))
+    assert graph.dag.node_count == depth + 1
+    assert graph.dag.roots == [depth]
+    # Retain source nodes while releasing the snapshot so destruction is
+    # independent of expression depth.
+    source = list(graph.trees)
+    del graph, tree
+    while source:
+        source.pop()
+
+
+def test_snapshot_lifetime_does_not_install_a_global_cache() -> None:
+    atom = ops.AtomType("NativeLifetime")("value")
+    tree = trees.Tree(atom)
+    atom_ref, tree_ref = weakref.ref(atom), weakref.ref(tree)
+    graph = NativeExpressionGraph.from_trees((tree,))
+
+    del atom, tree
+    assert atom_ref() is graph.atoms[0]
+    assert tree_ref() is graph.trees[0]
+    del graph
+    gc.collect()
+    assert atom_ref() is None
+    assert tree_ref() is None
+
+
+def test_empty_forest() -> None:
+    graph = NativeExpressionGraph.from_trees(())
+    assert graph.dag.atom_count == graph.dag.node_count == 0
+    assert graph.dag.roots == []
+
+
+@pytest.mark.parametrize(
+    ("atoms", "nodes", "roots", "message"),
+    (
+        ([("operator", "bad")], [], [], "Unknown native operator"),
+        ([("integer", "0x01")], [], [], "Invalid native atom"),
+        ([], [(0, [])], [0], "absent atom"),
+        ([("opaque", "")], [(0, [0])], [0], "must precede"),
+        ([("opaque", "")], [(0, [1]), (0, [])], [0], "must precede"),
+        ([], [], [0], "Absent root"),
+    ),
+)
+def test_native_boundary_rejects_invalid_tables(
+    atoms: list[tuple[str, str]], nodes: list[tuple[int, list[int]]], roots: list[int], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        NativeDag(atoms, nodes, roots)
+
+
+def test_native_inspection_bounds_and_immutability() -> None:
+    dag = NativeDag([("symbol", "x")], [(0, [])], [0])
+    with pytest.raises(IndexError, match="Atom index"):
+        dag.atom(1)
+    with pytest.raises(IndexError, match="Expression index"):
+        dag.node(1)
+    with pytest.raises(AttributeError):
+        setattr(dag, "node_count", 2)  # noqa: B010 - intentional runtime immutability check
+    roots = dag.roots
+    roots.clear()
+    assert dag.roots == [0]

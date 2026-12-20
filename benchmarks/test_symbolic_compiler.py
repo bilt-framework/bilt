@@ -12,6 +12,7 @@ from bilt.symbolic._atoms import ADD, MUL, NEG
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._expressions import Expr
 from bilt.symbolic._isolation._isolate import isolate
+from bilt.symbolic._native_ir import NativeExpressionGraph
 from bilt.symbolic._tree import Tree, equality_tree, int_tree, symbol_tree
 from bilt.symbolic._walk import count_occurrences, subtrees
 
@@ -182,4 +183,33 @@ def test_symbolic_differentiation(benchmark: BenchmarkFixture, request: pytest.F
         operation="differentiation",
         size=size,
         scope="directional derivative of an existing DAG",
+    )
+
+
+@pytest.mark.parametrize("size", (16, 128, 1024))
+def test_native_dag_import(benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int) -> None:
+    def prepare() -> _SymbolicTrial[NativeExpressionGraph]:
+        target = symbol_tree("_native_benchmark_target")
+        terms = tuple(Tree(MUL, (target, symbol_tree(name))) for name in _names(size))
+        tree = Tree(ADD, terms + terms)
+        expected_nodes = 2 * size + 2
+        expected_atoms = size + 3
+
+        def verify(result: NativeExpressionGraph) -> None:
+            assert result.dag.node_count == expected_nodes
+            assert result.dag.atom_count == expected_atoms
+            root = result.dag.roots[0]
+            assert result.trees[root] is tree
+            _, children = result.dag.node(root)
+            assert children[:size] == children[size:]
+
+        return _SymbolicTrial(lambda: NativeExpressionGraph.from_trees((tree,)), verify)
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="native-dag-import",
+        size=size,
+        scope="bulk import of an existing shared DAG, including Python extraction and FFI",
     )
