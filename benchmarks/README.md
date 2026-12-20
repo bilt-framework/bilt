@@ -655,3 +655,66 @@ all current mechanics properties true while producing incorrect values.
 Such a case belongs in `incorrect_all_proven`, not `correct_all_proven`.
 Older benchmark records fall back to the conjunction of their property
 truth labels; this is only correctness with respect to the tested laws.
+
+## Native compiler migration baseline
+
+The native compiler migration ([#63](https://github.com/bilt-framework/bilt/issues/63))
+uses the existing structural and numerical benchmark matrix, plus
+`test_symbolic_compiler.py`. See the [native compiler conventions](../rust/README.md).
+
+The symbolic benchmarks deliberately use internal compiler operations,
+not public modelling or numerical execution. They measure separate scopes:
+
+| Case | Sizes | Timed work |
+| --- | --- | --- |
+| Construct / intern-hit | 16, 128, 1024 symbols | Atom and tree construction, with no retained expression vs an already retained DAG |
+| Distinct subtrees / occurrences | 16, 128, 1024 distinct products | Traverse an existing shared DAG, with each product referenced twice |
+| Affine extraction | 16, 128 unknowns | Extract coefficients and a constant from an existing expression |
+| Isolation | 16, 128 known terms | Isolate one target from an existing equality |
+| Differentiation | 16, 128 terms | Generate the symbolic directional derivative |
+
+These cases reuse the checked-trial runner: input preparation and
+mathematical/structural assertions are outside the timer, and every
+measured round is checked. The interpreter is shared. Weak interners
+are not cleared globally (which would invalidate retained model
+expressions); the construction case deliberately does not retain its
+output into the next round. It is not a fresh-process cold-start test.
+
+### Collecting a baseline
+
+Use the first revision containing this harness (before any compiler
+implementation changes) as the baseline. Compare subsequent revisions on
+the same machine with the same locked dependencies, Python version, Rust
+build profile, backend and benchmark options. Avoid concurrent builds and
+benchmarks. Record the exact commits and retain pytest-benchmark JSON
+outside the checkout. For example:
+
+```sh
+uv sync --locked --all-extras --all-groups
+export PYTHONHASHSEED=0
+export UV_LOCKED=1
+
+uv run pytest benchmarks/test_symbolic_compiler.py --benchmark-only --search-rounds=10 --timeout=100 --benchmark-json=../symbolic-before.json
+
+uv run pytest benchmarks/test_nested_equation_search.py benchmarks/test_network_scaling.py benchmarks/test_nested_coupled_plan_search.py benchmarks/test_subsystem_boundary_search.py benchmarks/test_recycle_settlement.py benchmarks/test_coupled_group_planning.py benchmarks/test_coupled_linear_analysis.py benchmarks/test_coupled_linear_evaluation.py benchmarks/test_compact_incidence.py --benchmark-only --search-rounds=10 --timeout=100 --benchmark-json=../compiler-before.json
+```
+
+After a migration, repeat on the candidate revision with
+`symbolic-after.json` and `compiler-after.json`. Where feasible alternate
+baseline/candidate runs (A/B/B/A) to expose machine variance, rather
+than claiming a speedup from a single pair of medians. Keep isolated
+symbolic results separate from cold planning/realisation, warm public
+evaluation (which includes cache lookup and numerical execution), and
+initial JAX compilation. A warm evaluation is not a pure kernel timing.
+For application-level changes, use a fixed representative CYOF workload
+and report first and repeated evaluation separately.
+
+Use raw distributions, checked outcomes and relevant work counts (the
+existing `--search-counters` option adds an untimed diagnostic trial) to
+interpret any regression. If profiling shows a different bottleneck, use
+that evidence to reorder the migration. Synthetic microbenchmarks are
+not a substitute for the full compiler and numerical regression suite.
+
+Pull-request CI runs the new symbolic cases with timing disabled and one
+round to check their mathematical and structural expectations. This is
+a correctness gate, not a published timing baseline.

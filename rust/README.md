@@ -1,0 +1,89 @@
+# Native Bilt compiler development
+
+This is the contributor-facing migration contract, not a description of a
+new public API. The tracking issue is [#63](https://github.com/bilt-framework/bilt/issues/63);
+symbolic atoms are tracked by [#96](https://github.com/bilt-framework/bilt/issues/96).
+The PyO3 extension is deliberately still a placeholder in PR 1.
+
+## Compiler boundary
+
+Python remains responsible for model authoring, decorator/signature/source
+inspection, public quantities and tensors, runtime contexts, backend
+adapters and the numerical libraries. Rust should progressively own the
+compiler's immutable mathematical data, structural search, mathematical
+transformations and backend-independent lowering.
+
+The intended boundary is a model representation entering the compiler and
+a checked computational representation leaving it. Do not create a second
+public modelling API or assume ordinary Python transforms can all be
+converted into native operations. Unsupported transforms remain explicit
+external operations with Python-owned handles. Preserve hierarchy and
+original supplied-input boundaries rather than flattening indiscriminately.
+
+The production compiler must be able to reconsider a candidate when
+isolation, domain validation, coupled-block classification or backend
+capabilities reject it. Preserve the distinction between structural
+determinacy, mathematical realisability and numerical solvability. See
+[#91](https://github.com/bilt-framework/bilt/issues/91),
+[#153](https://github.com/bilt-framework/bilt/issues/153) and
+[#491](https://github.com/bilt-framework/bilt/issues/491).
+
+## Native implementation conventions
+
+- Use the existing Cargo workspace and `bilt._native` extension. Keep PyO3
+  conversion and exception translation at the boundary; new compiler
+  algorithms and data structures should be ordinary Rust code which can
+  be tested without a Python interpreter. Split into further crates only
+  when a demonstrated dependency or ownership boundary calls for it.
+- Migrate coherent operations, not isolated attribute accesses. Prefer
+  interned identifiers and owned or shared immutable data inside the
+  compiler. Batch conversions where possible; do not repeatedly call back
+  into Python to inspect each expression or graph node.
+- Preserve the semantics of the existing symbolic API, including custom
+  atom-type identity, hash-consing, object identity while interned objects
+  are live, weak-cache lifetimes, immutability, arbitrary-precision Python
+  integers, and supported coordinate, axis and quantity payloads. Do not
+  redefine structural equality or numeric semantics as a consequence of
+  the port. Decide representation details in the relevant implementation
+  PR and test them at the Python boundary.
+- Preserve equation/port identity, qualified instance paths, axis ordering,
+  physical dimensions, absolute/relative quantities and diagnostic
+  attribution. A dimension is not a named tensor domain.
+- Use typed results for fallible operations. Map errors to the existing
+  Python exception classes and retain sufficient context for route
+  rejection and diagnostic chains; normal unsupported operations must
+  not panic or silently change the calculation.
+- Keep the native interface private and typed in `src/bilt/_native.pyi`.
+  Keep Python-facing wrappers compatible and avoid exposing native
+  storage details to model code.
+- Make iteration and scheduling deterministic where the existing
+  contract requires ordering. Do not let hash-table iteration or numeric
+  identifiers silently alter matching preferences or selected routes.
+- Keep model definitions, request-local search state, compiled artefacts
+  and execution values separate. Do not introduce global ProgramIR
+  memoisation or additional caches without measured reuse; #491
+  records why the previous request-local IR cache was rejected.
+- Keep the existing numerical solvers and Python/JAX backends during
+  migration. A new solver, matching algorithm or optimisation pass is
+  a separate change with its own mathematical and performance evidence.
+
+## Incremental acceptance
+
+For each subsystem, establish the interface and invariants, implement a
+native path, demonstrate behavioural equivalence, measure the relevant
+performance boundaries, and remove redundant Python implementation once
+validated. Do not retain two complete compilers indefinitely. Preserve
+explicit fallback only for genuinely unsupported operations, and identify
+such fallback in tests and diagnostics.
+
+Use Rust unit tests for native operations and the existing Python suites
+for compatibility, error/retry behaviour and numerical parity. Benchmark
+both the isolated operation and the caller's end-to-end workload. Faster
+native kernels alone do not justify a regression caused by conversion costs
+or duplicated analysis. Use the existing wheel workflow, Cargo checks and
+type checks rather than adding a second build pipeline.
+
+See [the compiler baseline procedure](../benchmarks/README.md#native-compiler-migration-baseline)
+for collecting comparable before/after measurements. PR 1 deliberately
+adds only measurement coverage and these conventions; representation
+changes start with the symbolic engine.

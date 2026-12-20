@@ -47,7 +47,7 @@ run uv run pytest --durations=100 --durations-min=0.01
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_nested_coupled_plan_search.py benchmarks/test_subsystem_boundary_search.py benchmarks/test_recycle_settlement.py --benchmark-disable --search-rounds=1 --timeout=30
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_group_planning.py --benchmark-disable --search-rounds=1 --timeout=30
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_coupled_linear_evaluation.py benchmarks/test_linear_benchmark.py --benchmark-disable --search-rounds=1 --timeout=30
-run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py --benchmark-disable --timeout=30
+run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py benchmarks/test_symbolic_compiler.py --benchmark-disable --search-rounds=1 --timeout=30
 
 run uv run pytest benchmarks/test_physical_verification.py benchmarks/test_adversarial_verification.py benchmarks/test_verification_metrics.py benchmarks/test_verification_report.py --benchmark-disable --timeout=30
 
