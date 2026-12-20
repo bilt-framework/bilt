@@ -18,6 +18,10 @@ Run `uv run pytest` for the test suite and consult the [developer skill](.agents
 
 The optional [bilt-development skill](.agents/skills/bilt-development/SKILL.md) provides repository-specific instructions for coding assistants working on Bilt itself. The [bilt modelling skill](.agents/skills/bilt/SKILL.md) is intended for users building models with the public API.
 
+## Native compiler development
+
+See the [native compiler conventions](rust/README.md) and [benchmark baseline procedure](benchmarks/README.md#native-compiler-migration-baseline) before migrating compiler components to Rust.
+
 ## README figures
 
 The README figures are generated from [`scripts/readme_figures.json`](scripts/readme_figures.json) with [`scripts/generate_readme_svgs.py`](scripts/generate_readme_svgs.py). Run `python scripts/generate_readme_svgs.py --check` to verify them.

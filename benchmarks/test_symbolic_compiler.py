@@ -1,0 +1,185 @@
+"""Baselines for symbolic operations ahead of the native compiler migration."""
+
+import dataclasses
+import typing
+
+import pytest
+from benchmark_trials import benchmark_trials
+from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
+
+from bilt.symbolic._algebra._affine import as_affine
+from bilt.symbolic._atoms import ADD, MUL, NEG
+from bilt.symbolic._differentiation import jvp_tree
+from bilt.symbolic._expressions import Expr
+from bilt.symbolic._isolation._isolate import isolate
+from bilt.symbolic._tree import Tree, equality_tree, int_tree, symbol_tree
+from bilt.symbolic._walk import count_occurrences, subtrees
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from bilt.symbolic._algebra._affine import AffineForm
+    from bilt.symbolic._isolation._types import IsolatedTree
+
+
+@dataclasses.dataclass
+class _SymbolicTrial[T]:
+    operation: Callable[[], T]
+    verify: Callable[[T], None]
+    results: list[T] = dataclasses.field(default_factory=list)
+    checked: bool = False
+
+    def analyse(self) -> None:
+        self.results.append(self.operation())
+
+    def check(self) -> dict[str, object]:
+        assert len(self.results) == 1
+        self.verify(self.results[0])
+        self.checked = True
+        return {}
+
+    def close(self) -> None:
+        self.results.clear()
+
+
+def _measure[T](  # noqa: PLR0913 - explicit benchmark metadata
+    benchmark: BenchmarkFixture,
+    request: pytest.FixtureRequest,
+    prepare: Callable[[], _SymbolicTrial[T]],
+    *,
+    operation: str,
+    size: int,
+    scope: str,
+) -> None:
+    benchmark.group = "symbolic-" + operation
+    benchmark.extra_info.update(
+        operation=operation,
+        size=size,
+        timing_scope=scope,
+        isolation="fresh trial per round; shared interpreter and weak interners; no global cache reset",
+    )
+    benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))
+
+
+def _names(size: int) -> tuple[str, ...]:
+    return tuple(f"_native_benchmark_{index}" for index in range(size))
+
+
+@pytest.mark.parametrize("size", (16, 128, 1024))
+@pytest.mark.parametrize("warm", (False, True), ids=("construct", "intern-hit"))
+def test_symbolic_construction(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, warm: bool
+) -> None:
+    names = _names(size)
+
+    def build() -> Tree:
+        return Tree(ADD, tuple(symbol_tree(name) for name in names))
+
+    def prepare() -> _SymbolicTrial[Tree]:
+        # Only the warm trial retains the entire input DAG before timing.
+        retained = build() if warm else None
+
+        def verify(result: Tree) -> None:
+            assert result.head is ADD
+            assert tuple(child.head.value for child in result.args) == names
+            assert build() is result
+            assert retained is None or result is retained
+
+        return _SymbolicTrial(build, verify)
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="intern-hit" if warm else "construct",
+        size=size,
+        scope="atom and tree construction; retained expression for hits only",
+    )
+
+
+@pytest.mark.parametrize("size", (16, 128, 1024))
+@pytest.mark.parametrize("operation", ("subtrees", "occurrences"))
+def test_symbolic_traversal(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, operation: str
+) -> None:
+    def prepare() -> _SymbolicTrial[int]:
+        target = symbol_tree("_native_benchmark_target")
+        terms = tuple(Tree(MUL, (target, symbol_tree(name))) for name in _names(size))
+        # Every product appears twice, but is represented by a single interned node.
+        tree = Tree(ADD, terms + terms)
+
+        expected = 2 * size + 2 if operation == "subtrees" else 2 * size
+
+        def run() -> int:
+            if operation == "subtrees":
+                return len(subtrees(tree))
+            return count_occurrences(tree, target)
+
+        def verify(result: int) -> None:
+            assert result == expected
+
+        return _SymbolicTrial(run, verify)
+
+    _measure(benchmark, request, prepare, operation=operation, size=size, scope="traversal of an existing shared DAG")
+
+
+@pytest.mark.parametrize("size", (16, 128))
+def test_symbolic_affine(benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int) -> None:
+    def prepare() -> _SymbolicTrial[AffineForm]:
+        names = _names(size)
+        coefficients = {name: int_tree(index + 2) for index, name in enumerate(names)}
+        constant = int_tree(7)
+        terms = tuple(Tree(MUL, (coefficient, symbol_tree(name))) for name, coefficient in coefficients.items())
+        tree = Tree(ADD, (*terms, constant))
+        unknowns = frozenset(names)
+
+        def verify(result: AffineForm) -> None:
+            assert result.coefficients == coefficients
+            assert result.constant is constant
+
+        return _SymbolicTrial(lambda: as_affine(tree, unknowns), verify)
+
+    _measure(benchmark, request, prepare, operation="affine", size=size, scope="affine extraction from an existing sum")
+
+
+@pytest.mark.parametrize("size", (16, 128))
+def test_symbolic_isolation(benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int) -> None:
+    def prepare() -> _SymbolicTrial[IsolatedTree]:
+        target = symbol_tree("_native_benchmark_target")
+        rhs = symbol_tree("_native_benchmark_rhs")
+        terms = tuple(symbol_tree(name) for name in _names(size))
+        equation = equality_tree(Tree(ADD, (target, *terms)), rhs)
+        expression = Expr(target)
+
+        def verify(result: IsolatedTree) -> None:
+            # Expected rearrangement: target = rhs - sum(terms).
+            expected = Tree(ADD, (rhs, Tree(NEG, (Tree(ADD, terms),))))
+            assert result.as_tree() is equality_tree(target, expected)
+
+        return _SymbolicTrial(lambda: isolate(equation, expression), verify)
+
+    _measure(benchmark, request, prepare, operation="isolation", size=size, scope="isolation from an existing equality")
+
+
+@pytest.mark.parametrize("size", (16, 128))
+def test_symbolic_differentiation(benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int) -> None:
+    def prepare() -> _SymbolicTrial[Tree]:
+        target = symbol_tree("_native_benchmark_target")
+        coefficients = tuple(symbol_tree(name) for name in _names(size))
+        tree = Tree(ADD, tuple(Tree(MUL, (target, coefficient)) for coefficient in coefficients))
+        tangents = {"_native_benchmark_target": int_tree(1)}
+
+        def verify(result: Tree) -> None:
+            # d(sum(target * coefficient))/d(target) = sum(coefficients).
+            assert result is Tree(ADD, coefficients)
+
+        return _SymbolicTrial(lambda: jvp_tree(tree, tangents), verify)
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="differentiation",
+        size=size,
+        scope="directional derivative of an existing DAG",
+    )

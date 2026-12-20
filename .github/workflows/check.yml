@@ -91,9 +91,9 @@ jobs:
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_coupled_linear_evaluation.py benchmarks/test_linear_benchmark.py --benchmark-disable --search-rounds=1 --timeout=30
 
-      - name: Verify compact incidence scaling benchmarks
+      - name: Verify compact incidence and symbolic compiler benchmarks
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
-        run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py --benchmark-disable --timeout=30
+        run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py benchmarks/test_symbolic_compiler.py --benchmark-disable --search-rounds=1 --timeout=30
 
       - name: Verify physical and adversarial verification benchmarks
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
