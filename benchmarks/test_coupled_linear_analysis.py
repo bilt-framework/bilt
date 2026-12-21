@@ -51,6 +51,7 @@ def test_native_block_compilation(
     benchmark.extra_info.update(
         timing_scope="cold Bilt analyser construction, planning, block classification, realisation and chaining",
         affine_strategy="native-session" if native_affine else "python",
+        tensor_strategy="native",
     )
 
     def prepare() -> LinearTrial:

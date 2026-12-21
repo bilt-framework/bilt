@@ -137,7 +137,9 @@ def test_native_tensor_operator_classification_does_not_replay_python() -> None:
     with (
         block_compiler_scope(native_affine=True),
         patch.object(_linear_block, "as_affine", side_effect=AssertionError("Python affine extraction")),
-        patch.object(_linear_operator, "validate_linear_operator", side_effect=AssertionError("Python validation")),
+        patch.object(
+            _linear_operator, "_validate_operator_rows", side_effect=AssertionError("Separate tensor validation")
+        ),
     ):
         actual = classify_coupled_block(block)
     assert isinstance(actual, LinearOperatorBlock)
@@ -347,7 +349,9 @@ def test_native_rejection_retains_qualified_diagnostic_order_without_python() ->
     with (
         block_compiler_scope(native_affine=True),
         patch.object(_linear_block, "as_affine", side_effect=AssertionError("Python affine extraction")),
-        patch.object(_linear_operator, "validate_linear_operator", side_effect=AssertionError("Python validation")),
+        patch.object(
+            _linear_operator, "_validate_operator_rows", side_effect=AssertionError("Separate tensor validation")
+        ),
         patch.object(NativeBlockForest, "classify", autospec=True, side_effect=NativeBlockForest.classify) as queries,
     ):
         for block, diagnostic in zip(blocks, expected, strict=True):
@@ -356,3 +360,45 @@ def test_native_rejection_retains_qualified_diagnostic_order_without_python() ->
             assert isinstance(error.value.__cause__, AffineAnalysisError)
             assert (str(error.value), str(error.value.__cause__)) == diagnostic
         queries.assert_called_once()
+
+
+def test_default_tensor_validation_reuses_native_forest_and_row_order() -> None:
+    @equation
+    def selection(x: Tensor, y: Tensor, index: int) -> bool:
+        return x == y.isel(AXIS, index)
+
+    @equation
+    def nonlinear(x: Tensor, y: Tensor, p: Tensor) -> bool:
+        return x * y == p
+
+    rows = (QualifiedEquation(selection), QualifiedEquation(nonlinear))
+    blocks = tuple(QualifiedBlock(order, ("x", "y")) for order in (rows, tuple(reversed(rows))))
+    with (
+        block_compiler_scope(native_affine=False),
+        patch.object(NativeBlockForest, "classify", side_effect=AssertionError("Experimental affine strategy")),
+        patch.object(
+            NativeBlockForest, "operator_errors", autospec=True, side_effect=NativeBlockForest.operator_errors
+        ) as validate,
+    ):
+        for block in blocks:
+            with pytest.raises(BiltLinearBlockError, match=block.rows[0].label) as error:
+                classify_coupled_block(block)
+            assert isinstance(error.value.__cause__, AffineAnalysisError)
+        validate.assert_called_once()
+
+
+def test_earlier_tensor_rejection_precedes_invalid_later_row() -> None:
+    @transform
+    def y(p: float) -> float:
+        return p
+
+    block = PlanBlock((PlanStep(product, "x"), PlanStep(y, "y")), is_cyclic=True)
+    for native_affine in (False, True):
+        with (
+            block_compiler_scope(native_affine=native_affine),
+            pytest.raises(
+                BiltLinearBlockError, match="Cannot extract supported linear tensor operators for 'product'"
+            ) as error,
+        ):
+            classify_coupled_block(block)
+        assert isinstance(error.value.__cause__, AffineAnalysisError)

@@ -5,7 +5,7 @@ import pytest
 
 from bilt import axis
 from bilt._native import NativeDag
-from bilt.core._structural_analysis._linear_operator import validate_linear_operator
+from bilt.core._structural_analysis._linear_operator import validate_linear_operators
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
 from bilt.symbolic._algebra._expr_ops import negate, zero
@@ -186,11 +186,12 @@ def _check_classification(equation: Tree, symbols: frozenset[str], status: str, 
         subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
 
     def validate() -> None:
-        validate_linear_operator(equation.left, symbols)
-        validate_linear_operator(equation.right, symbols)
+        _reference_validate(equation.left, symbols)
+        _reference_validate(equation.right, symbols)
 
     if error is None:
         validate()
+        validate_linear_operators((equation.left, equation.right), symbols)
     else:
         kind, source = error
         expected = (
@@ -201,6 +202,9 @@ def _check_classification(equation: Tree, symbols: frozenset[str], status: str, 
         with pytest.raises(AffineAnalysisError) as reference:
             validate()
         assert expected == str(reference.value)
+        with pytest.raises(AffineAnalysisError) as standalone:
+            validate_linear_operators((equation.left, equation.right), symbols)
+        assert str(standalone.value) == expected
 
 
 def test_indeterminate_affine_row_is_not_reported_as_unsupported() -> None:
@@ -215,3 +219,85 @@ def test_indeterminate_affine_row_is_not_reported_as_unsupported() -> None:
     assert result.affine_statuses == ("fallback", "unsupported")
     assert result.operator_errors == (None, None)
     assert result.reordered((1, 0, 1)).affine_statuses == ("unsupported", "fallback", "unsupported")
+
+
+# Historical implementation retained only as a differential test oracle.
+def _depends(tree: Tree, symbols: frozenset[str]) -> bool:
+    return (tree.is_leaf and tree.head.atom_type is ops.SymbolType and tree.head.value in symbols) or any(
+        _depends(child, symbols) for child in tree.args
+    )
+
+
+def _reference_validate(tree: Tree, symbols: frozenset[str]) -> None:
+    if not _depends(tree, symbols) or tree.is_leaf:
+        return
+    if tree.head in (ops.ADD, ops.NEG):
+        for child in tree.args:
+            _reference_validate(child, symbols)
+        return
+    if tree.head is ops.MUL:
+        dependent = [child for child in tree.args if _depends(child, symbols)]
+        if len(dependent) == 1:
+            _reference_validate(dependent[0], symbols)
+            return
+    if tree.head in (ops.SUM, ops.MEAN, ops.ISEL, ops.SEL, ops.GROUP_SUM) and not any(
+        _depends(child, symbols) for child in tree.args[1:]
+    ):
+        _validate_selection(tree)
+        _reference_validate(tree.args[0], symbols)
+        return
+    message = f"Unsupported unknown-dependent linear operator: {tree!s}."
+    raise AffineAnalysisError(message)
+
+
+def _validate_selection(tree: Tree) -> None:
+    if tree.head not in (ops.ISEL, ops.SEL):
+        return
+    selector = tree.args[-1]
+    selector_type = ops.IntType if tree.head is ops.ISEL else ops.CoordinateType
+    if not selector.is_leaf or selector.head.atom_type is not selector_type:
+        message = "Linear unknown selections require a literal position or coordinate."
+        raise AffineAnalysisError(message)
+
+
+def test_standalone_tensor_validation_preserves_opaque_symbol_and_integer_types() -> None:
+    class CustomInt(int):
+        __slots__ = ()
+
+    class CustomSymbol(str):
+        __slots__ = ()
+
+    x = Tree(ops.Atom(ops.SymbolType, CustomSymbol("opaque_operator_unknown")))
+    position = Tree(ops.Atom(ops.IntType, CustomInt(123_456_789)))
+    axis_leaf = named_axis_tree(axis("native_opaque_axis"))
+    selection = Tree(ops.ISEL, (x, axis_leaf, position))
+    product = Tree(ops.MUL, (x, x))
+    symbols = frozenset({"opaque_operator_unknown"})
+    graph = NativeExpressionGraph.from_trees((selection, product))
+    assert graph.operator_errors(symbols) == (None, ("unsupported", product))
+    validate_linear_operators((selection,), symbols)
+    with pytest.raises(AffineAnalysisError, match="Unsupported unknown-dependent linear operator"):
+        validate_linear_operators((product,), symbols)
+    # Affine coefficient construction still requests replay for opaque payloads.
+    forest = NativeBlockForest.from_equations((equality_tree(selection, int_tree(0)),))
+    assert forest.classify(tuple(symbols)) is None
+    assert forest.operator_errors(tuple(symbols)) == (None,)
+
+
+def test_standalone_tensor_validation_handles_deep_shared_graph() -> None:
+    x = symbol_tree("deep_operator_unknown")
+    tree = x
+    for _ in range(2_000):
+        tree = Tree(ops.ADD, (tree, tree))
+    validate_linear_operators((tree,), frozenset({"deep_operator_unknown"}))
+
+
+def test_raw_operator_query_rejects_invalid_indices_and_rows() -> None:
+    dag = NativeDag([("symbol", "x")], [(0, [])], [0])
+    with pytest.raises(IndexError, match="Atom index"):
+        dag.operator_errors([1], [0], equalities=False)
+    with pytest.raises(IndexError, match="Expression index"):
+        dag.operator_errors([0], [1], equalities=False)
+    with pytest.raises(ValueError, match="binary equalities"):
+        dag.operator_errors([0], [0], equalities=True)
+    assert dag.operator_errors([0], [0], equalities=False) == [None]

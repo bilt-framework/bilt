@@ -717,8 +717,11 @@ completed forms.
 
 `test_tensor_block_boundary` measures the complete coupled-block classifier
 for rows that require linear tensor operators. It verifies the original
-receiver trees, row order, and unknown columns outside timing, comparing
-three Python passes with fresh native sessions and one reused native session.
+receiver trees, row order and unknown columns outside timing. The historical
+`python` mode now means the default Python affine strategy followed by
+native tensor validation; `native` and `native-uncached` also use native
+affine construction, with reused or fresh sessions respectively. The old
+Python tensor algorithm is no longer executed in production.
 
 `test_native_block_compilation` in `test_coupled_linear_analysis.py` uses
 existing physical electrical and thermal model fixtures, including a

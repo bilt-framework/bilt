@@ -2,10 +2,12 @@ mod affine;
 mod analysis;
 mod atoms;
 mod dag;
+mod linear_operator;
 
 use affine::ClassifiedRows;
 use atoms::AtomPayload;
 use dag::{AtomId, ExprId, ExpressionDag};
+use linear_operator::OperatorFailure;
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 
@@ -106,6 +108,36 @@ impl NativeDag {
         }
         let selected: Vec<_> = selected_atoms.into_iter().map(AtomId).collect();
         Ok(self.graph.leaf_dependency_mask(&selected))
+    }
+
+    fn operator_errors(
+        &self,
+        selected_atoms: Vec<usize>,
+        roots: Vec<usize>,
+        equalities: bool,
+    ) -> PyResult<Vec<Option<OperatorFailure>>> {
+        if selected_atoms
+            .iter()
+            .any(|&id| id >= self.graph.atoms().len())
+        {
+            return Err(PyIndexError::new_err("Atom index outside native DAG."));
+        }
+        let roots = roots
+            .into_iter()
+            .map(|root| self.expression_id(root))
+            .collect::<PyResult<Vec<_>>>()?;
+        let selected: Vec<_> = selected_atoms.into_iter().map(AtomId).collect();
+        let depends = self.graph.leaf_dependency_mask(&selected);
+        if equalities {
+            self.graph
+                .equality_operator_errors(&depends, &roots)
+                .ok_or_else(|| {
+                    PyValueError::new_err("Linear operator rows require binary equalities.")
+                })
+        } else {
+            let errors = self.graph.linear_operator_errors(&depends);
+            Ok(roots.iter().map(|root| errors[root.0]).collect())
+        }
     }
 
     fn classify_rows(&self, columns: Vec<Option<usize>>) -> PyResult<Option<ClassifiedRows>> {

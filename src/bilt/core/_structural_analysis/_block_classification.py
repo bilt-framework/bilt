@@ -8,10 +8,10 @@ from bilt.core._structural_analysis._linear_operator import (
     LinearOperatorBlock,
     extract_supported_linear_block,
     extract_supported_qualified_block,
+    operator_analysis_error,
 )
 from bilt.core._structural_analysis._nonlinear_block import ResidualBlock, extract_residual_block
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock
-from bilt.symbolic._algebra._affine import AffineAnalysisError
 
 if typing.TYPE_CHECKING:
     from bilt.core._structural_analysis._plan import PlanBlock
@@ -78,13 +78,6 @@ def _classify_native(
 
     for row, error in zip(rows, result.operator_errors, strict=True):
         if error is not None:
-            kind, tree = error
-            if kind == "selection":
-                reason = "Linear unknown selections require a literal position or coordinate."
-            elif kind == "unsupported":
-                reason = f"Unsupported unknown-dependent linear operator: {tree!s}."
-            else:
-                return None
             message = f"Cannot extract supported linear tensor operators for {row.label!r}."
-            raise BiltLinearBlockError(message) from AffineAnalysisError(reason)
+            raise BiltLinearBlockError(message) from operator_analysis_error(error)
     return LinearOperatorBlock(block, prepared.unknowns, tuple((row.tree.left, row.tree.right) for row in rows))

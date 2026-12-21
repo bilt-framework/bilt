@@ -8,7 +8,7 @@ from collections import OrderedDict
 if typing.TYPE_CHECKING:
     from collections.abc import Generator
 
-    from bilt.symbolic._native_ir import AffineRows, NativeBlockClassification, NativeBlockForest
+    from bilt.symbolic._native_ir import AffineRows, NativeBlockClassification, NativeBlockForest, OperatorFailure
     from bilt.symbolic._tree import Tree
 
 _MAX_FORESTS = 16
@@ -32,6 +32,26 @@ class _CachedBlockForest:
         self.indices = {root: index for index, root in enumerate(self.roots)}
         self.compiler: NativeBlockForest = NativeBlockForest.from_equations(self.roots)
         self.classifications: OrderedDict[tuple[str, ...], NativeBlockClassification | None] = OrderedDict()
+        self.operator_verdicts: OrderedDict[tuple[str, ...], tuple[OperatorFailure | None, ...]] = OrderedDict()
+
+    def operator_errors(
+        self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]
+    ) -> tuple[OperatorFailure | None, ...]:
+        # Reuse the combined classification when it already validated tensors;
+        # otherwise query the same graph without constructing affine forms.
+        classification = self.classifications.get(unknowns)
+        if classification is not None and classification.operator_errors:
+            self.classifications.move_to_end(unknowns)
+            result = classification.operator_errors
+        elif unknowns in self.operator_verdicts:
+            self.operator_verdicts.move_to_end(unknowns)
+            result = self.operator_verdicts[unknowns]
+        else:
+            result = self.compiler.operator_errors(unknowns)
+            self.operator_verdicts[unknowns] = result
+            if len(self.operator_verdicts) > _MAX_CLASSIFICATIONS_PER_FOREST:
+                self.operator_verdicts.popitem(last=False)
+        return result if equations == self.roots else tuple(result[self.indices[row]] for row in equations)
 
     def classify(self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
         if unknowns in self.classifications:
@@ -66,6 +86,15 @@ class BlockCompilerSession:
 
     def classify(self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
         """Reuse identical source forests across matching, planning and realisation."""
+        return self._forest(equations).classify(equations, unknowns)
+
+    def operator_errors(
+        self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]
+    ) -> tuple[OperatorFailure | None, ...]:
+        """Reuse native tensor validation independently of the affine strategy."""
+        return self._forest(equations).operator_errors(equations, unknowns)
+
+    def _forest(self, equations: tuple[Tree, ...]) -> _CachedBlockForest:
         key = frozenset(equations)
         if key in self._forests:
             self._forests.move_to_end(key)
@@ -75,7 +104,7 @@ class BlockCompilerSession:
             self._forests[key] = forest
             if len(self._forests) > _MAX_FORESTS:
                 self._forests.popitem(last=False)
-        return forest.classify(equations, unknowns)
+        return forest
 
 
 _session: contextvars.ContextVar[BlockCompilerSession | None] = contextvars.ContextVar(

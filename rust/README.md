@@ -9,8 +9,9 @@ traversal, occurrence counts and batched syntactic symbol dependencies.
 PR 4 establishes the first optional integration at coupled-block affine
 extraction. PR 5 implements native affine form construction, PR 6 reuses
 forests across passes, and PR 7 extends the same boundary to linear
-tensor-operator classification. The default Python model
-construction/evaluation path remains unchanged.
+tensor-operator classification. PR 8 retires the Python tensor-operator
+validator in favour of that native pass for both affine strategies. Public
+model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
 
@@ -148,8 +149,8 @@ output order; qualified rows and columns retain caller order. The original
 block and its row source objects remain authoritative for identity,
 instance paths, declared ports, domain hints and diagnostics.
 
-The default extraction path still uses Python. The private native strategy
-imports the whole validated forest once,
+The default pointwise affine extraction path still uses Python. The private
+native strategy imports the whole validated forest once,
 including canonical arithmetic atoms and constants. A topological pass
 computes syntactic leaf dependencies and sparse affine forms. Rust
 constructs coefficients and RHS using the same limited expression
@@ -169,8 +170,13 @@ Per-row rejection information identifies the offending source subtree;
 Python attaches the current equation name and instance path. Nonlinear
 residual extraction and all domain and numerical lowering remain in Python.
 
-Indeterminate results request Python replay. Strict affine-only callers
-also replay unsupported affine expressions to preserve their diagnostics.
+Tensor-operator validation now always uses the native pass, including
+coordinate-constrained execution. The old recursive Python validator exists
+only as an independent differential-test oracle. The standalone native
+query validates a batch of source equations without speculative affine
+construction, retaining opaque symbol and integer identities at the boundary.
+Only indeterminate affine results request Python replay. Strict affine-only
+callers also replay unsupported affine expressions to preserve their diagnostics.
 Native runtime errors propagate rather than being misclassified as
 nonlinearity. Invalid later rows replay lazy validation to preserve error
 order.
@@ -187,7 +193,8 @@ strategy.
 
 The session imports each distinct set of validated equality trees once;
 an immutable native graph can be queried with different unknown columns.
-It also retains completed classifications for the same ordered columns.
+It also retains completed classifications and standalone tensor verdicts
+for the same ordered columns. Both strategies reuse the same forest cache.
 Reordered rows and repeated identical trees are projected back into the
 caller's exact order and multiplicity, including per-row diagnostics.
 Each classification validates the original source rows and constructs a
@@ -202,9 +209,10 @@ Partially overlapping forests are still imported separately; a shared
 append-only request arena spanning different forests is a later step.
 
 Measure single extraction, repeated extraction (with and without graph
-reuse) and complete cold analysis with both strategies. The native path
-remains opt-in until fallback and end-to-end performance are established.
-Keep the Python reference for diagnostic replay and scalar isolation;
+reuse) and complete cold analysis with both strategies. Native affine
+construction remains opt-in until fallback and end-to-end performance are
+established. Native tensor validation is authoritative in both strategies.
+Keep the Python affine reference for diagnostic replay and scalar isolation;
 remove it incrementally as those operations acquire equivalent native
 implementations.
 
