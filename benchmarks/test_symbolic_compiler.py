@@ -7,6 +7,9 @@ import pytest
 from benchmark_trials import benchmark_trials
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
 
+from bilt import equation
+from bilt.core._structural_analysis._linear_block import extract_qualified_linear_block
+from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._symbolic_boundary import symbol_names
 from bilt.symbolic._algebra._affine import as_affine
 from bilt.symbolic._atoms import ADD, MUL, NEG
@@ -20,6 +23,7 @@ from bilt.symbolic._walk import count_occurrences, subtrees
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
+    from bilt.core._structural_analysis._linear_block import LinearBlock
     from bilt.symbolic._algebra._affine import AffineForm
     from bilt.symbolic._isolation._types import IsolatedTree
 
@@ -308,4 +312,62 @@ def test_native_unique_traversal(
         operation="subtrees",
         size=size,
         scope=f"{mode}: unique traversal of the existing shared DAG, returning the number of distinct nodes",
+    )
+
+
+@equation
+def _benchmark_balance(x: float, y: float, p: float) -> bool:
+    return x + y == p
+
+
+@equation
+def _benchmark_difference(x: float, y: float, q: float) -> bool:
+    return x - y == q
+
+
+@pytest.mark.parametrize("size", (1, 8, 32))
+@pytest.mark.parametrize("native_dependencies", (False, True), ids=("python", "native"))
+def test_affine_block_boundary(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, native_dependencies: bool
+) -> None:
+    """Measure the extraction seam, including native import and result translation."""
+
+    def prepare() -> _SymbolicTrial[LinearBlock]:
+        paths = tuple(f"block{index}" for index in range(size))
+        rows = tuple(
+            QualifiedEquation(source, (path,))
+            for path in paths
+            for source in (_benchmark_balance, _benchmark_difference)
+        )
+        unknowns = tuple(f"{path}.{name}" for path in paths for name in ("x", "y"))
+        block = QualifiedBlock(rows, unknowns)
+        expected_rhs = tuple(symbol_tree(f"{path}.{name}") for path in paths for name in ("p", "q"))
+        one, zero = int_tree(1), int_tree(0)
+        minus_one = Tree(NEG, (one,))
+        expected_coefficients = tuple(
+            (zero,) * (2 * pair) + (one, sign) + (zero,) * (2 * (size - pair - 1))
+            for pair in range(size)
+            for sign in (one, minus_one)
+        )
+
+        def verify(result: LinearBlock) -> None:
+            assert result.block is block
+            assert result.unknowns == unknowns
+            assert result.coefficients == expected_coefficients
+            assert result.rhs == expected_rhs
+
+        return _SymbolicTrial(
+            lambda: extract_qualified_linear_block(block, native_dependencies=native_dependencies), verify
+        )
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="affine-block-boundary",
+        size=size,
+        scope=(
+            f"{'native-import' if native_dependencies else 'python'}: "
+            "extract all coefficients and RHS from 2*size ordered qualified rows"
+        ),
     )

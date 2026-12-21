@@ -3,7 +3,7 @@ mod atoms;
 mod dag;
 
 use atoms::AtomPayload;
-use dag::{ExprId, ExpressionDag};
+use dag::{AtomId, ExprId, ExpressionDag};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 
@@ -95,6 +95,15 @@ impl NativeDag {
             .into_iter()
             .map(|atoms| atoms.into_iter().map(|id| id.0).collect())
             .collect()
+    }
+
+    fn leaf_dependency_mask(&self, selected_atoms: Vec<usize>) -> PyResult<Vec<bool>> {
+        let atom_count = self.graph.atoms().len();
+        if selected_atoms.iter().any(|&id| id >= atom_count) {
+            return Err(PyIndexError::new_err("Atom index outside native DAG."));
+        }
+        let selected: Vec<_> = selected_atoms.into_iter().map(AtomId).collect();
+        Ok(self.graph.leaf_dependency_mask(&selected))
     }
 
     fn occurrence_counts(&self, target: usize) -> PyResult<Vec<Option<u64>>> {

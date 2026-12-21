@@ -10,6 +10,7 @@ __all__ = [
 import dataclasses
 import types
 import typing
+from functools import partial
 
 from bilt.symbolic._algebra._expr_ops import (
     add,
@@ -24,7 +25,7 @@ from bilt.symbolic._algebra._expr_ops import (
 from bilt.symbolic._atoms import ADD, INV, MUL, NEG, POW, SymbolType
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from bilt.symbolic._tree import Tree
 
@@ -51,9 +52,24 @@ class AffineForm:
 def as_affine(
     tree: Tree,
     symbols: frozenset[str],
+    *,
+    dependencies: Mapping[Tree, bool] | None = None,
 ) -> AffineForm:
-    """Represent ``tree`` as an affine form in ``symbols``."""
-    if not _depends_on(tree, symbols):
+    """Represent ``tree`` as an affine form in ``symbols``.
+
+    An optional dependency table must cover the source tree and all its
+    subtrees for this exact unknown set. Generated expressions never enter it.
+    """
+    depends_on = partial(_depends_on, symbols=symbols) if dependencies is None else dependencies.__getitem__
+    return _as_affine(tree, symbols, depends_on)
+
+
+def _as_affine(
+    tree: Tree,
+    symbols: frozenset[str],
+    depends_on: Callable[[Tree], bool],
+) -> AffineForm:
+    if not depends_on(tree):
         return AffineForm(
             coefficients={},
             constant=tree,
@@ -79,19 +95,19 @@ def as_affine(
             for child in tree.args:
                 result = add_affine(
                     result,
-                    as_affine(child, symbols),
+                    _as_affine(child, symbols, depends_on),
                 )
 
             return result
 
         case head if head is NEG:
             return scale_affine(
-                as_affine(tree.args[0], symbols),
+                _as_affine(tree.args[0], symbols, depends_on),
                 negate(one()),
             )
 
         case head if head is MUL:
-            dependent = tuple(child for child in tree.args if _depends_on(child, symbols))
+            dependent = tuple(child for child in tree.args if depends_on(child))
 
             if len(dependent) != 1:
                 message = f"Expression is nonlinear in {sorted(symbols)!r}: {tree!s}."
@@ -100,7 +116,7 @@ def as_affine(
             dependent_child = dependent[0]
 
             return scale_affine(
-                as_affine(dependent_child, symbols),
+                _as_affine(dependent_child, symbols, depends_on),
                 multiply_many(child for child in tree.args if child is not dependent_child),
             )
 

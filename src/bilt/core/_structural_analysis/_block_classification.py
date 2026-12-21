@@ -17,17 +17,19 @@ if typing.TYPE_CHECKING:
 
 
 @typing.overload
-def classify_coupled_block(block: PlanBlock | QualifiedBlock) -> LinearBlock | LinearOperatorBlock: ...
+def classify_coupled_block(
+    block: PlanBlock | QualifiedBlock, *, native_dependencies: bool = False
+) -> LinearBlock | LinearOperatorBlock: ...
 
 
 @typing.overload
 def classify_coupled_block(
-    block: PlanBlock | QualifiedBlock, *, allow_nonlinear: bool
+    block: PlanBlock | QualifiedBlock, *, allow_nonlinear: bool, native_dependencies: bool = False
 ) -> LinearBlock | LinearOperatorBlock | ResidualBlock: ...
 
 
 def classify_coupled_block(
-    block: PlanBlock | QualifiedBlock, *, allow_nonlinear: bool = False
+    block: PlanBlock | QualifiedBlock, *, allow_nonlinear: bool = False, native_dependencies: bool = False
 ) -> LinearBlock | LinearOperatorBlock | ResidualBlock:
     """Select a supported mathematical formulation without compiling or evaluating it.
 
@@ -36,8 +38,8 @@ def classify_coupled_block(
     """
     try:
         if isinstance(block, QualifiedBlock):
-            return extract_supported_qualified_block(block)
-        return extract_supported_linear_block(block)
+            return extract_supported_qualified_block(block, native_dependencies=native_dependencies)
+        return extract_supported_linear_block(block, native_dependencies=native_dependencies)
     except BiltLinearBlockError:
         if allow_nonlinear and (residual := extract_residual_block(block)) is not None:
             return residual
