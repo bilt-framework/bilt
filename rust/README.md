@@ -10,7 +10,9 @@ PR 4 establishes the first optional integration at coupled-block affine
 extraction. PR 5 implements native affine form construction, PR 6 reuses
 forests across passes, and PR 7 extends the same boundary to linear
 tensor-operator classification. PR 8 retires the Python tensor-operator
-validator in favour of that native pass for both affine strategies. Public
+validator in favour of that native pass for both affine strategies. PR 9
+returns structured affine diagnostics and selects native block classification
+by default, retaining Python for indeterminate inputs and scalar isolation. Public
 model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -149,8 +151,7 @@ output order; qualified rows and columns retain caller order. The original
 block and its row source objects remain authoritative for identity,
 instance paths, declared ports, domain hints and diagnostics.
 
-The default pointwise affine extraction path still uses Python. The private
-native strategy imports the whole validated forest once,
+The default native block classifier imports the whole validated forest once,
 including canonical arithmetic atoms and constants. A topological pass
 computes syntactic leaf dependencies and sparse affine forms. Rust
 constructs coefficients and RHS using the same limited expression
@@ -176,19 +177,20 @@ only as an independent differential-test oracle. The standalone native
 query validates a batch of source equations without speculative affine
 construction, retaining opaque symbol and integer identities at the boundary.
 Only indeterminate affine results request Python replay. Strict affine-only
-callers also replay unsupported affine expressions to preserve their diagnostics.
-Native runtime errors propagate rather than being misclassified as
-nonlinearity. Invalid later rows replay lazy validation to preserve error
-order.
+callers translate native nonlinear and unsupported-expression verdicts from
+the original offending subtree, preserving the cause and row label. Native
+runtime errors propagate rather than being misclassified as nonlinearity. If a
+later row is malformed, the strict entry point analyses the valid prefix to
+preserve the original lazy error order.
 
 ### Request-scoped compiler ownership
 
 The causalization analyser establishes a private `block_compiler_scope()`
 at analysis, joint analysis and standalone route-query entry points.
-Nested analyses share the same session. An explicit
-`block_compiler_scope(native_affine=True)` selects the experimental
-strategy for the entire request, including preflight, matching, planning
-and realisation. No individual block compiler or realiser selects its own
+Nested analyses share the same native-default session for the entire request,
+including preflight, matching, planning and realisation. An explicit private
+`block_compiler_scope(native_affine=False)` selects the legacy reference
+affine strategy only for comparative tests and benchmarks. No individual block compiler or realiser selects its own
 strategy.
 
 The session imports each distinct set of validated equality trees once;
@@ -209,10 +211,10 @@ Partially overlapping forests are still imported separately; a shared
 append-only request arena spanning different forests is a later step.
 
 Measure single extraction, repeated extraction (with and without graph
-reuse) and complete cold analysis with both strategies. Native affine
-construction remains opt-in until fallback and end-to-end performance are
-established. Native tensor validation is authoritative in both strategies.
-Keep the Python affine reference for diagnostic replay and scalar isolation;
+reuse), complete cold analysis and warm evaluation. Native affine construction
+is the default, subject to paired CI performance review. Native tensor
+validation is authoritative in both strategies.
+Keep Python affine arithmetic for indeterminate replay and scalar isolation;
 remove it incrementally as those operations acquire equivalent native
 implementations.
 

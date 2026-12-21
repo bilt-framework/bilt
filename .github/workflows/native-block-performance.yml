@@ -1,0 +1,91 @@
+name: Native block performance
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-block-performance.yml"
+      - ".github/scripts/compare-native-block-performance.py"
+      - "src/bilt/core/_structural_analysis/**"
+      - "src/bilt/symbolic/**"
+      - "src/bilt/_native.pyi"
+      - "rust/**"
+      - "benchmarks/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-block-performance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UV_LOCKED: 1
+      PYTHONHASHSEED: 0
+    steps:
+      - name: Check out baseline
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+
+      - name: Check out candidate
+        uses: actions/checkout@v7
+        with:
+          path: candidate
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: "3.15"
+          enable-cache: true
+          cache-dependency-glob: |
+            baseline/uv.lock
+            candidate/uv.lock
+
+      - name: Build both revisions before timing
+        run: |
+          for revision in baseline candidate; do
+            (
+              cd "$revision"
+              git rev-parse HEAD
+              rustup toolchain install
+              uv sync --all-extras --all-groups
+            )
+          done
+
+      - name: Measure both revisions on the same runner
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/results"
+          # Counterbalance order to reduce warm-machine and time-of-run effects.
+          for trial in baseline-1 candidate-1 candidate-2 baseline-2; do
+            revision="${trial%-*}"
+            (
+              cd "$revision"
+              uv run --with pytest-benchmark==5.3.1 pytest \
+                benchmarks/test_coupled_linear_analysis.py \
+                benchmarks/test_coupled_linear_evaluation.py \
+                benchmarks/test_symbolic_compiler.py \
+                -k '((test_coupled_linear_analysis or test_coupled_linear_evaluation) and inferred and python and not test_native_block_compilation) or test_affine_block_boundary or test_tensor_block_boundary' \
+                --search-extended --benchmark-only --search-rounds=10 --timeout=30 \
+                --benchmark-save-data --benchmark-json="$GITHUB_WORKSPACE/results/$trial.json"
+            )
+          done
+
+      - name: Compare default compiler performance
+        run: |
+          python candidate/.github/scripts/compare-native-block-performance.py results \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain timing distributions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-native-block-performance
+          path: results/
+          if-no-files-found: ignore

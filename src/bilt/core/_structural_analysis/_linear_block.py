@@ -7,7 +7,7 @@ import typing
 
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
-from bilt.core._structural_analysis._compiler_session import current_block_compiler
+from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, negate, zero
@@ -15,7 +15,9 @@ from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, negate, zero
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
+    from bilt.core._structural_analysis._compiler_session import BlockCompilerSession
     from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
+    from bilt.symbolic._native_ir import AffineFailure
     from bilt.symbolic._tree import Tree
 
 
@@ -131,7 +133,6 @@ class _BlockInput:
         coefficients = []
         rhs = []
         symbols = frozenset(self.unknowns)
-        unknown_label = "block unknowns" if isinstance(self.block, PlanBlock) else "unknowns"
         for row in rows:
             try:
                 form = subtract_affine(
@@ -139,37 +140,64 @@ class _BlockInput:
                     as_affine(row.tree.right, symbols),
                 )
             except AffineAnalysisError as error:
-                message = (
-                    f"Cannot extract a supported affine form for equation {row.label!r} "
-                    f"with {unknown_label} {self.unknowns!r}."
-                )
-                raise BiltLinearBlockError(message) from error
+                raise self.affine_error(row) from error
             coefficients.append(tuple(form.coefficients.get(name, zero()) for name in self.unknowns))
             rhs.append(negate(form.constant))
         return LinearBlock(self.block, self.unknowns, tuple(coefficients), tuple(rhs))
 
+    def affine_error(self, row: _EquationRow) -> BiltLinearBlockError:
+        unknown_label = "block unknowns" if isinstance(self.block, PlanBlock) else "unknowns"
+        message = (
+            f"Cannot extract a supported affine form for equation {row.label!r} with {unknown_label} {self.unknowns!r}."
+        )
+        return BiltLinearBlockError(message)
+
+
+def _native_affine_error(failure: AffineFailure, unknowns: tuple[str, ...]) -> AffineAnalysisError:
+    """Format a definite rejection against the original offending source tree."""
+    kind, tree = failure
+    if kind == "nonlinear":
+        return AffineAnalysisError(f"Expression is nonlinear in {sorted(unknowns)!r}: {tree!s}.")
+    if kind == "unsupported":
+        return AffineAnalysisError(f"Unsupported symbol-dependent expression: {tree!s}.")
+    message = f"Unexpected native affine diagnostic: {kind!r}."
+    raise RuntimeError(message)
+
+
+def _extract_prepared(prepared: _BlockInput, rows: list[_EquationRow], compiler: BlockCompilerSession) -> LinearBlock:
+    result = compiler.classify(tuple(row.tree for row in rows), prepared.unknowns)
+    if result is not None:
+        if result.affine is not None:
+            coefficients, rhs = result.affine
+            return LinearBlock(prepared.block, prepared.unknowns, coefficients, rhs)
+        for row, failure in zip(rows, result.affine_failures, strict=True):
+            if failure is None:
+                continue
+            if failure[0] == "fallback":
+                break
+            raise prepared.affine_error(row) from _native_affine_error(failure, prepared.unknowns)
+
+    # Only indeterminate analysis needs Python arithmetic. Do not replay a
+    # definite rejection; it already identifies the precise failing subtree.
+    return prepared.extract(rows)
+
 
 def _extract_block(block: PlanBlock | QualifiedBlock) -> LinearBlock:
     prepared = _BlockInput.from_block(block)
-    compiler = current_block_compiler()
-    if compiler is None or not compiler.native_affine:
-        return prepared.extract(prepared.validated_rows())
+    with block_compiler_scope() as compiler:
+        if not compiler.native_affine:
+            return prepared.extract(prepared.validated_rows())
 
-    # A native query requires a complete valid forest. If a later row is
-    # malformed, replay the ordinary lazy path to retain the first error
-    # (which could be an affine rejection of an earlier row).
-    try:
-        rows = tuple(prepared.validated_rows())
-    except BiltLinearBlockError:
-        return prepared.extract(prepared.validated_rows())
-
-    result = compiler.extract_affine(tuple(row.tree for row in rows), prepared.unknowns)
-    if result is None:
-        # Replay unsupported algebra to preserve the precise source diagnostic
-        # and the existing tensor/nonlinear fallback. Native errors propagate.
-        return prepared.extract(rows)
-    coefficients, rhs = result
-    return LinearBlock(block, prepared.unknowns, coefficients, rhs)
+        # Native analysis of a valid prefix retains the lazy reference
+        # ordering, even if a subsequent source row is malformed.
+        rows: list[_EquationRow] = []
+        try:
+            rows.extend(prepared.validated_rows())
+        except BiltLinearBlockError:
+            if rows:
+                _extract_prepared(prepared, rows, compiler)
+            raise
+        return _extract_prepared(prepared, rows, compiler)
 
 
 def extract_linear_block(block: PlanBlock) -> LinearBlock:

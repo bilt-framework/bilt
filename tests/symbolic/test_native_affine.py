@@ -5,11 +5,12 @@ import pytest
 
 from bilt import axis
 from bilt._native import NativeDag
+from bilt.core._structural_analysis._linear_block import _native_affine_error
 from bilt.core._structural_analysis._linear_operator import validate_linear_operators
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
 from bilt.symbolic._algebra._expr_ops import negate, zero
-from bilt.symbolic._native_ir import AffineRows, NativeBlockForest, NativeExpressionGraph
+from bilt.symbolic._native_ir import AffineFailure, AffineRows, NativeBlockForest, NativeExpressionGraph
 from bilt.symbolic._tree import Tree, coordinate_tree, equality_tree, float_tree, int_tree, named_axis_tree, symbol_tree
 
 
@@ -107,11 +108,16 @@ def test_generated_small_expressions_match_python_or_request_replay() -> None:
 
     for _ in range(2_000):
         equation = equality_tree(generate(4), generate(4))
-        actual = _extract_affine_rows((equation,), names)
+        result = NativeBlockForest.from_equations((equation,)).classify(names)
+        assert result is not None
+        actual = result.affine
         try:
             form = subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
-        except AffineAnalysisError:
+        except AffineAnalysisError as reference:
             assert actual is None, equation
+            failure = result.affine_failures[0]
+            assert failure is not None
+            assert str(_native_affine_error(failure, names)) == str(reference)  # noqa: PT017 - differential check
         else:
             expected = ((tuple(form.coefficients.get(name, zero()) for name in names),), (negate(form.constant),))
             assert actual == expected, equation
@@ -173,16 +179,18 @@ def test_tensor_classification_matches_reference_for_generated_expressions() -> 
     result = NativeBlockForest.from_equations(equations).classify(("x", "y"))
     assert result is not None
     assert result.affine is None
-    for equation, status, error in zip(equations, result.affine_statuses, result.operator_errors, strict=True):
-        _check_classification(equation, symbols, status, error)
+    for equation, failure, error in zip(equations, result.affine_failures, result.operator_errors, strict=True):
+        _check_classification(equation, symbols, failure, error)
 
 
-def _check_classification(equation: Tree, symbols: frozenset[str], status: str, error: tuple[str, Tree] | None) -> None:
-    if status == "unsupported":
-        with pytest.raises(AffineAnalysisError):
+def _check_classification(
+    equation: Tree, symbols: frozenset[str], failure: AffineFailure | None, error: tuple[str, Tree] | None
+) -> None:
+    if failure is not None:
+        with pytest.raises(AffineAnalysisError) as reference:
             subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
+        assert str(_native_affine_error(failure, tuple(symbols))) == str(reference.value)
     else:
-        assert status == "affine"
         subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
 
     def validate() -> None:
@@ -216,9 +224,13 @@ def test_indeterminate_affine_row_is_not_reported_as_unsupported() -> None:
     result = NativeBlockForest.from_equations((first, second)).classify(("x",))
     assert result is not None
     assert result.affine is None
-    assert result.affine_statuses == ("fallback", "unsupported")
+    assert result.affine_failures == (("fallback", first), ("unsupported", second.left))
     assert result.operator_errors == (None, None)
-    assert result.reordered((1, 0, 1)).affine_statuses == ("unsupported", "fallback", "unsupported")
+    assert result.reordered((1, 0, 1)).affine_failures == (
+        ("unsupported", second.left),
+        ("fallback", first),
+        ("unsupported", second.left),
+    )
 
 
 # Historical implementation retained only as a differential test oracle.
