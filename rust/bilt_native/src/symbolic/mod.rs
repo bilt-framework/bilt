@@ -4,7 +4,7 @@ mod atoms;
 mod dag;
 mod linear_operator;
 
-use affine::{AffineIsolation, ClassifiedRows, InverseIsolation};
+use affine::{ClassifiedRows, ScalarIsolation};
 use atoms::AtomPayload;
 use dag::{AtomId, ExprId, ExpressionDag};
 use linear_operator::OperatorFailure;
@@ -185,24 +185,14 @@ impl NativeDag {
         Ok(self.graph.classify_rows(&columns))
     }
 
-    fn isolate_inverse(
+    #[pyo3(signature = (target, affine_allowed))]
+    fn isolate_scalar(
         &self,
-        target: usize,
-        swap_sides: bool,
-    ) -> PyResult<Option<InverseIsolation>> {
-        Ok(self
-            .graph
-            .isolate_inverse(self.expression_id(target)?, swap_sides))
-    }
-
-    fn isolate_affine(&self, columns: Vec<Option<usize>>) -> PyResult<Option<AffineIsolation>> {
-        self.validate_affine_columns(&columns)?;
-        if columns.iter().flatten().any(|&column| column != 0) {
-            return Err(PyValueError::new_err(
-                "Scalar isolation only supports target column zero.",
-            ));
-        }
-        Ok(self.graph.isolate_affine(&columns))
+        target: Option<usize>,
+        affine_allowed: bool,
+    ) -> PyResult<Option<ScalarIsolation>> {
+        let target = target.map(|id| self.expression_id(id)).transpose()?;
+        Ok(self.graph.isolate_scalar(target, affine_allowed))
     }
 
     fn occurrence_counts(&self, target: usize) -> PyResult<Vec<Option<u64>>> {

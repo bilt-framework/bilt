@@ -763,7 +763,7 @@ than a flaky automated pass/fail threshold.
 `test_native_affine_isolation` in `test_symbolic_compiler.py` times the full
 `isolate()` operation on a repeated target with 2, 16 or 128 symbolic
 coefficients. The input relation is prepared outside timing; initial
-simplification, occurrence profiling, affine analysis, native import and
+simplification, occurrence analysis, affine analysis, native import and
 RHS translation (when applicable), and final simplification are included.
 The expected isolated expression is checked outside timing.
 
@@ -779,14 +779,16 @@ timing. The CI benchmark lane reports ten-round samples of both strategies.
 
 `test_native_inverse_isolation` compares the full public-internal isolator
 with the retained Python reference on zero, one, eight and 32 alternating
-inverse operations. Timings include profile, import, normalisation, inverse
+inverse operations. Timings include occurrence analysis, import, normalisation, inverse
 rules and RHS translation; the zero-step case exercises the existing
 no-import fast path. `test_scalar_inverse_compilation` compares complete
 cold direct and chained compilation, including planning and numerical
 lowering, with the same isolation implementation selected outside timing.
 All cases verify the expression identity or numerical output. The paired
-base/head CI workflow additionally compares the original
-`test_symbolic_isolation` benchmarks.
+base/head CI workflow compares the standalone repeated-target and inverse
+benchmarks as well as the original `test_symbolic_isolation` benchmarks. The
+reference strategy calls the independent Python isolator directly; native
+base/head rows provide the migration performance comparison.
 
 ### Cross-pass forest reuse
 

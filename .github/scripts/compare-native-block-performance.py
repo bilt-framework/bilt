@@ -31,6 +31,11 @@ def main(path: Path) -> None:
         "Native-to-native rows separately measure changes to the native implementation."
     )
     print()
+    print(
+        "For scalar isolation, compare native-to-native cases for migration performance; "
+        "reference rows track the independent Python harness, which may change across revisions."
+    )
+    print()
     print("| Base → candidate case | Base (ms) | Candidate (ms) | Change |")
     print("|---|---:|---:|---:|")
     for name, before in sorted(baseline.items()):

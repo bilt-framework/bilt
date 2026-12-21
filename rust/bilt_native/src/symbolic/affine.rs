@@ -10,8 +10,7 @@ type NodeRow = (usize, Vec<usize>);
 type AffineRow = (Vec<(usize, usize)>, usize);
 pub(super) type AffineRows = (Vec<NodeRow>, Vec<AffineRow>);
 type RowFailure = (&'static str, usize);
-pub(super) type AffineIsolation = (Option<(Vec<NodeRow>, usize)>, Option<RowFailure>);
-pub(super) type InverseIsolation = (Vec<NodeRow>, usize, &'static str);
+pub(super) type ScalarIsolation = (Vec<NodeRow>, usize, &'static str);
 pub(super) type ClassifiedRows = (
     Option<AffineRows>,
     Vec<Option<RowFailure>>,
@@ -447,12 +446,25 @@ impl<'a> Builder<'a> {
         columns: &[Option<usize>],
         depends: &[bool],
     ) -> Vec<Result<Form, AffineFailure>> {
-        let mut forms = Vec::with_capacity(self.graph.nodes().len());
+        let mut forms = Vec::with_capacity(depends.len());
         for (index, node) in self.graph.nodes().iter().enumerate() {
             let form = if depends[index] {
                 self.affine(ExprId(index), node, columns, depends, &forms)
             } else {
                 Ok(Form::constant(ExprId(index)))
+            };
+            forms.push(form);
+        }
+        // Normalisation can append nodes before affine extraction. Analyse
+        // that prefix only: arithmetic performed while building forms can
+        // append further nodes not present in the input dependency mask.
+        for index in self.graph.nodes().len()..depends.len() {
+            let id = ExprId(index);
+            let node = self.node(id).clone();
+            let form = if depends[index] {
+                self.affine(id, &node, columns, depends, &forms)
+            } else {
+                Ok(Form::constant(id))
             };
             forms.push(form);
         }
@@ -470,6 +482,63 @@ impl<'a> Builder<'a> {
             true,
         )
         .ok_or(AffineFailure::Fallback)
+    }
+
+    fn isolate_affine_scalar(
+        &mut self,
+        lhs: ExprId,
+        rhs: ExprId,
+        root: ExprId,
+        name: &str,
+    ) -> Option<(ExprId, &'static str)> {
+        let columns: Vec<_> = self
+            .graph
+            .atoms()
+            .iter()
+            .map(|atom| matches!(atom, AtomPayload::Symbol(other) if other == name).then_some(0))
+            .collect();
+        let selected: Vec<_> = columns
+            .iter()
+            .enumerate()
+            .filter_map(|(index, column)| column.map(|_| AtomId(index)))
+            .collect();
+        let mut depends = self.graph.leaf_dependency_mask(&selected);
+        for node in &self.nodes {
+            let value = if node.children.is_empty() {
+                columns[node.head.0].is_some()
+            } else {
+                node.children.iter().any(|child| depends[child.0])
+            };
+            depends.push(value);
+        }
+        // Raw arithmetic prefixes can disappear during normalisation. Do
+        // not construct affine forms for them merely because the original
+        // nodes remain in the graph. Children of reachable nodes are always
+        // reachable as well, so the dependency mask is still valid there.
+        let mut reachable = vec![false; depends.len()];
+        let mut pending = vec![lhs, rhs];
+        while let Some(id) = pending.pop() {
+            if !std::mem::replace(&mut reachable[id.0], true) {
+                pending.extend_from_slice(&self.node(id).children);
+            }
+        }
+        for (dependent, reachable) in depends.iter_mut().zip(reachable) {
+            *dependent &= reachable;
+        }
+        let forms = self.forms(&columns, &depends);
+        let form = match self.relation_form(&forms[lhs.0], &forms[rhs.0]) {
+            Ok(form) => form,
+            Err(AffineFailure::Fallback) => return None,
+            Err(AffineFailure::Nonlinear(id)) => return Some((id, "affine_nonlinear")),
+            Err(AffineFailure::Unsupported(id)) => return Some((id, "affine_unsupported")),
+        };
+        let coefficient = form.coefficients.get(&0).copied().unwrap_or(self.zero);
+        if self.is_number(coefficient, 0) {
+            return Some((root, "cancelled"));
+        }
+        let numerator = self.negate(form.constant)?;
+        let expression = self.divide(numerator, coefficient)?;
+        Some((self.simplify(expression, 0)?, "isolated"))
     }
 
     fn equation_row(
@@ -555,95 +624,76 @@ fn translate_id(id: usize, source_len: usize, remap: &[usize]) -> usize {
 }
 
 impl ExpressionDag {
-    /// Isolate one occurrence in a raw binary relation, including initial
-    /// and final normalisation. The caller retains its relation head and target.
-    pub(super) fn isolate_inverse(
+    /// Isolate a scalar target from the raw relation, selecting inverse
+    /// rules or affine extraction after normalisation. No second import is
+    /// required; the caller retains its relation head and target identity.
+    pub(super) fn isolate_scalar(
         &self,
-        target: ExprId,
-        swap_sides: bool,
-    ) -> Option<InverseIsolation> {
+        target: Option<ExprId>,
+        affine_allowed: bool,
+    ) -> Option<ScalarIsolation> {
         let mut builder = Builder::new(self)?;
         let [root] = &self.roots()[..self.roots().len() - 6] else {
             return None;
         };
         let mut counts = Vec::new();
-        builder.extend_target_counts(target, &mut counts);
-        // The original conditional guard must precede simplification.
-        if self.walk_unique(*root).any(|id| {
-            counts[id.0] > 0
-                && matches!(
-                    self.atoms()[self.nodes()[id.0].head.0],
-                    AtomPayload::Operator(Operator::Conditional | Operator::Where)
-                )
-        }) {
-            return Some((Vec::new(), root.0, "masked"));
+        if let Some(target) = target {
+            builder.extend_target_counts(target, &mut counts);
+            // The original conditional guard must precede simplification.
+            if self.walk_unique(*root).any(|id| {
+                counts[id.0] > 0
+                    && matches!(
+                        self.atoms()[self.nodes()[id.0].head.0],
+                        AtomPayload::Operator(Operator::Conditional | Operator::Where)
+                    )
+            }) {
+                return Some((Vec::new(), root.0, "masked"));
+            }
         }
         let [left, right] = self.nodes()[root.0].children.as_slice() else {
             return None;
         };
-        let (lhs, rhs) = if swap_sides {
-            (*right, *left)
-        } else {
-            (*left, *right)
+        let lhs = builder.simplify(*left, 0)?;
+        let rhs = builder.simplify(*right, 0)?;
+        let Some(target) = target else {
+            return Some((Vec::new(), root.0, "missing"));
         };
-        // Check the source query as well as the normalized orientation. A
-        // composite target may disappear or gain occurrences in simplification.
-        if counts[lhs.0] != 1 || counts[rhs.0] != 0 {
-            return None;
-        }
-        let lhs = builder.simplify(lhs, 0)?;
-        let rhs = builder.simplify(rhs, 0)?;
         builder.extend_target_counts(target, &mut counts);
-        if counts[lhs.0] != 1 || counts[rhs.0] != 0 {
-            return None;
-        }
-        let (expression, solved) = builder.isolate_inverse(lhs, rhs, target, &mut counts)?;
-        let expression = if solved {
-            builder.simplify(expression, 0)?
-        } else {
-            expression
+        let (expression, verdict) = match counts[lhs.0] + counts[rhs.0] {
+            0 => (*root, "missing"),
+            1 => {
+                let (lhs, rhs) = if counts[rhs.0] > 0 {
+                    (rhs, lhs)
+                } else {
+                    (lhs, rhs)
+                };
+                let (expression, solved) =
+                    builder.isolate_inverse(lhs, rhs, target, &mut counts)?;
+                if solved {
+                    (builder.simplify(expression, 0)?, "isolated")
+                } else {
+                    (expression, "inverse_unsupported")
+                }
+            }
+            _ => {
+                let node = &self.nodes()[target.0];
+                if !node.children.is_empty() {
+                    return Some((Vec::new(), root.0, "requires_symbol"));
+                }
+                match &self.atoms()[node.head.0] {
+                    AtomPayload::Symbol(name) if affine_allowed => {
+                        builder.isolate_affine_scalar(lhs, rhs, *root, name)?
+                    }
+                    AtomPayload::Symbol(_) | AtomPayload::OpaqueSymbol => return None,
+                    _ => (*root, "requires_symbol"),
+                }
+            }
         };
         let (generated, remap) = builder.export_nodes(std::iter::once(expression.0));
         Some((
             generated,
             translate_id(expression.0, self.nodes().len(), &remap),
-            if solved { "isolated" } else { "unsupported" },
-        ))
-    }
-
-    /// Isolate a repeated symbolic target from one already-simplified binary
-    /// relation. Reuse exactly the coefficient construction used for blocks;
-    /// preserve the caller's relation head (including non-equalities).
-    pub(super) fn isolate_affine(&self, columns: &[Option<usize>]) -> Option<AffineIsolation> {
-        let mut builder = Builder::new(self)?;
-        let [root] = &self.roots()[..self.roots().len() - 6] else {
-            return None;
-        };
-        let [left, right] = self.nodes()[root.0].children.as_slice() else {
-            return None;
-        };
-        let selected: Vec<_> = columns
-            .iter()
-            .enumerate()
-            .filter_map(|(index, column)| column.map(|_| AtomId(index)))
-            .collect();
-        let depends = self.leaf_dependency_mask(&selected);
-        let forms = builder.forms(columns, &depends);
-        let form = match builder.relation_form(&forms[left.0], &forms[right.0]) {
-            Ok(form) => form,
-            Err(AffineFailure::Fallback) => return None,
-            Err(error) => return Some((None, Some(error.diagnostic(*root)))),
-        };
-        let coefficient = form.coefficients.get(&0).copied().unwrap_or(builder.zero);
-        if builder.is_number(coefficient, 0) {
-            return Some((None, Some(("cancelled", root.0))));
-        }
-        let numerator = builder.negate(form.constant)?;
-        let rhs = builder.divide(numerator, coefficient)?;
-        let (generated, remap) = builder.export_nodes(std::iter::once(rhs.0));
-        Some((
-            Some((generated, translate_id(rhs.0, self.nodes().len(), &remap))),
-            None,
+            verdict,
         ))
     }
 
@@ -833,7 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn scalar_isolation_reuses_affine_forms_and_detects_cancellation() {
+    fn scalar_isolation_detects_cancellation_and_replays_opaque_arithmetic() {
         let graph = fixture();
         let relation = |root| {
             let mut roots = vec![root];
@@ -865,20 +915,14 @@ mod tests {
             )
             .unwrap()
         };
-        // x*a + y = p, isolate x. Only reachable generated RHS nodes
-        // are exported, not intermediate coefficient/constant forms.
-        let mut columns = vec![None; graph.atoms().len()];
-        columns[0] = Some(0);
-        let isolated = relation(7).isolate_affine(&columns).unwrap();
-        assert_eq!(isolated.1, None);
-        let (nodes, rhs) = isolated.0.unwrap();
-        assert!(rhs >= graph.nodes().len());
-        assert_eq!(nodes.last().unwrap().0, 5); // multiply by reciprocal
-        assert_eq!(rhs, graph.nodes().len() + nodes.len() - 1);
-
-        let cancelled = relation(11).isolate_affine(&columns).unwrap();
-        assert_eq!(cancelled, (None, Some(("cancelled", 11))));
-        assert!(graph.isolate_affine(&columns).is_none()); // not a single relation
+        // x = x: repeated occurrences cancel; this is not an inverse query.
+        let cancelled = relation(11).isolate_scalar(Some(ExprId(0)), true).unwrap();
+        assert_eq!(cancelled, (vec![], 11, "cancelled"));
+        assert!(graph.isolate_scalar(Some(ExprId(0)), true).is_none());
+        assert!(relation(11)
+            .isolate_scalar(Some(ExprId(0)), false)
+            .is_none());
+        assert_eq!(relation(7).isolate_scalar(None, true).unwrap().2, "missing");
     }
 
     #[test]
@@ -914,12 +958,56 @@ mod tests {
             )
             .unwrap()
         };
-        let (generated, rhs, verdict) = relation(7).isolate_inverse(ExprId(0), false).unwrap();
+        let (generated, rhs, verdict) = relation(7).isolate_scalar(Some(ExprId(0)), true).unwrap();
         assert_eq!(verdict, "isolated");
         assert_eq!(rhs, graph.nodes().len() + generated.len() - 1);
         assert_eq!(generated.last().unwrap().0, 5); // multiply by reciprocal
-        assert!(relation(7).isolate_inverse(ExprId(0), true).is_none());
-        assert!(relation(11).isolate_inverse(ExprId(0), false).is_none());
+        assert_eq!(
+            relation(7).isolate_scalar(Some(ExprId(4)), true).unwrap().2,
+            "missing"
+        );
+    }
+
+    #[test]
+    fn scalar_isolation_analyses_generated_normalised_forms() {
+        // x + (x + a) = p. Normalisation produces a new three-child
+        // addition, and the repeated-target solve must analyse that row.
+        let graph = ExpressionDag::from_tables(
+            vec![
+                AtomPayload::Symbol("x".into()),
+                AtomPayload::Symbol("a".into()),
+                AtomPayload::Symbol("p".into()),
+                AtomPayload::Operator(Operator::Add),
+                AtomPayload::Operator(Operator::Eq),
+                AtomPayload::Integer("0x0".into()),
+                AtomPayload::Integer("0x1".into()),
+                AtomPayload::Operator(Operator::Mul),
+                AtomPayload::Operator(Operator::Neg),
+                AtomPayload::Operator(Operator::Inv),
+            ],
+            vec![
+                (0, vec![]),
+                (1, vec![]),
+                (2, vec![]),
+                (3, vec![0, 1]),
+                (3, vec![0, 3]),
+                (4, vec![4, 2]),
+                (5, vec![]),
+                (6, vec![]),
+                (3, vec![]),
+                (7, vec![]),
+                (8, vec![]),
+                (9, vec![]),
+            ],
+            vec![5, 6, 7, 8, 9, 10, 11],
+        )
+        .unwrap();
+        let (generated, rhs, verdict) = graph.isolate_scalar(Some(ExprId(0)), true).unwrap();
+        assert_eq!(verdict, "isolated");
+        assert_eq!(rhs, graph.nodes().len() + generated.len() - 1);
+        assert_eq!(generated.last().unwrap().0, 7);
+        assert!(generated.contains(&(3, vec![7, 7]))); // coefficient 1 + 1
+        assert!(!generated.contains(&(3, vec![0, 0, 1]))); // unused normalisation
     }
 
     #[test]
