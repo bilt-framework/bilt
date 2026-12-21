@@ -449,6 +449,10 @@ def test_tensor_block_boundary(
 
         return _SymbolicTrial(run, verify)
 
+    benchmark.extra_info.update(
+        affine_strategy="python" if mode == "python" else mode,
+        tensor_strategy="native",
+    )
     _measure(
         benchmark,
         request,

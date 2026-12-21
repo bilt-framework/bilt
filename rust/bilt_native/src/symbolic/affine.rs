@@ -3,12 +3,12 @@
 
 use super::atoms::{AtomPayload, Operator};
 use super::dag::{AtomId, ExprId, ExprNode, ExpressionDag};
+use super::linear_operator::OperatorFailure;
 use std::collections::{BTreeMap, HashMap};
 
 type NodeRow = (usize, Vec<usize>);
 type AffineRow = (Vec<(usize, usize)>, usize);
 pub(super) type AffineRows = (Vec<NodeRow>, Vec<AffineRow>);
-type OperatorFailure = (&'static str, usize);
 pub(super) type ClassifiedRows = (
     Option<AffineRows>,
     Vec<&'static str>,
@@ -470,70 +470,8 @@ impl ExpressionDag {
         // Tensor classification needs no generated expressions: retain entire
         // source equalities for lowering, and identify the first offending
         // source subtree in each row for diagnostics.
-        let errors = self.linear_operator_errors(&depends);
-        let row_errors = roots
-            .iter()
-            .map(|root| {
-                self.nodes()[root.0]
-                    .children
-                    .iter()
-                    .find_map(|child| errors[child.0])
-            })
-            .collect();
+        let row_errors = self.equality_operator_errors(&depends, roots)?;
         Some((None, statuses, row_errors))
-    }
-
-    fn linear_operator_errors(&self, depends: &[bool]) -> Vec<Option<OperatorFailure>> {
-        use AtomPayload::Operator as Op;
-        use Operator::{Add, GroupSum, Isel, Mean, Mul, Neg, Sel, Sum};
-        let mut errors = Vec::with_capacity(self.nodes().len());
-        for (index, node) in self.nodes().iter().enumerate() {
-            let unsupported = Some(("unsupported", index));
-            let error = if !depends[index] || node.children.is_empty() {
-                None
-            } else {
-                match &self.atoms()[node.head.0] {
-                    Op(Add | Neg) => node.children.iter().find_map(|child| errors[child.0]),
-                    Op(Mul) => {
-                        let mut dependent = node.children.iter().filter(|child| depends[child.0]);
-                        match (dependent.next(), dependent.next()) {
-                            (Some(child), None) => errors[child.0],
-                            _ => unsupported,
-                        }
-                    }
-                    Op(Sum | Mean | GroupSum | Isel | Sel)
-                        if !node.children[1..].iter().any(|child| depends[child.0]) =>
-                    {
-                        let selector = &self.nodes()[node.children.last().unwrap().0];
-                        let literal = match &self.atoms()[node.head.0] {
-                            Op(Isel) => {
-                                selector.children.is_empty()
-                                    && matches!(
-                                        self.atoms()[selector.head.0],
-                                        AtomPayload::Integer(_)
-                                    )
-                            }
-                            Op(Sel) => {
-                                selector.children.is_empty()
-                                    && matches!(
-                                        self.atoms()[selector.head.0],
-                                        AtomPayload::Coordinate
-                                    )
-                            }
-                            _ => true,
-                        };
-                        if literal {
-                            errors[node.children[0].0]
-                        } else {
-                            Some(("selection", index))
-                        }
-                    }
-                    _ => unsupported,
-                }
-            };
-            errors.push(error);
-        }
-        errors
     }
 }
 

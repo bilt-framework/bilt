@@ -17,7 +17,7 @@ from bilt.core._structural_analysis._compact_incidence import (
     UnknownCoordinate,
     build_compact_incidence,
 )
-from bilt.core._structural_analysis._linear_operator import validate_linear_operator
+from bilt.core._structural_analysis._linear_operator import validate_linear_operators
 from bilt.core._structural_analysis._linear_operator_lowering import OperatorLowering
 from bilt.core._system._lowering_and_lifting import generate_lifting_plan, lift_output, lower_inputs
 from bilt.core._tensors._expression_lowering import lower_expression
@@ -88,8 +88,7 @@ def _compile_coefficients(
     constants: list[ast.expr] = []
     for equation in equations:
         try:
-            validate_linear_operator(equation.left, frozenset(unknowns))
-            validate_linear_operator(equation.right, frozenset(unknowns))
+            validate_linear_operators((equation.left, equation.right), frozenset(unknowns))
         except AffineAnalysisError as error:
             msg = "unsupported nonlinear coordinate equation"
             raise BiltLinearSolveError(msg) from error

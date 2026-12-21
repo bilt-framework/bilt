@@ -104,6 +104,7 @@ pub(crate) enum AtomPayload {
     Symbol(String),
     OpaqueSymbol,
     Integer(String),
+    OpaqueInteger,
     Float(u64),
     AxisIndex(String),
     Operator(Operator),
@@ -119,6 +120,7 @@ impl AtomPayload {
             "symbol" => Ok(Self::Symbol(value)),
             "opaque_symbol" if value.is_empty() => Ok(Self::OpaqueSymbol),
             "integer" if is_canonical_integer(&value) => Ok(Self::Integer(value)),
+            "opaque_integer" if value.is_empty() => Ok(Self::OpaqueInteger),
             "axis_index" if is_canonical_integer(&value) => Ok(Self::AxisIndex(value)),
             "float" if value.len() == 16 => u64::from_str_radix(&value, 16)
                 .map(Self::Float)
@@ -140,6 +142,7 @@ impl AtomPayload {
             Self::Symbol(value) => ("symbol", value.clone()),
             Self::OpaqueSymbol => ("opaque_symbol", String::new()),
             Self::Integer(value) => ("integer", value.clone()),
+            Self::OpaqueInteger => ("opaque_integer", String::new()),
             Self::AxisIndex(value) => ("axis_index", value.clone()),
             Self::Float(bits) => ("float", format!("{bits:016x}")),
             Self::Operator(op) => ("operator", op.name().to_string()),
