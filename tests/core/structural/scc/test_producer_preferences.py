@@ -123,7 +123,7 @@ def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reve
     graph = matching.build_matching_graph(incidence, available)
     original = list(graph.edge_list())
     expansion = StructuralExpansion(incidence, available, "outlet")
-    expansion.collect()
+    expansion.finish()
     matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
     assignments = matching.find_matching(graph)
     assert assignments["left.outlet"].__bilt_name__ == "left"
@@ -206,7 +206,7 @@ def test_transform_inputs_are_not_propagated_backwards() -> None:
     graph = matching.build_matching_graph(incidence, {"supplied"})
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, {"supplied"}, "result")
-    expansion.collect()
+    expansion.finish()
     snapshot = expansion.snapshot()
     snapshot = dataclasses.replace(
         snapshot,
@@ -244,7 +244,7 @@ def test_self_dependent_transform_is_not_a_forward_source() -> None:
     graph = matching.build_matching_graph(incidence, set())
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, set(), "result")
-    expansion.collect()
+    expansion.finish()
     matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
     assert list(graph.weighted_edge_list()) == original
 
@@ -274,7 +274,7 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
     available = {"inlet", "heat", "flow", "capacity"}
     graph = matching.build_matching_graph(incidence, available)
     expansion = StructuralExpansion(incidence, available, "outlet")
-    expansion.collect()
+    expansion.finish()
     matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
     failures: dict[PlanStep, RealizationFailure] = {}
     candidates = search.candidate_assignments(graph, failures, output="outlet")

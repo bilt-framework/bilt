@@ -13,7 +13,7 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltOverconstrainedError,
     BiltUnderconstrainedError,
 )
-from bilt.core._structural_analysis._causalization_block_solver._expand_structure import expand_structure
+from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralAnalysis
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
@@ -54,10 +54,11 @@ def test_expansion_discovers_parent_connections_to_child_inputs() -> None:
     child = SubSystemConstituent("child", Implementation(Ports, [relation]))
     incidence = FullIncidenceGraph([child, supply, result])
     validate_request_structure(incidence, {"source"}, "answer")
-    graph, attributes = expand_structure(incidence, {"source"}, "answer")
+    snapshot = StructuralExpansion(incidence, {"source"}, "answer").finish()
+    attributes, _ = snapshot.incidence_table()
 
     assert set(attributes) == {"answer", "child.a", "child.b"}
-    assert {graph[node] for node in graph.node_indices() if node not in attributes.values()} == {
+    assert {row.label for row in snapshot.constraints} == {
         "child.relation",
         "supply",
         "result",
@@ -110,10 +111,11 @@ def test_coupled_child_is_structurally_valid_without_an_executable_route(monkeyp
     child = SubSystemConstituent("child", Implementation(Ports, [total, difference]))
     incidence = FullIncidenceGraph([child])
     validate_request_structure(incidence, {"child.a", "child.b"}, "child.x")
-    graph, attributes = expand_structure(incidence, {"child.a", "child.b"}, "child.x")
+    snapshot = StructuralExpansion(incidence, {"child.a", "child.b"}, "child.x").finish()
+    attributes, edges = snapshot.incidence_table()
     expected_edges = 4
     assert set(attributes) == {"child.x", "child.y"}
-    assert graph.num_edges() == expected_edges
+    assert len(edges) == expected_edges
 
 
 def test_nested_names_are_qualified_and_parent_scope_is_revisited() -> None:
@@ -130,10 +132,11 @@ def test_nested_names_are_qualified_and_parent_scope_is_revisited() -> None:
     child = SubSystemConstituent("child", Implementation(Ports, [inner, inner_supply, inner_result]))
     incidence = FullIncidenceGraph([child, supply, result])
     validate_request_structure(incidence, {"source"}, "answer")
-    graph, attributes = expand_structure(incidence, {"source"}, "answer")
+    snapshot = StructuralExpansion(incidence, {"source"}, "answer").finish()
+    attributes, _ = snapshot.incidence_table()
     assert "child.inner.a" in attributes
-    assert "child.inner.relation" in graph.nodes()
-    assert "supply" in graph.nodes()
+    assert "child.inner.relation" in {row.label for row in snapshot.constraints}
+    assert "supply" in {row.label for row in snapshot.constraints}
 
 
 def test_shared_implementation_preserves_each_instance_constraint() -> None:
@@ -147,9 +150,9 @@ def test_shared_implementation_preserves_each_instance_constraint() -> None:
 
     incidence = FullIncidenceGraph([left, right, combined])
     validate_request_structure(incidence, {"left.a", "right.a"}, "answer")
-    graph, _ = expand_structure(incidence, {"left.a", "right.a"}, "answer")
-    assert "left.relation" in graph.nodes()
-    assert "right.relation" in graph.nodes()
+    snapshot = StructuralExpansion(incidence, {"left.a", "right.a"}, "answer").finish()
+    assert "left.relation" in {row.label for row in snapshot.constraints}
+    assert "right.relation" in {row.label for row in snapshot.constraints}
 
 
 def test_unused_child_sharing_a_supplied_input_stays_closed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -275,10 +278,11 @@ def test_feedback_across_a_child_boundary_is_retained_structurally() -> None:
 
     incidence = FullIncidenceGraph([child, feedback, result])
     validate_request_structure(incidence, set(), "answer")
-    graph, attributes = expand_structure(incidence, set(), "answer")
+    snapshot = StructuralExpansion(incidence, set(), "answer").finish()
+    attributes, _ = snapshot.incidence_table()
     assert {"child.a", "child.b"} <= attributes.keys()
-    assert "child.relation" in graph.nodes()
-    assert "feedback" in graph.nodes()
+    assert "child.relation" in {row.label for row in snapshot.constraints}
+    assert "feedback" in {row.label for row in snapshot.constraints}
 
 
 def test_feedback_between_sibling_children_is_retained_structurally() -> None:

@@ -11,7 +11,7 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_structure
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_snapshot
 from bilt.core._sub_system import SubSystemConstituent
 
 if typing.TYPE_CHECKING:
@@ -49,7 +49,7 @@ def test_initial_scope_stays_opaque_and_cannot_be_finalized(monkeypatch: pytest.
     assert snapshot.unresolved[0].boundary.available == frozenset({"a"})
     assert snapshot.unresolved[0].boundary.required == frozenset({"b"})
     with pytest.raises(BiltAnalysisError, match="unresolved"):
-        snapshot.to_incidence()
+        snapshot.incidence_table()
 
 
 def test_expansion_preserves_source_identity_and_prior_snapshot() -> None:
@@ -103,8 +103,7 @@ def test_shared_children_can_be_expanded_in_either_order(*, reverse: bool) -> No
     final = expansion.expand(paths[1])
     rows = [row for row in final.constraints if row.operation is relation]
     assert {row.path for row in rows} == {("left",), ("right",)}
-    graph, attributes = final.to_incidence()
-    partition = validate_structure(graph, frozenset(attributes.values()), frozenset())
+    partition, _ = validate_snapshot(final)
     assert not partition.underdetermined
     assert not partition.overdetermined
 
@@ -123,9 +122,8 @@ def test_child_discovery_revisits_parent_connections_and_merges_ports() -> None:
     assert before.unresolved[0].boundary.required == frozenset({"a", "b"})
     final = expansion.expand(("child",))
     assert {row.operation for row in final.constraints} == {supply, conflict, relation}
-    graph, attributes = final.to_incidence()
     with pytest.raises(BiltOverconstrainedError):
-        validate_structure(graph, frozenset(attributes.values()), frozenset())
+        validate_snapshot(final)
 
 
 def test_exposing_a_child_input_discovers_a_previously_hidden_parent_equation() -> None:
@@ -145,9 +143,7 @@ def test_supplied_target_needs_no_child_expansion() -> None:
     snapshot = expansion.snapshot()
     assert snapshot.complete
     assert snapshot.constraints == ()
-    graph, attributes = snapshot.to_incidence()
-    assert graph.num_nodes() == 0
-    assert attributes == {}
+    assert snapshot.incidence_table() == ({}, [])
 
 
 @pytest.mark.parametrize("output", ("missing", "child.missing"))
@@ -157,10 +153,8 @@ def test_absent_target_is_preserved_without_querying_local_graph(output: str) ->
     assert snapshot.complete
     assert snapshot.query_count == 0
     assert snapshot.attributes == frozenset({output})
-    graph, attributes = expansion.collect()
-    assert set(attributes) == {output}
     with pytest.raises(BiltUnderconstrainedError, match=output):
-        validate_structure(graph, frozenset(attributes.values()), frozenset())
+        validate_snapshot(expansion.finish())
 
 
 def test_nested_queries_only_visit_graphs_containing_the_attribute(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -189,8 +183,7 @@ def test_nested_queries_only_visit_graphs_containing_the_attribute(monkeypatch: 
 
     outer = SubSystemConstituent("outer", Implementation(Ports, [_child("inner"), connection, supply]))
     expansion = StructuralExpansion(FullIncidenceGraph([outer]), {"outer.a"}, "outer.b")
-    graph, attributes = expansion.collect()
-    snapshot = expansion.snapshot()
+    snapshot = expansion.finish()
     # The qualified inner.a name must still revisit the outer graph and expose
     # supply, even though it is not a name in the root graph.
     assert {row.operation for row in snapshot.constraints} == {relation, connection, supply}
@@ -198,6 +191,6 @@ def test_nested_queries_only_visit_graphs_containing_the_attribute(monkeypatch: 
     expected_queries = 6  # Root boundary, three outer names, and two leaf names.
     assert snapshot.query_count == len(queried) == expected_queries
     assert snapshot.expanded_paths == frozenset({("outer",), ("outer", "inner")})
-    partition = validate_structure(graph, frozenset(attributes.values()), frozenset())
+    partition, _ = validate_snapshot(snapshot)
     assert not partition.underdetermined
     assert not partition.overdetermined

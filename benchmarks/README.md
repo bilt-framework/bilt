@@ -867,3 +867,14 @@ not a substitute for the full compiler and numerical regression suite.
 Pull-request CI runs the new symbolic cases with timing disabled and one
 round to check their mathematical and structural expectations. This is
 a correctness gate, not a published timing baseline.
+
+
+Native structural decomposition (PR 16) adds
+`test_native_dm_decomposition` to the structural compiler boundary suite.
+It compares the former graph assembly and Python alternating region
+traversal (including rustworkx maximum matching) against native indexed
+incidence import, matching, and decomposition, with identical expected
+regions checked on every round. Cases cover a singleton, sparse chains and
+a rectangular deficient graph. The paired base/head workflow continues
+to compare existing nested/coupled end-to-end analysis; the new isolated
+case runs on the head only. No weighted execution matching is changed.

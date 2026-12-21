@@ -19,6 +19,7 @@ request-local graph ownership across scalar isolation and block passes. PR 13
 consolidates scalar isolation into one raw-relation query. PR 14 introduces
 a shared native dependency planner for settled local and qualified assignments.
 PR 15 introduces shared native local incidence ownership and scope queries.
+PR 16 retires Python structural decomposition and its graph-copy preflight.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -330,6 +331,36 @@ or numerical data enters the persistent topology. Expanded incidence,
 matching/search orchestration and settled dependency row transfer remain
 separate work. The cached legacy view duplicates topology after it is
 first needed, so this is not yet end-to-end single-representation ownership.
+
+## Native structural decomposition
+
+Definitive structural validation now sends the indexed unknown attributes
+and original expanded primitive rows directly to the native maximum-cardinality
+matcher. Rust compacts sparse source IDs, removes supplied attributes when
+present, computes an iterative Hopcroft–Karp matching, and traverses
+alternating paths to classify under-, well- and overdetermined regions.
+Python retains diagnostic names and source/instance identity; the three
+returned regions are independent of the particular maximum matching.
+The same query also accepts existing coordinate and local incidence views,
+without copying or mutating them. A completed expansion can provide its
+snapshot directly for producer hints without building an inspection graph.
+The old expanded rustworkx graph constructor and collection helpers are
+removed; internal inspection and benchmark checks now use snapshots and
+indexed tables.
+
+The Python DM algorithm and its graph-specific unit cases are retired:
+Rust tests cover the graph properties, including all 512 labelled 3×3
+bipartite graphs and a long augmenting path. A benchmark-only Python
+reference remains for differential parity on sparse, rectangular and
+supplied-input graphs. Python tests retain boundary conversion, diagnostics,
+non-mutation, and model/solver integration checks.
+
+This matcher **does not** select execution routes. Weighted maximum-cardinality
+matching in local and expanded execution planning retains the existing
+rustworkx algorithm and tie behaviour. Coordinate execution matching also
+remains unchanged. Child expansion and the mapping of qualified source
+rows to query IDs remain Python orchestration; no change to mathematical
+realisability, the numerical backends or public APIs is introduced.
 
 ## Incremental acceptance
 

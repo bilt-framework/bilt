@@ -453,10 +453,9 @@ class CausalizationStructuralAnalyzer:
                 return
             try:
                 expansion = StructuralExpansion(self.full_incidence_graph, available, output)
-                expansion.collect()
+                structure = expansion.finish()
             except BiltAnalysisError:
                 # Route queries are not definitive validation. A failed hint
                 # must leave their existing execution search available.
                 return
-            structure = expansion.snapshot()
         prefer_producers(graph, infer_producers(structure))

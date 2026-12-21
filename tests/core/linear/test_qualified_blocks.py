@@ -283,8 +283,7 @@ def test_undeclared_symbol_is_not_silently_left_in_another_namespace() -> None:
 def test_rows_can_be_built_from_actual_parent_child_structural_expansion() -> None:
     child = SubSystemConstituent("inner", Implementation(Pair, [balance]))
     expansion = StructuralExpansion(FullIncidenceGraph([child, feedback]), {"inner.p", "q"}, "inner.x")
-    expansion.collect()
-    constraints = expansion.snapshot().constraints
+    constraints = expansion.finish().constraints
     assert len(constraints) == len((balance, feedback))
     rows = tuple(QualifiedEquation(typing.cast("BasicEquation", row.operation), row.path) for row in constraints)
     block = QualifiedBlock(rows, ("inner.x", "inner.y"))

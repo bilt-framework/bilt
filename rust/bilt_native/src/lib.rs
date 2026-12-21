@@ -14,5 +14,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<symbolic::NativeDag>()?;
     m.add_class::<structural::NativeIncidence>()?;
     m.add_function(wrap_pyfunction!(structural::plan_dependencies, m)?)?;
+    m.add_function(wrap_pyfunction!(structural::decompose_incidence, m)?)?;
     Ok(())
 }
