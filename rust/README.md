@@ -146,12 +146,12 @@ output order; qualified rows and columns retain caller order. The original
 block and its row source objects remain authoritative for identity,
 instance paths, declared ports, domain hints and diagnostics.
 
-The default extraction path still uses Python. The private
-`native_affine=True` strategy imports the whole validated forest once,
+The default extraction path still uses Python. The private native strategy
+imports the whole validated forest once,
 including canonical arithmetic atoms and constants. A topological pass
 computes syntactic leaf dependencies and sparse affine forms. Rust
 constructs coefficients and RHS using the same limited expression
-simplification rules as Python, with an append-only, request-local
+simplification rules as Python, with an append-only, pass-local
 interner. It transfers only reachable generated nodes and ordered row
 references back to Python; original atom/tree identities are retained.
 No numeric folding, tensor layout, rank analysis or backend policy is
@@ -164,11 +164,37 @@ misclassified as nonlinearity. Replay preserves the original
 source-specific diagnostics and existing tensor/nonlinear strategies.
 Invalid later rows also replay lazy validation to preserve error order.
 
-Measure extraction alone and complete cold analysis (including import,
-matching, realisation, and backend callable construction) with both
-strategies. PR 5 does not enable the native path by default. The eventual
-goal remains to move graph ownership upstream into request-scoped
-structural analysis and downstream into checked backend-independent IR.
+### Request-scoped compiler ownership
+
+The causalization analyser establishes a private `block_compiler_scope()`
+at analysis, joint analysis and standalone route-query entry points.
+Nested analyses share the same session. An explicit
+`block_compiler_scope(native_affine=True)` selects the experimental
+strategy for the entire request, including preflight, matching, planning
+and realisation. No individual block compiler or realiser selects its own
+strategy.
+
+The session imports each distinct set of validated equality trees once;
+an immutable native graph can be queried with different unknown columns.
+It also retains completed affine results for the same ordered columns.
+Reordered rows and repeated identical trees are projected back into the
+caller's exact order and multiplicity. Each extraction still validates
+the original source rows and constructs a `LinearBlock` with the caller's
+block identity. A cached native rejection requests fresh Python fallback,
+not a cached error or a claim of nonlinearity.
+
+Forest and result retention are bounded and request-local. No numerical
+domains, backend callables, route failures or instance values are retained.
+Route-cache invalidation therefore does not invalidate symbolic results.
+Partially overlapping forests are still imported separately; a shared
+append-only request arena spanning different forests is a later step.
+
+Measure single extraction, repeated extraction (with and without graph
+reuse) and complete cold analysis with both strategies. The native path
+remains opt-in until fallback and end-to-end performance are established.
+Keep the Python reference for diagnostic replay and scalar isolation;
+remove it incrementally as those operations acquire equivalent native
+implementations.
 
 ## Incremental acceptance
 

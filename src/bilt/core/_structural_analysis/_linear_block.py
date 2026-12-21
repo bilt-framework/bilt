@@ -7,6 +7,7 @@ import typing
 
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
+from bilt.core._structural_analysis._compiler_session import current_block_compiler
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, negate, zero
@@ -148,9 +149,10 @@ class _AffineBlockInput:
         return LinearBlock(self.block, self.unknowns, tuple(coefficients), tuple(rhs))
 
 
-def _extract_block(block: PlanBlock | QualifiedBlock, *, native_affine: bool) -> LinearBlock:
+def _extract_block(block: PlanBlock | QualifiedBlock) -> LinearBlock:
     prepared = _AffineBlockInput.from_block(block)
-    if not native_affine:
+    compiler = current_block_compiler()
+    if compiler is None or not compiler.native_affine:
         return prepared.extract(prepared.validated_rows())
 
     # A native query requires a complete valid forest. If a later row is
@@ -161,9 +163,7 @@ def _extract_block(block: PlanBlock | QualifiedBlock, *, native_affine: bool) ->
     except BiltLinearBlockError:
         return prepared.extract(prepared.validated_rows())
 
-    from bilt.symbolic._native_ir import extract_affine_rows  # noqa: PLC0415 - experimental compiler path
-
-    result = extract_affine_rows((row.tree for row in rows), prepared.unknowns)
+    result = compiler.extract_affine(tuple(row.tree for row in rows), prepared.unknowns)
     if result is None:
         # Replay unsupported algebra to preserve the precise source diagnostic
         # and the existing tensor/nonlinear fallback. Native errors propagate.
@@ -172,7 +172,7 @@ def _extract_block(block: PlanBlock | QualifiedBlock, *, native_affine: bool) ->
     return LinearBlock(block, prepared.unknowns, coefficients, rhs)
 
 
-def extract_linear_block(block: PlanBlock, *, native_affine: bool = False) -> LinearBlock:
+def extract_linear_block(block: PlanBlock) -> LinearBlock:
     """Extract coefficients from original equalities without isolating them.
 
     Only primitive equation steps are supported. Transforms and opaque subsystem
@@ -181,11 +181,11 @@ def extract_linear_block(block: PlanBlock, *, native_affine: bool = False) -> Li
 
     Unsupported affine expressions raise ``BiltLinearBlockError``. Zero rows
     and linearly dependent equations are retained for later solve diagnostics.
-    The native affine strategy is private and opt-in until measured.
+    The active compiler session selects the private affine strategy.
     """
-    return _extract_block(block, native_affine=native_affine)
+    return _extract_block(block)
 
 
-def extract_qualified_linear_block(block: QualifiedBlock, *, native_affine: bool = False) -> LinearBlock:
+def extract_qualified_linear_block(block: QualifiedBlock) -> LinearBlock:
     """Extract a square pointwise affine system from source-preserving qualified rows."""
-    return _extract_block(block, native_affine=native_affine)
+    return _extract_block(block)

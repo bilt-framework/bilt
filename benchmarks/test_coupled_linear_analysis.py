@@ -1,14 +1,8 @@
-from functools import partial
-from unittest.mock import patch
-
 import pytest
 from benchmark_trials import benchmark_trials
 from linear_models import LinearCase, LinearTrial, linear_cases
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 from structural_search import instrument
-
-from bilt.core._structural_analysis import _realize_block as realization
-from bilt.core._structural_analysis._block_classification import classify_coupled_block
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -56,18 +50,12 @@ def test_native_block_compilation(
     benchmark.group = "native-block-" + case.label
     benchmark.extra_info.update(
         timing_scope="cold Bilt analyser construction, planning, block classification, realisation and chaining",
-        affine_strategy="native-affine" if native_affine else "python",
+        affine_strategy="native-session" if native_affine else "python",
     )
 
     def prepare() -> LinearTrial:
         trial = LinearTrial.prepare(case, "analysis")
-        trial.resources.enter_context(
-            patch.object(
-                realization,
-                "classify_coupled_block",
-                partial(classify_coupled_block, native_affine=native_affine),
-            )
-        )
+        trial.native_affine = native_affine
         return trial
 
     # Both modes use the same production classifier and independent physical

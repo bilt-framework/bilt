@@ -39,6 +39,7 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_cach
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import (
     validate_request_structure,
 )
+from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._plan import AnalysisPlan, PlanStep
 from bilt.core._structural_analysis._realize import (
@@ -81,7 +82,7 @@ class CausalizationStructuralAnalyzer:
 
     def analyse(self, request: EvaluationRequest) -> BackendCase:
         """Find and realise a plan, sharing request caches across nested analysis."""
-        with structural_cache_scope(), route_cache_scope():
+        with block_compiler_scope(), structural_cache_scope(), route_cache_scope():
             return self._analyse(request)
 
     def _analyse(self, request: EvaluationRequest) -> BackendCase:
@@ -277,7 +278,7 @@ class CausalizationStructuralAnalyzer:
             raise ValueError(msg)
         if len(targets) == 1:
             return self.analyse(request)
-        with structural_cache_scope(), route_cache_scope():
+        with block_compiler_scope(), structural_cache_scope(), route_cache_scope():
             available = set(request.input_domains)
             for target in targets:
                 structure = validate_request_structure(self.full_incidence_graph, available, target)
@@ -373,7 +374,7 @@ class CausalizationStructuralAnalyzer:
         output: str,
     ) -> frozenset[str] | None:
         """Reuse an execution-route query within the current nested analysis."""
-        with structural_cache_scope(), route_cache_scope() as cache:
+        with block_compiler_scope(), structural_cache_scope(), route_cache_scope() as cache:
             key = self, frozenset(available), output
             if key not in cache:
                 cache[key] = self._required_inputs_for_target(available, output)
