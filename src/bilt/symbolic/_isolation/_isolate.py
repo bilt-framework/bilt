@@ -17,6 +17,7 @@ from bilt.symbolic._algebra._expr_ops import (
     zero,
 )
 from bilt.symbolic._atoms import CONDITIONAL, WHERE, SymbolType
+from bilt.symbolic._compiler_session import equation_forest
 from bilt.symbolic._expressions import Expr
 from bilt.symbolic._isolation._errors import BiltTargetNotFoundError, BiltUnsupportedIsolationError
 from bilt.symbolic._isolation._rules import isolate_by_inverse_rules
@@ -124,9 +125,7 @@ def _tree_occurrence_profile(tree: Tree, target: Expr) -> OccurrenceProfile:
 
 
 def _isolate_inverse_native(tree: Tree, target: Expr, profile: OccurrenceProfile) -> IsolatedTree | None:
-    from bilt.symbolic._native_ir import NativeEquationForest  # noqa: PLC0415 - lazy native compiler import
-
-    result = NativeEquationForest.from_equations((tree,)).isolate_inverse(target.rep, swap_sides=profile.rhs_count > 0)
+    result = equation_forest(tree).isolate_inverse(target.rep, swap_sides=profile.rhs_count > 0)
     if result is None:
         return None
     expression, verdict = result
@@ -169,11 +168,9 @@ def _affine_symbol(target: Expr) -> str:
 
 def _isolate_affine(simplified: SimplifiedTree, target: Expr) -> IsolatedTree:
     """Use the native equation compiler for the repeated-target affine case."""
-    from bilt.symbolic._native_ir import NativeEquationForest  # noqa: PLC0415 - lazy native compiler import
-
     symbol = _affine_symbol(target)
     tree = simplified.tree
-    isolated = NativeEquationForest.from_equations((tree,)).isolate_affine(symbol)
+    isolated = equation_forest(tree).isolate_affine(symbol)
     if isolated is None:
         return _isolate_affine_reference(simplified, target)
     if isinstance(isolated, Tree):

@@ -99,7 +99,7 @@ impl Operator {
 /// Scalars needed by future native passes are typed, without imposing a
 /// fixed-width integer limit or changing Python floating-point semantics.
 /// Metadata not yet interpreted in Rust remains identified by its atom ID.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AtomPayload {
     Symbol(String),
     OpaqueSymbol,

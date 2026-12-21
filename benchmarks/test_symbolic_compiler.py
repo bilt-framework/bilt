@@ -15,18 +15,18 @@ from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis import _realize as realizer
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
-from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._linear_block import extract_qualified_linear_block
 from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._symbolic_boundary import symbol_names
 from bilt.symbolic._algebra._affine import as_affine
 from bilt.symbolic._atoms import ADD, INV, MUL, NEG
+from bilt.symbolic._compiler_session import symbolic_compiler_scope
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._expressions import Expr
 from bilt.symbolic._isolation import _isolate as isolation
 from bilt.symbolic._isolation._isolate import _isolate_affine_reference, _isolate_reference, isolate
-from bilt.symbolic._native_ir import NativeExpressionGraph
+from bilt.symbolic._native_ir import NativeEquationForest, NativeExpressionGraph
 from bilt.symbolic._tree import Tree, equality_tree, int_tree, symbol_tree
 from bilt.symbolic._walk import count_occurrences, subtrees
 
@@ -37,6 +37,7 @@ if typing.TYPE_CHECKING:
     from bilt.core._structural_analysis._linear_block import LinearBlock
     from bilt.symbolic._algebra._affine import AffineForm
     from bilt.symbolic._isolation._types import IsolatedTree
+    from bilt.symbolic._native_ir import NativeBlockClassification
 
 
 @dataclasses.dataclass
@@ -350,6 +351,60 @@ def test_scalar_inverse_compilation(
     )
 
 
+type _ForestReuseResult = tuple[NativeBlockClassification | None, NativeBlockClassification | None, Tree, Tree]
+
+
+@pytest.mark.parametrize("size", (1, 16, 128))
+@pytest.mark.parametrize("shared", (False, True), ids=("fresh-imports", "shared-forest"))
+def test_symbolic_forest_reuse(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, shared: bool
+) -> None:
+    """Classify overlapping blocks then isolate rows, with or without request ownership."""
+
+    def prepare() -> _SymbolicTrial[_ForestReuseResult]:
+        x, y, z = (symbol_tree(f"_forest_{name}") for name in ("x", "y", "z"))
+        common = Tree(ADD, tuple(symbol_tree(name) for name in _names(size)))
+        rows = tuple(
+            equality_tree(
+                Tree(ADD, (Tree(MUL, (target, symbol_tree(f"_forest_a{index}"))), common)),
+                symbol_tree(f"_forest_rhs{index}"),
+            )
+            for index, target in enumerate((x, y, z))
+        )
+        first, second = ("_forest_x", "_forest_y"), ("_forest_y", "_forest_z")
+        expected = (_isolate_reference(rows[1], Expr(y)).as_tree(), _isolate_reference(rows[2], Expr(z)).as_tree())
+        expected_blocks = (
+            NativeEquationForest.from_equations(rows[:2]).classify(first),
+            NativeEquationForest.from_equations(rows[1:]).classify(second),
+        )
+        assert all(block is not None and block.affine is not None for block in expected_blocks)
+
+        def run() -> _ForestReuseResult:
+            if shared:
+                with symbolic_compiler_scope() as session:
+                    before = session.classify(rows[:2], first)
+                    after = session.classify(rows[1:], second)
+                    return before, after, isolate(rows[1], Expr(y)).as_tree(), isolate(rows[2], Expr(z)).as_tree()
+            before = NativeEquationForest.from_equations(rows[:2]).classify(first)
+            after = NativeEquationForest.from_equations(rows[1:]).classify(second)
+            return before, after, isolate(rows[1], Expr(y)).as_tree(), isolate(rows[2], Expr(z)).as_tree()
+
+        def verify(result: _ForestReuseResult) -> None:
+            assert result[:2] == expected_blocks
+            assert all(actual is wanted for actual, wanted in zip(result[2:], expected, strict=True))
+
+        return _SymbolicTrial(run, verify)
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="cross-pass-forest-reuse",
+        size=size,
+        scope="two overlapping native block classifications and two scalar isolations, including all imports",
+    )
+
+
 @pytest.mark.parametrize("size", (16, 128))
 def test_symbolic_differentiation(benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int) -> None:
     def prepare() -> _SymbolicTrial[Tree]:
@@ -544,7 +599,7 @@ def test_affine_block_boundary(
             assert result.rhs == expected_rhs
 
         def uncached() -> LinearBlock:
-            with block_compiler_scope(native_affine=True):
+            with symbolic_compiler_scope(native_affine=True):
                 return extract_qualified_linear_block(block)
 
         def run() -> LinearBlock:
@@ -553,7 +608,7 @@ def test_affine_block_boundary(
                 for _ in range(passes - 1):
                     result = uncached()
                 return result
-            with block_compiler_scope(native_affine=mode == "native"):
+            with symbolic_compiler_scope(native_affine=mode == "native"):
                 result = extract_qualified_linear_block(block)
                 for _ in range(passes - 1):
                     result = extract_qualified_linear_block(block)
@@ -611,13 +666,13 @@ def test_tensor_block_boundary(
             if mode == "native-uncached":
 
                 def fresh() -> LinearOperatorBlock:
-                    with block_compiler_scope(native_affine=True):
+                    with symbolic_compiler_scope(native_affine=True):
                         return classify()
 
                 fresh()
                 fresh()
                 return fresh()
-            with block_compiler_scope(native_affine=mode == "native"):
+            with symbolic_compiler_scope(native_affine=mode == "native"):
                 classify()
                 classify()
                 return classify()

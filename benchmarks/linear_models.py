@@ -29,8 +29,8 @@ from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
-from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._system import _implementation as implementation_module
+from bilt.symbolic._compiler_session import symbolic_compiler_scope
 from bilt.units.dimensions import CURRENT, POWER, RESISTANCE, TEMPERATURE, VOLTAGE
 from bilt.units.units import ampere, kelvin, ohm, volt, watt
 
@@ -360,7 +360,7 @@ class LinearTrial:
             raise RuntimeError(message)
         self.ran = True
         if self.phase == "analysis":
-            with block_compiler_scope(native_affine=self.native_affine):
+            with symbolic_compiler_scope(native_affine=self.native_affine):
                 self.compiled = self.implementation.get_evaluation(self.request, self.case.backend)
         else:
             self.result = self.implementation.evaluate(self.inputs, self.request.output, self.case.backend)

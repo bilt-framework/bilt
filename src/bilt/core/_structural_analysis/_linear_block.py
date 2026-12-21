@@ -7,16 +7,16 @@ import typing
 
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
-from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, native_affine_error, subtract_affine
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, negate, zero
+from bilt.symbolic._compiler_session import symbolic_compiler_scope
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-    from bilt.core._structural_analysis._compiler_session import BlockCompilerSession
     from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
+    from bilt.symbolic._compiler_session import SymbolicCompilerSession
     from bilt.symbolic._tree import Tree
 
 
@@ -152,7 +152,9 @@ class _BlockInput:
         return BiltLinearBlockError(message)
 
 
-def _extract_prepared(prepared: _BlockInput, rows: list[_EquationRow], compiler: BlockCompilerSession) -> LinearBlock:
+def _extract_prepared(
+    prepared: _BlockInput, rows: list[_EquationRow], compiler: SymbolicCompilerSession
+) -> LinearBlock:
     result = compiler.classify(tuple(row.tree for row in rows), prepared.unknowns)
     if result is not None:
         if result.affine is not None:
@@ -172,7 +174,7 @@ def _extract_prepared(prepared: _BlockInput, rows: list[_EquationRow], compiler:
 
 def _extract_block(block: PlanBlock | QualifiedBlock) -> LinearBlock:
     prepared = _BlockInput.from_block(block)
-    with block_compiler_scope() as compiler:
+    with symbolic_compiler_scope() as compiler:
         if not compiler.native_affine:
             return prepared.extract(prepared.validated_rows())
 

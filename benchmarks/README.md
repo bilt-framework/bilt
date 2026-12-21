@@ -788,6 +788,20 @@ All cases verify the expression identity or numerical output. The paired
 base/head CI workflow additionally compares the original
 `test_symbolic_isolation` benchmarks.
 
+### Cross-pass forest reuse
+
+`test_symbolic_forest_reuse` classifies two overlapping two-row equation
+sets, then isolates two individual rows. The shared variant uses a fresh
+request-local symbolic compiler session per round; the fresh-import variant
+imports each forest separately. Both use native arithmetic and time
+classification, isolation, graph preparation and result translation.
+The common known expression contains 1, 16 or 128 terms. Every round
+checks the isolated expression identities against the reference, and the
+correctness suite independently checks the projected and extended block
+verdicts, including row order and multiplicity. These timings are
+informational. The paired workflow additionally compares existing cold
+scalar-compilation cases on both revisions.
+
 ### Collecting a baseline
 
 Use the first revision containing this harness (before any compiler

@@ -2,7 +2,6 @@
 
 import typing
 
-from bilt.core._structural_analysis._compiler_session import BlockCompilerSession, block_compiler_scope
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError, LinearBlock, _BlockInput
 from bilt.core._structural_analysis._linear_operator import (
     LinearOperatorBlock,
@@ -12,6 +11,7 @@ from bilt.core._structural_analysis._linear_operator import (
 )
 from bilt.core._structural_analysis._nonlinear_block import ResidualBlock, extract_residual_block
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock
+from bilt.symbolic._compiler_session import SymbolicCompilerSession, symbolic_compiler_scope
 
 if typing.TYPE_CHECKING:
     from bilt.core._structural_analysis._plan import PlanBlock
@@ -36,7 +36,7 @@ def classify_coupled_block(
     pointwise affine representation to a general linear tensor operator.
     """
     try:
-        with block_compiler_scope() as compiler:
+        with symbolic_compiler_scope() as compiler:
             if compiler.native_affine:
                 native = _classify_native(block, compiler)
                 if native is not None:
@@ -51,7 +51,7 @@ def classify_coupled_block(
 
 
 def _classify_native(
-    block: PlanBlock | QualifiedBlock, compiler: BlockCompilerSession
+    block: PlanBlock | QualifiedBlock, compiler: SymbolicCompilerSession
 ) -> LinearBlock | LinearOperatorBlock | None:
     """Translate a native verdict, retaining source identities and diagnostics.
 

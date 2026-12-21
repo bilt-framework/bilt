@@ -2,12 +2,14 @@ import datetime as dt
 import gc
 import struct
 import weakref
+from unittest.mock import patch
 
 import pytest
 
 from bilt._native import NativeDag
 from bilt.core._symbolic_boundary import symbol_names
 from bilt.symbolic import _atoms as ops
+from bilt.symbolic import _native_ir
 from bilt.symbolic import _tree as trees
 from bilt.symbolic._axes import axis
 from bilt.symbolic._differential import AT, DEFERRED_GRAD
@@ -303,3 +305,43 @@ def test_native_leaf_dependency_table_matches_affine_semantics(monkeypatch: pyte
         graph.dag.leaf_dependency_mask([graph.dag.atom_count])
     with pytest.raises(KeyError):
         dependencies[trees.symbol_tree("not_in_the_forest")]
+
+
+def test_project_and_extend_native_forest_preserves_original_identities(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = trees.symbol_tree("projection_x")
+    monkeypatch.setattr(ops, "_atom_cache", weakref.WeakValueDictionary())
+    second = trees.symbol_tree("projection_x")
+    unused = trees.Tree(ops.AtomType("Unrelated")("payload"))
+    common = trees.Tree(ops.ADD, (first, first, second))
+    original = NativeExpressionGraph.from_trees((unused, common, first))
+    projected = original.project([original.dag.roots[2], original.dag.roots[1], original.dag.roots[1]])
+    assert tuple(projected.trees[root] for root in projected.dag.roots) == (first, common, common)
+    assert unused not in projected.trees
+    assert projected.occurrence_counts(first) == (1, 2, 2)
+    assert projected.occurrence_counts(second) == (0, 1, 1)
+
+    new_leaf = trees.symbol_tree("projection_y")
+    new_root = trees.Tree(ops.ADD, (common, new_leaf))
+    with patch.object(_native_ir, "_atom_specification", wraps=_native_ir._atom_specification) as encode:  # noqa: SLF001 - observe transferred atoms
+        extended = projected.extend_roots((new_root, common, new_root))
+    encode.assert_called_once_with(new_leaf.head)
+    assert extended.atoms[: len(projected.atoms)] == projected.atoms
+    assert extended.trees[: len(projected.trees)] == projected.trees
+    assert tuple(extended.trees[root] for root in extended.dag.roots) == (new_root, common, new_root)
+    assert extended.occurrence_counts(first) == (2, 2, 2)
+    assert extended.occurrence_counts(second) == (1, 1, 1)
+    assert projected.occurrence_counts(first) == (1, 2, 2)
+    assert original.occurrence_counts(first) == (0, 2, 1)
+
+
+def test_native_projection_and_extension_validate_indices() -> None:
+    original = NativeDag([("symbol", "x")], [(0, [])], [0])
+    with pytest.raises(IndexError, match="Expression index"):
+        original.project([1])
+    with pytest.raises(ValueError, match="must precede"):
+        original.extend([], [(0, [1])], [1])
+    with pytest.raises(ValueError, match="Absent root"):
+        original.extend([], [], [1])
+    empty, atoms, nodes = original.project([])
+    assert empty.roots == atoms == nodes == []
+    assert original.roots == [0]

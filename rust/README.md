@@ -14,7 +14,8 @@ validator in favour of that native pass for both affine strategies. PR 9
 returns structured affine diagnostics and selects native block classification
 by default. PR 10 reuses the same affine forms and arithmetic builder to
 isolate repeated scalar targets. PR 11 extends the same builder and
-export boundary to single-occurrence inverse rules. Public model
+export boundary to single-occurrence inverse rules. PR 12 consolidates
+request-local graph ownership across scalar isolation and block passes. Public model
 construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -222,18 +223,31 @@ without duplicating the expression representation.
 
 ### Request-scoped compiler ownership
 
-The causalization analyser establishes a private `block_compiler_scope()`
+The causalization analyser establishes a private `symbolic_compiler_scope()`
 at analysis, joint analysis and standalone route-query entry points.
 Nested analyses share the same native-default session for the entire request,
 including preflight, matching, planning and realisation. An explicit private
-`block_compiler_scope(native_affine=False)` selects the legacy reference
+`symbolic_compiler_scope(native_affine=False)` selects the legacy reference
 affine strategy only for comparative tests and benchmarks. No individual block compiler or realiser selects its own
 strategy.
 
-The session imports each distinct set of validated equality trees once;
-an immutable native graph can be queried with different unknown columns.
-It also retains completed classifications and standalone tensor verdicts
-for the same ordered columns. Both strategies reuse the same forest cache.
+The symbolic layer owns one bounded forest cache for scalar isolation,
+strict affine extraction and tensor/operator classification. On an exact
+root-set hit the original graph is reused; on an overlapping root-set miss
+the session selects the cached forest with the largest source-row overlap
+(smallest graph on ties). Native projection compacts the shared roots and
+returns identity maps for the Python sidecar. Extending a compact prefix
+copies its native tables, visits only previously unseen Python nodes and
+transfers only new atoms and node rows. The source is never mutated.
+This avoids importing existing symbolic identities again, but is not yet
+a shared append-only native arena; disjoint root sets and nodes absent
+from the selected prefix still require import. Scalar calls outside a
+compiler request remain uncached.
+
+An immutable native graph can be queried with different unknown columns.
+The session also retains completed classifications and standalone tensor
+verdicts for the same ordered columns. Both block strategies reuse the
+same forest cache.
 Reordered rows and repeated identical trees are projected back into the
 caller's exact order and multiplicity, including per-row diagnostics.
 Each classification validates the original source rows and constructs a
@@ -244,8 +258,10 @@ exception or a claim of nonlinearity.
 Forest and result retention are bounded and request-local. No numerical
 domains, backend callables, route failures or instance values are retained.
 Route-cache invalidation therefore does not invalidate symbolic results.
-Partially overlapping forests are still imported separately; a shared
-append-only request arena spanning different forests is a later step.
+Compact forests may still duplicate native storage and sidecar references
+within the bounded cache. A shared append-only request arena, with stable
+IDs across all source and generated expressions, is a later architectural
+step if profiling justifies it.
 
 Measure single extraction, repeated extraction (with and without graph
 reuse), complete cold analysis and warm evaluation. Native affine construction

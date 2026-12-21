@@ -6,7 +6,7 @@ import pytest
 
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
-from bilt.core._structural_analysis._compiler_session import block_compiler_scope
+from bilt.symbolic._compiler_session import symbolic_compiler_scope
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterator
@@ -23,5 +23,5 @@ def backend(request: pytest.FixtureRequest) -> Backend:
 @pytest.fixture(params=(False, True), ids=("reference-compiler", "native-compiler"))
 def compiler_strategy(request: pytest.FixtureRequest) -> Iterator[None]:
     """Exercise the same numerical backend regression tests with both compilers."""
-    with block_compiler_scope(native_affine=request.param):
+    with symbolic_compiler_scope(native_affine=request.param):
         yield
