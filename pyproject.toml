@@ -121,6 +121,18 @@ convention = "google"
 
 [tool.uv]
 exclude-newer = "3 days"
+# Preserve uv's normal editable build inputs and track changes to the native extension.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "setup.cfg" },
+    { dir = "src" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "rust-toolchain.toml" },
+    { file = "rust/**/Cargo.toml" },
+    { file = "rust/**/*.rs" },
+]
 
 [tool.uv.sources]
 examples = { workspace = true }
