@@ -8,6 +8,7 @@ from bilt.symbolic._algebra._affine import (
     subtract_affine,
 )
 from bilt.symbolic._algebra._expr_ops import (
+    BINARY_ARG_COUNT,
     assert_binary_relation_tree,
     divide,
     is_zero,
@@ -30,23 +31,47 @@ from bilt.symbolic._tree import Tree
 from bilt.symbolic._walk import contains, count_occurrences, subtrees
 
 
-def isolate(
-    equation: Tree,
-    target: Expr,
-) -> IsolatedTree:
+def isolate(equation: Tree, target: Expr) -> IsolatedTree:
     """Return ``equation`` with ``target`` isolated on the left."""
+    if len(equation.args) != BINARY_ARG_COUNT:
+        return _isolate_reference(equation, target)
+
+    lhs, rhs = equation.args
+    if target.rep.is_leaf and (lhs is target.rep or rhs is target.rep):
+        # Already isolated: retain the original guard and simplifier, but avoid
+        # dispatch profiling and a native import for a no-op inversion.
+        return _isolate_reference(equation, target)
+
+    # Select the single-occurrence path before normalisation. For a symbolic
+    # leaf, the existing simplifier preserves occurrence counts, so repeated
+    # targets can go directly to affine isolation without a second import.
+    profile = _tree_occurrence_profile(equation, target)
+    if profile.total_count == 1:
+        native = _isolate_inverse_native(equation, target, profile)
+        if native is not None:
+            return native
+
+    # Atypical compound targets still require the reference
+    # post-simplification profile.
+    leaf_profile = profile if target.rep.is_leaf and target.rep.head.atom_type is SymbolType else None
+    return _isolate_reference(equation, target, profile=leaf_profile)
+
+
+def _isolate_reference(equation: Tree, target: Expr, *, profile: OccurrenceProfile | None = None) -> IsolatedTree:
+    """Original isolation preflight and inverse rules for fallback and benchmarks."""
     if any(node.head in (CONDITIONAL, WHERE) and contains(node, target.rep) for node in subtrees(equation)):
         msg = f"Cannot isolate {target!r} through a conditional or masked selection."
         raise BiltUnsupportedIsolationError(msg)
     simplified = simplify_tree(equation)
-    profile = occurrence_profile(simplified, target)
+    if profile is None:
+        profile = occurrence_profile(simplified, target)
 
     if profile.target_missing:
         message = f"Target {target!r} does not occur in equation tree."
         raise BiltTargetNotFoundError(message)
 
     if profile.total_count == 1:
-        isolated = _isolate_single_occurrence(
+        isolated = _isolate_single_occurrence_reference(
             simplified,
             target,
             profile,
@@ -82,8 +107,10 @@ def occurrence_profile(
     simplified: SimplifiedTree,
     target: Expr,
 ) -> OccurrenceProfile:
-    tree = simplified.tree
+    return _tree_occurrence_profile(simplified.tree, target)
 
+
+def _tree_occurrence_profile(tree: Tree, target: Expr) -> OccurrenceProfile:
     return OccurrenceProfile(
         lhs_count=count_occurrences(
             tree.args[0],
@@ -96,11 +123,31 @@ def occurrence_profile(
     )
 
 
-def _isolate_single_occurrence(
+def _isolate_inverse_native(tree: Tree, target: Expr, profile: OccurrenceProfile) -> IsolatedTree | None:
+    from bilt.symbolic._native_ir import NativeEquationForest  # noqa: PLC0415 - lazy native compiler import
+
+    result = NativeEquationForest.from_equations((tree,)).isolate_inverse(target.rep, swap_sides=profile.rhs_count > 0)
+    if result is None:
+        return None
+    expression, verdict = result
+    if verdict == "masked":
+        message = f"Cannot isolate {target!r} through a conditional or masked selection."
+        raise BiltUnsupportedIsolationError(message)
+    if verdict == "unsupported":
+        message = f"Cannot isolate {target!r} from {Expr(expression)!r}."
+        raise BiltUnsupportedIsolationError(message)
+    if verdict != "isolated":
+        message = f"Unexpected native inverse isolation verdict: {verdict!r}."
+        raise RuntimeError(message)
+    return IsolatedTree(relation_head=tree.head, target=target, rhs=Expr(expression))
+
+
+def _isolate_single_occurrence_reference(
     simplified: SimplifiedTree,
     target: Expr,
     profile: OccurrenceProfile,
 ) -> IsolatedTree:
+    """Reference inverse rules for indeterminate native queries and tests."""
     planned = PlannedTree(
         simplified_tree=simplified,
         target=target,

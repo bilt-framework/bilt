@@ -16,9 +16,14 @@ from bilt.symbolic._algebra._expr_ops import (
     same_tree,
 )
 from bilt.symbolic._axes import Axis
-from bilt.symbolic._expressions import Expr, tensor_symbol_expr
+from bilt.symbolic._expressions import Expr, conditional_expr, tensor_symbol_expr
 from bilt.symbolic._isolation import _isolate as isolation
-from bilt.symbolic._isolation._isolate import _isolate_affine_reference, isolate
+from bilt.symbolic._isolation._isolate import (
+    _isolate_affine_reference,
+    _isolate_reference,
+    _isolate_single_occurrence_reference,
+    isolate,
+)
 from bilt.symbolic._native_ir import NativeEquationForest, NativeExpressionGraph
 from bilt.symbolic._tree import Tree, equality_tree, float_tree, int_tree, relation_tree, symbol_tree
 
@@ -222,7 +227,7 @@ def test_repeated_target_isolated_natively_with_one_import() -> None:
 
 def test_single_occurrence_does_not_enter_affine_compiler() -> None:
     x, a, b = (Expr.symbol(name) for name in ("x", "a", "b"))
-    with patch.object(NativeEquationForest, "from_equations", side_effect=AssertionError("Affine compiler")):
+    with patch.object(NativeEquationForest, "isolate_affine", side_effect=AssertionError("Affine compiler")):
         assert isolate(a * x == b, x).as_tree() is (x == make_mul(b, make_inv(a)))
 
 
@@ -300,3 +305,126 @@ def test_generated_scalar_isolation_matches_python_reference() -> None:
                 with pytest.raises(BiltUnsupportedIsolationError) as native:
                     isolate(equation, x)
                 assert (str(native.value), str(native.value.__cause__)) == expected_error
+
+
+@pytest.mark.parametrize("swap_sides", (False, True))
+def test_already_isolated_leaf_does_not_import_graph(*, swap_sides: bool) -> None:
+    x, a, b = (Expr.symbol(name) for name in ("x", "a", "b"))
+    equation = relation_tree("==", (a + b).rep, x.rep) if swap_sides else (x == a + b)
+    with patch.object(NativeExpressionGraph, "from_trees", side_effect=AssertionError("Unnecessary graph import")):
+        assert isolate(equation, x).as_tree() is (x == a + b)
+
+
+def test_inverse_rules_are_native_with_one_import() -> None:
+    x, a, b, c = (Expr.symbol(name) for name in ("x", "a", "b", "c"))
+    equation = relation_tree("==", c.rep, (a * make_inv(make_neg(x + b))).rep)
+    expected = _isolate_reference(equation, x)
+    with (
+        patch.object(NativeExpressionGraph, "from_trees", wraps=NativeExpressionGraph.from_trees) as importer,
+        patch.object(
+            isolation, "_isolate_single_occurrence_reference", side_effect=AssertionError("Python inverse rules")
+        ),
+    ):
+        actual = isolate(equation, x)
+        importer.assert_called_once()
+    assert actual.as_tree() is expected.as_tree()
+    assert actual.target is x
+
+
+def test_inverse_rules_preserve_composite_target_and_relation() -> None:
+    x, a, b, c = (Expr.symbol(name) for name in ("x", "a", "b", "c"))
+    target = Expr(Tree(ops.POW, (a.rep, b.rep)))
+    equation = relation_tree("<=", (target * x).rep, c.rep)
+    expected = _isolate_reference(equation, target)
+    with patch.object(
+        isolation, "_isolate_single_occurrence_reference", side_effect=AssertionError("Python inverse rules")
+    ):
+        actual = isolate(equation, target)
+    assert actual.as_tree() is expected.as_tree()
+    assert actual.target is target
+    assert actual.relation_head is equation.head
+
+
+def test_inverse_unsupported_preserves_intermediate_diagnostic() -> None:
+    x, a, b = (Expr.symbol(name) for name in ("x", "a", "b"))
+    equation = a * x**2 == b
+    with pytest.raises(BiltUnsupportedIsolationError) as reference:
+        _isolate_reference(equation, x)
+    with (
+        patch.object(
+            isolation, "_isolate_single_occurrence_reference", side_effect=AssertionError("Python inverse rules")
+        ),
+        pytest.raises(BiltUnsupportedIsolationError) as native,
+    ):
+        isolate(equation, x)
+    assert str(native.value) == str(reference.value)
+
+
+def test_inverse_indeterminate_uses_reference() -> None:
+    x, a, b = (Expr.symbol(name) for name in ("x", "a", "b"))
+    equation = a * x == b
+    with (
+        patch.object(NativeEquationForest, "isolate_inverse", return_value=None),
+        patch.object(
+            isolation, "_isolate_single_occurrence_reference", wraps=_isolate_single_occurrence_reference
+        ) as reference,
+    ):
+        assert isolate(equation, x).as_tree() is (x == make_mul(b, make_inv(a)))
+        reference.assert_called_once()
+
+
+def test_generated_inverse_isolation_matches_reference() -> None:
+    rng = random.Random(761)  # noqa: S311 - deterministic symbolic differential test
+    x = Expr.symbol("x")
+    leaves = (symbol_tree("a"), symbol_tree("b"), int_tree(0), int_tree(1), float_tree(1.0), int_tree(2))
+
+    def independent(depth: int) -> Tree:
+        if depth == 0 or rng.randrange(3) == 0:
+            return rng.choice(leaves)
+        head = rng.choice((ops.ADD, ops.MUL, ops.POW, ops.NEG, ops.INV))
+        arity = 1 if head in (ops.NEG, ops.INV) else 2
+        return Tree(head, tuple(independent(depth - 1) for _ in range(arity)))
+
+    for _ in range(500):
+        dependent = x.rep
+        for _ in range(rng.randint(1, 6)):
+            head = rng.choice((ops.ADD, ops.MUL, ops.NEG, ops.INV, ops.POW))
+            if head in (ops.NEG, ops.INV):
+                dependent = Tree(head, (dependent,))
+            else:
+                args = [dependent, independent(2)]
+                if rng.randrange(2):
+                    args.reverse()
+                dependent = Tree(head, tuple(args))
+        rhs = independent(3)
+        equation = equality_tree(dependent, rhs) if rng.randrange(2) else equality_tree(rhs, dependent)
+
+        expected_tree = None
+        try:
+            expected_tree = _isolate_reference(equation, x).as_tree()
+        except BiltUnsupportedIsolationError as error:
+            expected_error = str(error)
+        else:
+            expected_error = None
+        with patch.object(
+            isolation, "_isolate_single_occurrence_reference", side_effect=AssertionError("Python inverse rules")
+        ):
+            if expected_error is None:
+                assert isolate(equation, x).as_tree() is expected_tree
+            else:
+                with pytest.raises(BiltUnsupportedIsolationError) as native:
+                    isolate(equation, x)
+                assert str(native.value) == expected_error
+
+
+def test_native_inverse_rejects_conditional_before_normalisation() -> None:
+    x, a, b, c = (Expr.symbol(name) for name in ("x", "a", "b", "c"))
+    equation = conditional_expr(a > 0, x, b) == c
+    with pytest.raises(BiltUnsupportedIsolationError) as reference:
+        _isolate_reference(equation, x)
+    with (
+        patch.object(isolation, "_isolate_reference", side_effect=AssertionError("Python preflight")),
+        pytest.raises(BiltUnsupportedIsolationError) as native,
+    ):
+        isolate(equation, x)
+    assert str(native.value) == str(reference.value)

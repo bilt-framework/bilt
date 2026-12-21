@@ -1,4 +1,4 @@
-//! Pointwise affine extraction and scalar isolation. Keep the input DAG immutable;
+//! Shared symbolic arithmetic for affine and inverse-rule isolation. Keep the input DAG immutable;
 //! generated expressions use the same atom identities and a local interner.
 
 use super::atoms::{AtomPayload, Operator};
@@ -11,6 +11,7 @@ type AffineRow = (Vec<(usize, usize)>, usize);
 pub(super) type AffineRows = (Vec<NodeRow>, Vec<AffineRow>);
 type RowFailure = (&'static str, usize);
 pub(super) type AffineIsolation = (Option<(Vec<NodeRow>, usize)>, Option<RowFailure>);
+pub(super) type InverseIsolation = (Vec<NodeRow>, usize, &'static str);
 pub(super) type ClassifiedRows = (
     Option<AffineRows>,
     Vec<Option<RowFailure>>,
@@ -127,6 +128,80 @@ impl<'a> Builder<'a> {
         self.interned.insert(node.clone(), id);
         self.nodes.push(node);
         id
+    }
+
+    /// Extend saturated occurrence counts as generated nodes are appended.
+    /// Zero, one, and multiple suffice for inverse-rule validation.
+    fn extend_target_counts(&self, target: ExprId, counts: &mut Vec<u8>) {
+        for index in counts.len()..self.graph.nodes().len() + self.nodes.len() {
+            let id = ExprId(index);
+            let count = if id == target {
+                1
+            } else {
+                self.node(id)
+                    .children
+                    .iter()
+                    .fold(0u8, |n, child| (n + counts[child.0]).min(2))
+            };
+            counts.push(count);
+        }
+    }
+
+    /// Solve by peeling one inverse operation at a time. The boolean says
+    /// whether the returned expression is the RHS or an unsupported source.
+    /// None requests the reference for resource limits or malformed shapes.
+    fn isolate_inverse(
+        &mut self,
+        mut lhs: ExprId,
+        mut rhs: ExprId,
+        target: ExprId,
+        counts: &mut Vec<u8>,
+    ) -> Option<(ExprId, bool)> {
+        // A finite budget also protects atypical non-symbol targets from
+        // pathological normalisation. Ordinary inversion strictly descends.
+        for _ in 0..=self.graph.nodes().len() {
+            lhs = self.simplify(lhs, 0)?;
+            rhs = self.simplify(rhs, 0)?;
+            if lhs == target {
+                return Some((rhs, true));
+            }
+
+            let node = self.node(lhs);
+            let head = node.head;
+            if head == self.neg || head == self.inv {
+                let [child] = node.children.as_slice() else {
+                    return None;
+                };
+                lhs = *child;
+                rhs = self.intern(head, vec![rhs]);
+            } else if head == self.add || head == self.mul {
+                self.extend_target_counts(target, counts);
+                let mut selected = None;
+                let mut others = Vec::with_capacity(node.children.len());
+                for &child in &node.children {
+                    if counts[child.0] > 0 {
+                        if selected.replace(child).is_some() {
+                            return None;
+                        }
+                    } else {
+                        others.push(child);
+                    }
+                }
+                lhs = self.simplify(selected?, 0)?;
+                if !others.is_empty() {
+                    // Match make_sub/make_div exactly, not the affine
+                    // add/multiply helpers that also simplify zero and one.
+                    let other = self.intern(head, others);
+                    let inverse = if head == self.add { self.neg } else { self.inv };
+                    let other = self.intern(inverse, vec![other]);
+                    let combined = self.intern(head, vec![rhs, other]);
+                    rhs = self.simplify(combined, 0)?;
+                }
+            } else {
+                return Some((lhs, false));
+            }
+        }
+        None
     }
 
     fn is_number(&self, id: ExprId, target: u8) -> bool {
@@ -480,6 +555,62 @@ fn translate_id(id: usize, source_len: usize, remap: &[usize]) -> usize {
 }
 
 impl ExpressionDag {
+    /// Isolate one occurrence in a raw binary relation, including initial
+    /// and final normalisation. The caller retains its relation head and target.
+    pub(super) fn isolate_inverse(
+        &self,
+        target: ExprId,
+        swap_sides: bool,
+    ) -> Option<InverseIsolation> {
+        let mut builder = Builder::new(self)?;
+        let [root] = &self.roots()[..self.roots().len() - 6] else {
+            return None;
+        };
+        let mut counts = Vec::new();
+        builder.extend_target_counts(target, &mut counts);
+        // The original conditional guard must precede simplification.
+        if self.walk_unique(*root).any(|id| {
+            counts[id.0] > 0
+                && matches!(
+                    self.atoms()[self.nodes()[id.0].head.0],
+                    AtomPayload::Operator(Operator::Conditional | Operator::Where)
+                )
+        }) {
+            return Some((Vec::new(), root.0, "masked"));
+        }
+        let [left, right] = self.nodes()[root.0].children.as_slice() else {
+            return None;
+        };
+        let (lhs, rhs) = if swap_sides {
+            (*right, *left)
+        } else {
+            (*left, *right)
+        };
+        // Check the source query as well as the normalized orientation. A
+        // composite target may disappear or gain occurrences in simplification.
+        if counts[lhs.0] != 1 || counts[rhs.0] != 0 {
+            return None;
+        }
+        let lhs = builder.simplify(lhs, 0)?;
+        let rhs = builder.simplify(rhs, 0)?;
+        builder.extend_target_counts(target, &mut counts);
+        if counts[lhs.0] != 1 || counts[rhs.0] != 0 {
+            return None;
+        }
+        let (expression, solved) = builder.isolate_inverse(lhs, rhs, target, &mut counts)?;
+        let expression = if solved {
+            builder.simplify(expression, 0)?
+        } else {
+            expression
+        };
+        let (generated, remap) = builder.export_nodes(std::iter::once(expression.0));
+        Some((
+            generated,
+            translate_id(expression.0, self.nodes().len(), &remap),
+            if solved { "isolated" } else { "unsupported" },
+        ))
+    }
+
     /// Isolate a repeated symbolic target from one already-simplified binary
     /// relation. Reuse exactly the coefficient construction used for blocks;
     /// preserve the caller's relation head (including non-equalities).
@@ -748,6 +879,47 @@ mod tests {
         let cancelled = relation(11).isolate_affine(&columns).unwrap();
         assert_eq!(cancelled, (None, Some(("cancelled", 11))));
         assert!(graph.isolate_affine(&columns).is_none()); // not a single relation
+    }
+
+    #[test]
+    fn inverse_isolation_exports_rhs_and_checks_single_occurrence() {
+        let graph = fixture();
+        let relation = |root| {
+            let mut roots = vec![root];
+            roots.extend(
+                graph.roots()[graph.roots().len() - 6..]
+                    .iter()
+                    .map(|id| id.0),
+            );
+            ExpressionDag::from_tables(
+                graph
+                    .atoms()
+                    .iter()
+                    .map(|atom| {
+                        let (kind, value) = atom.specification();
+                        AtomPayload::from_spec(kind, value).unwrap()
+                    })
+                    .collect(),
+                graph
+                    .nodes()
+                    .iter()
+                    .map(|node| {
+                        (
+                            node.head.0,
+                            node.children.iter().map(|child| child.0).collect(),
+                        )
+                    })
+                    .collect(),
+                roots,
+            )
+            .unwrap()
+        };
+        let (generated, rhs, verdict) = relation(7).isolate_inverse(ExprId(0), false).unwrap();
+        assert_eq!(verdict, "isolated");
+        assert_eq!(rhs, graph.nodes().len() + generated.len() - 1);
+        assert_eq!(generated.last().unwrap().0, 5); // multiply by reciprocal
+        assert!(relation(7).isolate_inverse(ExprId(0), true).is_none());
+        assert!(relation(11).isolate_inverse(ExprId(0), false).is_none());
     }
 
     #[test]

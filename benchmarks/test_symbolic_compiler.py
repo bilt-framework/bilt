@@ -13,6 +13,7 @@ from bilt import Domain, Implementation, Interface, Tensor, axis, equation, fiel
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
+from bilt.core._structural_analysis import _realize as realizer
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._linear_block import extract_qualified_linear_block
@@ -24,7 +25,7 @@ from bilt.symbolic._atoms import ADD, INV, MUL, NEG
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._expressions import Expr
 from bilt.symbolic._isolation import _isolate as isolation
-from bilt.symbolic._isolation._isolate import _isolate_affine_reference, isolate
+from bilt.symbolic._isolation._isolate import _isolate_affine_reference, _isolate_reference, isolate
 from bilt.symbolic._native_ir import NativeExpressionGraph
 from bilt.symbolic._tree import Tree, equality_tree, int_tree, symbol_tree
 from bilt.symbolic._walk import count_occurrences, subtrees
@@ -179,9 +180,11 @@ def test_symbolic_isolation(benchmark: BenchmarkFixture, request: pytest.Fixture
     _measure(benchmark, request, prepare, operation="isolation", size=size, scope="isolation from an existing equality")
 
 
-def _isolation_resources(*, reference: bool) -> ExitStack:
+def _isolation_resources(*, reference: bool, inverse: bool = False) -> ExitStack:
     resources = ExitStack()
-    if reference:
+    if reference and inverse:
+        resources.enter_context(patch.object(realizer, "isolate", _isolate_reference))
+    elif reference:
         resources.enter_context(patch.object(isolation, "_isolate_affine", _isolate_affine_reference))
     return resources
 
@@ -219,6 +222,40 @@ def test_native_affine_isolation(
     )
 
 
+@pytest.mark.parametrize("size", (0, 1, 8, 32))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_native_inverse_isolation(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, reference: bool
+) -> None:
+    """Compare full inverse-rule isolation from a leaf through nested inversions."""
+
+    def prepare() -> _SymbolicTrial[IsolatedTree]:
+        target = symbol_tree("_native_inverse_target")
+        rhs = symbol_tree("_native_inverse_rhs")
+        expression = Expr(target)
+        lhs = target
+        for index, name in enumerate(_names(size)):
+            lhs = Tree(ADD if index % 2 == 0 else MUL, (lhs, symbol_tree(name)))
+        equation = equality_tree(lhs, rhs)
+        expected = _isolate_reference(equation, expression).as_tree()
+
+        def verify(result: IsolatedTree) -> None:
+            assert result.as_tree() is expected
+
+        isolator = _isolate_reference if reference else isolate
+        return _SymbolicTrial(lambda: isolator(equation, expression), verify)
+
+    benchmark.extra_info["strategy"] = "reference" if reference else "native"
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="inverse-rule-isolation",
+        size=size,
+        scope="complete single-occurrence isolation of an existing equality",
+    )
+
+
 @system
 class _AffineIsolationModel(metaclass=Interface):
     x: float = field()
@@ -237,6 +274,16 @@ def _affine_isolation_balance(x: float, a: float, b: float, c: float, d: float) 
 @equation
 def _affine_isolation_link(x: float, y: float, a: float) -> bool:
     return y + a * y == x
+
+
+@equation
+def _inverse_isolation_balance(x: float, a: float, b: float, c: float, d: float) -> bool:
+    return a * (x + b) == c + d
+
+
+@equation
+def _inverse_isolation_link(x: float, y: float, a: float, b: float) -> bool:
+    return a * y + b == x
 
 
 @pytest.mark.parametrize("output", ("x", "y"), ids=("direct", "chained"))
@@ -267,6 +314,39 @@ def test_scalar_affine_compilation(
         operation="scalar-affine-compilation",
         size=1 if output == "x" else 2,
         scope="cold Bilt planning, isolation, lowering and callable construction",
+    )
+
+
+@pytest.mark.parametrize("output", ("x", "y"), ids=("direct", "chained"))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_scalar_inverse_compilation(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, output: str, *, reference: bool
+) -> None:
+    """Time cold planning and lowering for single-occurrence scalar equations."""
+
+    def prepare() -> _SymbolicTrial[BackendCallable]:
+        model = Implementation(_AffineIsolationModel, [_inverse_isolation_balance, _inverse_isolation_link])
+        inputs = {"a": 2.0, "b": 1.0, "c": 2.0, "d": 8.0}
+        evaluation = EvaluationRequest(output=output, input_domains={name: Domain.scalar() for name in inputs})
+
+        def verify(compiled: BackendCallable) -> None:
+            assert compiled.output_domain == Domain.scalar()
+            assert compiled.evaluate(inputs) == pytest.approx(4.0 if output == "x" else 1.5)
+
+        with _isolation_resources(reference=reference, inverse=True) as resources:
+            resources.enter_context(EvaluationContext())
+            return _SymbolicTrial(
+                lambda: model.get_evaluation(evaluation, PYTHON_BACKEND), verify, resources=resources.pop_all()
+            )
+
+    benchmark.extra_info["strategy"] = "reference" if reference else "native"
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="scalar-inverse-compilation",
+        size=1 if output == "x" else 2,
+        scope="cold Bilt planning, inverse isolation, lowering and callable construction",
     )
 
 

@@ -13,8 +13,8 @@ tensor-operator classification. PR 8 retires the Python tensor-operator
 validator in favour of that native pass for both affine strategies. PR 9
 returns structured affine diagnostics and selects native block classification
 by default. PR 10 reuses the same affine forms and arithmetic builder to
-isolate repeated scalar targets, retaining Python only for indeterminate
-construction and single-occurrence inverse rules. Public model
+isolate repeated scalar targets. PR 11 extends the same builder and
+export boundary to single-occurrence inverse rules. Public model
 construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -195,13 +195,30 @@ cancelled coefficient, and returns the isolated RHS. It preserves the
 caller's relation head and exact source identities; Python attaches the
 original target and formats the shared affine diagnostics.
 
-The existing conditional guard, initial simplification, occurrence
-profile, single-occurrence inverse rules and final simplification remain
-in Python. Indeterminate native affine construction uses the reference
-arithmetic, not a mathematical rejection. The legacy affine extractor is
-also retained for differential tests and reference benchmarks. This
-increment does not broaden the accepted isolation rules, introduce numeric
-folding, or change backend lowering.
+The repeated-target branch retains the Python conditional guard,
+normalisation and final simplification for now. Indeterminate native affine
+construction uses the reference arithmetic, not a mathematical rejection.
+The legacy affine extractor is also retained for differential tests and
+reference benchmarks.
+
+### Single-occurrence isolation
+
+Nontrivial single-occurrence targets now use a single forest import and
+query on the raw relation. Rust checks the source conditional/masked guard,
+normalises both sides, verifies the target occurrence and orientation,
+peels inverse operations using the shared arithmetic builder, and returns
+the normalised RHS or the exact intermediate expression that prevented
+isolation. Python preserves the target and relation head and attaches the
+original diagnostics. No additional inverse operators or numeric folding
+are introduced.
+
+Already-isolated leaves bypass graph import. Python still dispatches using
+a source occurrence profile; compound targets whose count or orientation
+changes during normalisation and indeterminate native construction replay
+the reference path. The Python inverse rules remain for exceptional replay
+and independent differential tests. The next boundary improvement is to
+amortise graph import and migrate the remaining scalar dispatch and preflight
+without duplicating the expression representation.
 
 ### Request-scoped compiler ownership
 

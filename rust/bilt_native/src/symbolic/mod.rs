@@ -4,7 +4,7 @@ mod atoms;
 mod dag;
 mod linear_operator;
 
-use affine::{AffineIsolation, ClassifiedRows};
+use affine::{AffineIsolation, ClassifiedRows, InverseIsolation};
 use atoms::AtomPayload;
 use dag::{AtomId, ExprId, ExpressionDag};
 use linear_operator::OperatorFailure;
@@ -158,6 +158,16 @@ impl NativeDag {
     fn classify_rows(&self, columns: Vec<Option<usize>>) -> PyResult<Option<ClassifiedRows>> {
         self.validate_affine_columns(&columns)?;
         Ok(self.graph.classify_rows(&columns))
+    }
+
+    fn isolate_inverse(
+        &self,
+        target: usize,
+        swap_sides: bool,
+    ) -> PyResult<Option<InverseIsolation>> {
+        Ok(self
+            .graph
+            .isolate_inverse(self.expression_id(target)?, swap_sides))
     }
 
     fn isolate_affine(&self, columns: Vec<Option<usize>>) -> PyResult<Option<AffineIsolation>> {

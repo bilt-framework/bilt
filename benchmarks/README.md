@@ -774,8 +774,19 @@ context before every timed round and checks the compiled scalar domain
 and numeric result afterward. Both harnesses compare the default native
 strategy with the retained reference isolation path, selected outside
 timing. The CI benchmark lane reports ten-round samples of both strategies.
-Single-occurrence inverse-rule isolation remains covered by
-`test_symbolic_isolation`.
+
+### Single-occurrence inverse-rule isolation
+
+`test_native_inverse_isolation` compares the full public-internal isolator
+with the retained Python reference on zero, one, eight and 32 alternating
+inverse operations. Timings include profile, import, normalisation, inverse
+rules and RHS translation; the zero-step case exercises the existing
+no-import fast path. `test_scalar_inverse_compilation` compares complete
+cold direct and chained compilation, including planning and numerical
+lowering, with the same isolation implementation selected outside timing.
+All cases verify the expression identity or numerical output. The paired
+base/head CI workflow additionally compares the original
+`test_symbolic_isolation` benchmarks.
 
 ### Collecting a baseline
 
