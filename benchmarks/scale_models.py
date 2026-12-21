@@ -90,15 +90,14 @@ class ScaleTrial(SearchTrial):
             set(self.request.input_domains),
             self.request.output,
         )
-        graph, attributes = expansion.collect()
-        snapshot = expansion.snapshot()
+        snapshot = expansion.finish()
         self.checked = True
         return {
             "status": "success",
             "value": value,
             "expected_value": self.expected,
-            "constraints": len(graph) - len(attributes),
-            "unknowns": len(attributes),
+            "constraints": len(snapshot.constraints),
+            "unknowns": len(snapshot.attributes - snapshot.available),
             "subsystem_instances": len(snapshot.expanded_paths),
             "leaf_instances": 1 if self.case.layout == "chain" else 2**self.case.depth,
             "depth": self.case.depth,

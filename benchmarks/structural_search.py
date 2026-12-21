@@ -22,11 +22,11 @@ from bilt.core._structural_analysis._causalization_block_solver import _expanded
 from bilt.core._structural_analysis._causalization_block_solver import _planning as scc_planning
 from bilt.core._structural_analysis._causalization_block_solver import _search as scc_search
 from bilt.core._structural_analysis._causalization_block_solver import _settle_assignments as scc_settlement
-from bilt.core._structural_analysis._causalization_block_solver._dm import dulmage_mendelsohn
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_snapshot
 from bilt.core._structural_analysis._exhaustive import _backend as exhaustive
 from bilt.core._structural_analysis._exhaustive._backend import ExhaustiveStructuralAnalyser
 from bilt.core._structural_analysis._exhaustive._bipartite import BipartiteGraph
@@ -114,11 +114,9 @@ class SearchTrial:
 
     def _check_rectangular_shape(self) -> dict[str, int]:
         incidence = self.implementation.structural_analysis().incidence
-        graph, attributes = StructuralExpansion(
-            incidence, set(self.request.input_domains), self.request.output
-        ).collect()
-        partition = dulmage_mendelsohn(graph, frozenset(attributes.values()))
-        rows = len(graph) - len(attributes)
+        snapshot = StructuralExpansion(incidence, set(self.request.input_domains), self.request.output).finish()
+        partition, attributes = validate_snapshot(snapshot, required=self.request.output)
+        rows = len(snapshot.constraints)
         if rows >= len(attributes) or attributes[self.request.output] not in partition.well_determined:
             msg = "Rectangular benchmark must have a well-determined target and surplus unknowns."
             raise AssertionError(msg)

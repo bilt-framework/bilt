@@ -1,12 +1,10 @@
 """Expand relevant subsystem structure without selecting execution routes."""
 
-__all__ = ["ExpansionSnapshot", "StructuralExpansion", "expand_structure"]
+__all__ = ["ExpansionSnapshot", "StructuralExpansion"]
 
 import dataclasses
 import functools
 import typing
-
-import rustworkx as rx
 
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._causalization_block_solver._structural_scope import inspect_structure
@@ -65,18 +63,18 @@ class ExpansionSnapshot:
         """Whether every boundary encountered in this request scope is expanded."""
         return not self.unresolved
 
-    def to_incidence(self) -> tuple[rx.PyGraph, dict[str, int]]:
-        """Build the definitive graph only when no relevant boundary is unresolved."""
+    def incidence_table(self) -> tuple[dict[str, int], list[tuple[int, int]]]:
+        """Index the definitive unknown incidence in source-row order."""
         if not self.complete:
             message = "Cannot build definitive structural incidence with unresolved subsystem boundaries."
             raise BiltAnalysisError(message)
-        graph = rx.PyGraph(multigraph=False)
-        attributes = {name: graph.add_node(name) for name in sorted(self.attributes - self.available)}
-        for constraint in self.constraints:
-            node = graph.add_node(constraint.label)
-            for attribute in sorted(constraint.attributes - self.available):
-                graph.add_edge(node, attributes[attribute], None)
-        return graph, attributes
+        attributes = {name: index for index, name in enumerate(sorted(self.attributes - self.available))}
+        edges = [
+            (node, attributes[attribute])
+            for node, constraint in enumerate(self.constraints, start=len(attributes))
+            for attribute in sorted(constraint.attributes - self.available)
+        ]
+        return attributes, edges
 
 
 @dataclasses.dataclass(frozen=True)
@@ -141,11 +139,11 @@ class StructuralExpansion:
             del self.boundaries[path]
             self._drain()
 
-    def collect(self) -> tuple[rx.PyGraph, dict[str, int]]:
-        """Expand every encountered boundary for existing definitive validation."""
+    def finish(self) -> ExpansionSnapshot:
+        """Expand every encountered boundary without building a graph view."""
         while self.boundaries:
             self._expand(min(self.boundaries))
-        return self.snapshot().to_incidence()
+        return self.snapshot()
 
     def _drain(self) -> None:
         while self.pending:
@@ -225,19 +223,3 @@ class StructuralExpansion:
 
 def _prefix(namespace: tuple[str, ...]) -> str:
     return ".".join((*namespace, "")) if namespace else ""
-
-
-def expand_structure(
-    incidence: FullIncidenceGraph,
-    available: collections.abc.Set[str],
-    output: str,
-) -> tuple[rx.PyGraph, dict[str, int]]:
-    """Resolve relevant boundaries and return primitive incidence plus attributes.
-
-    Child queries are lazy and backend-independent. Each newly exposed attribute
-    is also inspected in its ancestor contexts, discovering parent connections.
-    Each context/attribute pair is queried once. Original source identity plus
-    instance path prevents duplicate constraints without merging distinct children.
-    Supplied attributes are fixed; cycles among unknowns remain in the graph.
-    """
-    return StructuralExpansion(incidence, available, output).collect()

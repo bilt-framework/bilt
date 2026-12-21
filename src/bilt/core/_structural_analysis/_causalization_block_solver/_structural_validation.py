@@ -10,7 +10,7 @@ from bilt.core._structural_analysis._causalization_block_solver._expand_structur
     StructuralExpansion,
 )
 
-from ._dm import DMPartition, dulmage_mendelsohn
+from ._dm import DMPartition, dulmage_mendelsohn, partition_ids
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -44,27 +44,48 @@ def validate_structure(
     those requested attributes are retained in the result without raising.
     """
     unknown_nodes = attribute_nodes - input_nodes
+    partition = dulmage_mendelsohn(graph, attribute_nodes, supplied=attribute_nodes & input_nodes)
+    required = unknown_nodes if required_nodes is None else required_nodes - input_nodes
+    _validate_partition(partition, unknown_nodes, required, lambda node: str(graph[node]))
+    return partition
 
-    reduced = graph.copy()
-    reduced.remove_nodes_from(list(attribute_nodes & input_nodes))
 
-    partition = dulmage_mendelsohn(reduced, unknown_nodes)
-
+def _validate_partition(
+    partition: DMPartition,
+    unknown_nodes: frozenset[int],
+    required: frozenset[int],
+    label: collections.abc.Callable[[int], str],
+) -> None:
     if partition.overdetermined:
-        constituents = sorted(str(reduced[node]) for node in partition.overdetermined - unknown_nodes)
+        constituents = sorted(label(node) for node in partition.overdetermined - unknown_nodes)
         message = (
             f"Overconstrained problem involving constituents: "
             f"{', '.join(constituents)}. Reassess the supplied constituents."
         )
         raise BiltOverconstrainedError(message)
 
-    required = unknown_nodes if required_nodes is None else required_nodes - input_nodes
     if partition.underdetermined & required:
-        attributes = sorted(str(reduced[node]) for node in partition.underdetermined & unknown_nodes)
+        attributes = sorted(label(node) for node in partition.underdetermined & unknown_nodes)
         message = f"Underconstrained problem involving attributes: {', '.join(attributes)}."
         raise BiltUnderconstrainedError(message)
 
-    return partition
+
+def validate_snapshot(
+    snapshot: ExpansionSnapshot, *, required: str | None = None
+) -> tuple[DMPartition, dict[str, int]]:
+    """Validate complete indexed expanded incidence, without materialising a graph."""
+    attributes, edges = snapshot.incidence_table()
+    attribute_nodes = frozenset(attributes.values())
+    names = tuple(attributes)
+    row_start = len(names)
+
+    def label(node: int) -> str:
+        return names[node] if node < row_start else snapshot.constraints[node - row_start].label
+
+    partition = partition_ids(list(range(row_start + len(snapshot.constraints))), list(attribute_nodes), edges, [])
+    required_nodes = attribute_nodes if required is None else frozenset({attributes[required]})
+    _validate_partition(partition, attribute_nodes, required_nodes, label)
+    return partition, attributes
 
 
 def validate_request_structure(
@@ -83,28 +104,19 @@ def validate_request_structure(
     if output in available:
         return None
 
-    expansion = StructuralExpansion(incidence, available, output)
-    graph, attributes = expansion.collect()
+    snapshot = StructuralExpansion(incidence, available, output).finish()
     try:
-        partition = validate_structure(
-            graph,
-            frozenset(attributes.values()),
-            frozenset(),
-            required_nodes=frozenset({attributes[output]}),
-        )
+        partition, attributes = validate_snapshot(snapshot, required=output)
     except (BiltUnderconstrainedError, BiltOverconstrainedError) as error:
         message = f"Cannot compute {output} from available inputs {sorted(available)}. {error}"
         raise type(error)(message) from error
 
-    snapshot = expansion.snapshot()
-    attribute_nodes = frozenset(attributes.values())
+    row_start = len(attributes)
     well_attributes = frozenset(name for name, node in attributes.items() if node in partition.well_determined)
-    # to_incidence inserts primitive rows in snapshot order after the attributes.
-    # Map by node identity, not by labels, which can be shared by distinct rows.
-    row_nodes = (node for node in graph.node_indices() if node not in attribute_nodes)
+    # Rows have the same IDs as the legacy graph, in original source order.
     well_constraints = tuple(
         constraint
-        for constraint, node in zip(snapshot.constraints, row_nodes, strict=True)
+        for node, constraint in enumerate(snapshot.constraints, start=row_start)
         if node in partition.well_determined
     )
     return ValidatedStructure(

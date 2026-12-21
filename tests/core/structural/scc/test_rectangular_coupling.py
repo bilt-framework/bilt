@@ -24,10 +24,6 @@ from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
-    import collections.abc
-
-    import rustworkx as rx
-
     from bilt.core._structural_analysis._causalization_block_solver._dm import DMPartition
 
 
@@ -161,15 +157,17 @@ def test_validation_keeps_full_scope_and_reuses_its_dm_partition(
         _structural_validation as validation,
     )
 
-    original = validation.dulmage_mendelsohn
+    original = validation.partition_ids
     calls = 0
 
-    def counted(graph: rx.PyGraph, attributes: collections.abc.Set[int]) -> DMPartition:
+    def counted(
+        nodes: list[int], attributes: list[int], edges: list[tuple[int, int]], supplied: list[int]
+    ) -> DMPartition:
         nonlocal calls
         calls += 1
-        return original(graph, attributes)
+        return original(nodes, attributes, edges, supplied)
 
-    monkeypatch.setattr(validation, "dulmage_mendelsohn", counted)
+    monkeypatch.setattr(validation, "partition_ids", counted)
     operations = [total, difference, surplus]
     if same_labels:
         for operation in operations:

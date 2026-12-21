@@ -159,7 +159,7 @@ def test_shared_child_query_reuse_preserves_distinct_instance_rows(walks: list[Q
     parent, child = _shared_parent()
     with structural_cache_scope():
         expansion = StructuralExpansion(parent.full_incidence_graph, {"left.a", "right.a"}, "answer")
-        expansion.collect()
+        expansion.finish()
     rows = [row for row in expansion.snapshot().constraints if row.operation is relation]
     assert {row.path for row in rows} == {("left",), ("right",)}
     assert {row.attributes for row in rows} == {frozenset({"left.a", "left.b"}), frozenset({"right.a", "right.b"})}

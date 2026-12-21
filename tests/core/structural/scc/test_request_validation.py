@@ -111,3 +111,18 @@ def test_analyser_rejects_overconstraint_before_trying_isolation() -> None:
 
     with pytest.raises(BiltOverconstrainedError):
         analyser.analyse(request)
+
+
+def test_definitive_validation_does_not_materialise_expanded_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    import rustworkx as rx  # noqa: PLC0415
+
+    @transform
+    def x(a: float) -> float:
+        return 2 * a
+
+    def unexpected_graph(*_args: object, **_kwargs: object) -> None:
+        msg = "Definitive validation must use the indexed incidence table."
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(rx, "PyGraph", unexpected_graph)
+    validate_request_structure(FullIncidenceGraph([x]), {"a"}, "x")

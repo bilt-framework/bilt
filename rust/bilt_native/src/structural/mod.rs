@@ -3,7 +3,9 @@
 //! No symbolic expressions, model objects or backend work enter this pass.
 
 mod incidence;
+mod matching;
 pub(crate) use incidence::NativeIncidence;
+pub(crate) use matching::decompose_incidence;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

@@ -2,6 +2,9 @@ def hello_from_rust() -> str: ...
 def plan_dependencies(
     rows: list[list[int] | None], available: list[int], targets: list[int]
 ) -> tuple[list[tuple[list[int], bool]], int | None]: ...
+def decompose_incidence(
+    nodes: list[int], attributes: list[int], edges: list[tuple[int, int]], supplied: list[int]
+) -> tuple[list[int], list[int], list[int]]: ...
 
 class NativeIncidence:
     def __init__(

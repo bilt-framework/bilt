@@ -4,14 +4,17 @@ import dataclasses
 from typing import TYPE_CHECKING
 
 import pytest
+import rustworkx as rx
 from benchmark_trials import benchmark_trials
 from coupled_group_planning import CoupledGroupTrial
 from dependency_planning_reference import reference_dependency_plan
+from dm_reference import reference_partition
 from incidence_scope_reference import ReferenceIncidence, Row
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 
 from bilt._native import NativeIncidence
 from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
+from bilt.core._structural_analysis._causalization_block_solver._dm import DMPartition, partition_ids
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -125,5 +128,48 @@ def test_native_incidence_scope(
         strategy="reference" if reference else "native",
         size=size,
         queries=queries,
+    )
+    benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))
+
+
+@pytest.mark.parametrize(("size", "layout"), ((1, "chain"), (16, "chain"), (128, "chain"), (1024, "rectangular")))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_native_dm_decomposition(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, layout: str, *, reference: bool
+) -> None:
+    """Compare graph construction, maximum matching and structural regions from indexed tables."""
+
+    def prepare() -> _StructuralTrial:
+        attributes = list(range(size))
+        nodes = list(range(2 * size))
+        edges = [(size + index, index) for index in range(size)]
+        edges.extend((size + index, index + 1) for index in range(size - 1))
+        if layout == "rectangular":
+            # Deliberately isolate one unknown and add a competing row.
+            edges = [(row, attr) for row, attr in edges if attr != 0]
+            nodes.append(2 * size)
+            edges.append((2 * size, size - 1))
+
+        def previous() -> DMPartition:
+            graph = rx.PyGraph(multigraph=False)
+            graph.add_nodes_from(nodes)
+            graph.add_edges_from_no_data(edges)
+            return DMPartition(*reference_partition(graph, set(attributes)))
+
+        expected = previous()
+
+        def operation() -> object:
+            if reference:
+                return previous()
+            return partition_ids(nodes, attributes, edges, [])
+
+        return _StructuralTrial(operation, expected)
+
+    benchmark.group = "structural-decomposition"
+    benchmark.extra_info.update(
+        timing_scope="indexed incidence import, maximum-cardinality matching and decomposition",
+        strategy="reference" if reference else "native",
+        size=size,
+        layout=layout,
     )
     benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))

@@ -11,7 +11,7 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_structure
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_snapshot
 from bilt.core._sub_system import SubSystemConstituent
 
 
@@ -89,28 +89,23 @@ def _structure(expansion: StructuralExpansion) -> tuple[object, ...]:
 
 
 def _validation(expansion: StructuralExpansion, output: str) -> tuple[object, ...]:
-    graph, attributes = expansion.collect()
-    partition = None
-    error = None
+    snapshot = expansion.finish()
+    attributes, edges = snapshot.incidence_table()
+    # Compare named attributes and source identities; row IDs may differ
+    # because expansion orders differ between the two strategies.
+    labels = (*attributes, *((row.path, id(row.operation)) for row in snapshot.constraints))
     try:
-        partition = validate_structure(
-            graph,
-            frozenset(attributes.values()),
-            frozenset(),
-            required_nodes=frozenset({attributes[output]}),
-        )
+        partition, _ = validate_snapshot(snapshot, required=output)
     except (BiltOverconstrainedError, BiltUnderconstrainedError) as caught:
-        error = type(caught), str(caught)
-    if partition is not None:
-        return (
-            frozenset(attributes),
-            frozenset(graph.nodes()),
-            frozenset((graph[first], graph[second]) for first, second in graph.edge_list()),
-            frozenset(graph[node] for node in partition.well_determined),
-            frozenset(graph[node] for node in partition.underdetermined),
-            frozenset(graph[node] for node in partition.overdetermined),
-        )
-    return (frozenset(attributes), error)
+        return frozenset(attributes), (type(caught), str(caught))
+    return (
+        frozenset(attributes),
+        frozenset(labels),
+        frozenset((labels[first], labels[second]) for first, second in edges),
+        frozenset(labels[node] for node in partition.well_determined),
+        frozenset(labels[node] for node in partition.underdetermined),
+        frozenset(labels[node] for node in partition.overdetermined),
+    )
 
 
 def _compare(incidence: FullIncidenceGraph, available: set[str], output: str) -> tuple[int, int]:
