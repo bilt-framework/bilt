@@ -703,24 +703,27 @@ modes at the same size; these are not a general claim about cold model
 compilation performance. The benchmark groups and parameter IDs identify
 the operation and mode.
 
-### First integrated compiler comparison
+### Integrated compiler comparison
 
 `test_affine_block_boundary` compares equivalent extraction results on
 synthetic qualified blocks. It includes validation, dependency analysis,
 coefficient/RHS construction and translation; the equations are prepared
 outside timing. Its rows are independent pairs and it is not a full
-planning workload.
+planning workload. Single-pass cases preserve the original baseline;
+three-pass cases compare repeated Python extraction, repeated native
+imports in fresh sessions, and one native session reusing the forest and
+completed forms.
 
 `test_native_block_compilation` in `test_coupled_linear_analysis.py` uses
 existing physical electrical and thermal model fixtures, including a
 nested pointwise block and a reduction requiring tensor-operator
-fallback. It selects the native-affine strategy at the production
-block classifier without changing the default solver. Both modes time
-cold analyser construction, planning, realisation and chaining, and
-check the numerical answers, domains and units outside timing. The
-native mode includes the full graph import and result translation. Rust
-computes dependencies, affine coefficients and RHS expressions; unsupported
-rows replay the Python extractor. Numerical work remains in the backend.
+fallback. The selected strategy now spans the entire cold analysis
+request, rather than patching only the realiser. Both modes time cold
+analyser construction, planning, realisation and chaining, and check the
+numerical answers, domains and units outside timing. The native mode
+includes full graph import and result translation, computing dependencies,
+affine coefficients and RHS expressions in Rust. Unsupported rows replay
+the Python extractor; numerical work remains in the backend.
 
 Run the comparison with a fixed environment and export distributions:
 
@@ -730,11 +733,11 @@ uv run pytest benchmarks/test_symbolic_compiler.py -k test_affine_block_boundary
 ```
 
 The existing CI benchmark lane also reports a bounded five-round sample
-for the extraction and cold block compilation cases. These timings are informational
-(shared-runner noise and the hybrid implementation limit conclusions);
-only successful execution and numerical correctness are enforced. Use
-repeat measurements on a controlled machine before enabling a caller or
-claiming a speedup.
+for the extraction and cold block compilation cases. The timings are
+informational (shared-runner noise and hybrid implementation limit
+conclusions); only successful execution and numerical correctness are
+enforced. Use repeat measurements on a controlled machine before enabling
+a caller or claiming a speedup.
 
 ### Collecting a baseline
 

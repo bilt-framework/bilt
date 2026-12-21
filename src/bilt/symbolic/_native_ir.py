@@ -186,42 +186,54 @@ class NativeExpressionGraph:
         return dict(zip(self.trees, self.dag.leaf_dependency_mask(selected), strict=True))
 
 
-def extract_affine_rows(
-    equations: Iterable[Tree], unknowns: tuple[str, ...]
-) -> tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]] | None:
-    """Return a complete affine block, or request ordinary Python extraction.
+type AffineRows = tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]]
 
-    The canonical arithmetic atoms and constants are included in the single
-    forest import. The native pass constructs and simplifies expressions
-    without Python callbacks, returning only the reachable generated nodes
-    and sparse coefficient/RHS references.
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class NativeAffineForest:
+    """One imported forest reusable with different ordered unknown columns.
+
+    Source rows precede the canonical arithmetic atoms and constants in the
+    native graph's root table. The pass constructs expressions without Python
+    callbacks and returns only the reachable generated nodes and references.
     """
-    zero, one = int_tree(0), int_tree(1)
-    graph = NativeExpressionGraph.from_trees(
-        (*equations, zero, one, *(Tree(op) for op in (ops.ADD, ops.MUL, ops.NEG, ops.INV)))
-    )
-    # Custom numeric and symbol payloads may have Python-specific equality
-    # or string conversion. Let the original extractor interpret them.
-    if any(
-        (atom.atom_type is ops.IntType and type(atom.value) is not int)
-        or (atom.atom_type is ops.FloatType and type(atom.value) is not float)
-        or (atom.atom_type is ops.SymbolType and type(atom.value) is not str)
-        for atom in graph.atoms
-    ):
-        return None
-    columns = {name: index for index, name in enumerate(unknowns)}
-    if len(columns) != len(unknowns):
-        return None
-    result = graph.dag.affine_rows(
-        [
-            columns.get(typing.cast("str", atom.value)) if atom.atom_type is ops.SymbolType else None
-            for atom in graph.atoms
-        ]
-    )
-    if result is None:
-        return None
 
-    return _decode_affine_rows(graph, result, len(unknowns), zero)
+    graph: NativeExpressionGraph
+    zero: Tree
+    supported_payloads: bool
+
+    @classmethod
+    def from_equations(cls, equations: Iterable[Tree]) -> typing.Self:
+        zero, one = int_tree(0), int_tree(1)
+        graph = NativeExpressionGraph.from_trees(
+            (*equations, zero, one, *(Tree(op) for op in (ops.ADD, ops.MUL, ops.NEG, ops.INV)))
+        )
+        # Custom numeric and symbol payloads may have Python-specific equality
+        # or string conversion. Let the original extractor interpret them.
+        supported_payloads = not any(
+            (atom.atom_type is ops.IntType and type(atom.value) is not int)
+            or (atom.atom_type is ops.FloatType and type(atom.value) is not float)
+            or (atom.atom_type is ops.SymbolType and type(atom.value) is not str)
+            for atom in graph.atoms
+        )
+        return cls(graph, zero, supported_payloads)
+
+    def extract(self, unknowns: tuple[str, ...]) -> AffineRows | None:
+        """Extract affine rows in import order, or request Python fallback."""
+        if not self.supported_payloads:
+            return None
+        columns = {name: index for index, name in enumerate(unknowns)}
+        if len(columns) != len(unknowns):
+            return None
+        result = self.graph.dag.affine_rows(
+            [
+                columns.get(typing.cast("str", atom.value)) if atom.atom_type is ops.SymbolType else None
+                for atom in self.graph.atoms
+            ]
+        )
+        if result is None:
+            return None
+        return _decode_affine_rows(self.graph, result, len(unknowns), self.zero)
 
 
 def _decode_affine_rows(
@@ -229,7 +241,7 @@ def _decode_affine_rows(
     result: tuple[list[tuple[int, list[int]]], list[tuple[list[tuple[int, int]], int]]],
     column_count: int,
     zero: Tree,
-) -> tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]]:
+) -> AffineRows:
     generated, rows = result
     trees = list(graph.trees)
     for head, children in generated:

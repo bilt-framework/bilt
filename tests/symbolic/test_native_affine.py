@@ -7,8 +7,12 @@ from bilt._native import NativeDag
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
 from bilt.symbolic._algebra._expr_ops import negate, zero
-from bilt.symbolic._native_ir import NativeExpressionGraph, extract_affine_rows
+from bilt.symbolic._native_ir import AffineRows, NativeAffineForest, NativeExpressionGraph
 from bilt.symbolic._tree import Tree, equality_tree, float_tree, int_tree, symbol_tree
+
+
+def _extract_affine_rows(equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> AffineRows | None:
+    return NativeAffineForest.from_equations(equations).extract(unknowns)
 
 
 def test_affine_rows_match_reference_arithmetic_and_preserve_identity() -> None:
@@ -38,7 +42,7 @@ def test_affine_rows_match_reference_arithmetic_and_preserve_identity() -> None:
         tuple(negate(form.constant) for form in forms),
     )
     with patch.object(NativeExpressionGraph, "from_trees", wraps=NativeExpressionGraph.from_trees) as importer:
-        actual = extract_affine_rows(equations, unknowns)
+        actual = _extract_affine_rows(equations, unknowns)
         importer.assert_called_once()
     assert actual == expected
     assert actual is not None
@@ -53,13 +57,13 @@ def test_affine_rows_match_reference_arithmetic_and_preserve_identity() -> None:
 def test_unsupported_unknown_dependent_operations_request_replay(operator: ops.Atom) -> None:
     x, y = symbol_tree("x"), symbol_tree("y")
     root = equality_tree(Tree(operator, (x, y)), int_tree(0))
-    assert extract_affine_rows((root,), ("x", "y")) is None
+    assert _extract_affine_rows((root,), ("x", "y")) is None
 
 
 def test_repeated_dependent_child_is_not_mistaken_for_one_factor() -> None:
     x = symbol_tree("x")
     root = equality_tree(Tree(ops.MUL, (x, x)), int_tree(0))
-    assert extract_affine_rows((root,), ("x",)) is None
+    assert _extract_affine_rows((root,), ("x",)) is None
 
 
 def test_custom_numeric_payload_requests_python_replay() -> None:
@@ -69,7 +73,7 @@ def test_custom_numeric_payload_requests_python_replay() -> None:
     # Use a unique value to avoid the shared atom cache returning an ordinary int.
     custom = Tree(ops.Atom(ops.IntType, CustomInt(987_654_321)))
     root = equality_tree(symbol_tree("x"), custom)
-    assert extract_affine_rows((root,), ("x",)) is None
+    assert _extract_affine_rows((root,), ("x",)) is None
 
 
 def test_native_affine_api_rejects_invalid_column_mapping() -> None:
@@ -100,7 +104,7 @@ def test_generated_small_expressions_match_python_or_request_replay() -> None:
 
     for _ in range(2_000):
         equation = equality_tree(generate(4), generate(4))
-        actual = extract_affine_rows((equation,), names)
+        actual = _extract_affine_rows((equation,), names)
         try:
             form = subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
         except AffineAnalysisError:

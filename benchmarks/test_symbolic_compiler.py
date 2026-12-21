@@ -8,6 +8,7 @@ from benchmark_trials import benchmark_trials
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
 
 from bilt import equation
+from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._linear_block import extract_qualified_linear_block
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._symbolic_boundary import symbol_names
@@ -326,9 +327,13 @@ def _benchmark_difference(x: float, y: float, q: float) -> bool:
 
 
 @pytest.mark.parametrize("size", (1, 8, 32))
-@pytest.mark.parametrize("native_affine", (False, True), ids=("python", "native"))
+@pytest.mark.parametrize(
+    ("mode", "passes"),
+    (("python", 1), ("native", 1), ("python", 3), ("native", 3), ("native-uncached", 3)),
+    ids=("single-python", "single-native", "three-pass-python", "three-pass-native", "three-pass-native-uncached"),
+)
 def test_affine_block_boundary(
-    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, native_affine: bool
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, mode: str, passes: int
 ) -> None:
     """Measure the extraction seam, including native import and result translation."""
 
@@ -356,16 +361,29 @@ def test_affine_block_boundary(
             assert result.coefficients == expected_coefficients
             assert result.rhs == expected_rhs
 
-        return _SymbolicTrial(lambda: extract_qualified_linear_block(block, native_affine=native_affine), verify)
+        def uncached() -> LinearBlock:
+            with block_compiler_scope(native_affine=True):
+                return extract_qualified_linear_block(block)
+
+        def run() -> LinearBlock:
+            if mode == "native-uncached":
+                result = uncached()
+                for _ in range(passes - 1):
+                    result = uncached()
+                return result
+            with block_compiler_scope(native_affine=mode == "native"):
+                result = extract_qualified_linear_block(block)
+                for _ in range(passes - 1):
+                    result = extract_qualified_linear_block(block)
+                return result
+
+        return _SymbolicTrial(run, verify)
 
     _measure(
         benchmark,
         request,
         prepare,
-        operation="affine-block-boundary",
+        operation=f"affine-block-boundary-{passes}-pass",
         size=size,
-        scope=(
-            f"{'native-import' if native_affine else 'python'}: "
-            "extract all coefficients and RHS from 2*size ordered qualified rows"
-        ),
+        scope=(f"{mode}: extract all coefficients and RHS from 2*size ordered qualified rows {passes} time(s)"),
     )
