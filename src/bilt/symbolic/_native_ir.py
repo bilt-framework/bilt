@@ -13,11 +13,10 @@ from bilt._native import NativeDag
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._differential import AT, DEFERRED_GRAD
 from bilt.symbolic._errors import BiltSymbolicError
+from bilt.symbolic._tree import Tree, int_tree
 
 if typing.TYPE_CHECKING:
     from collections.abc import Iterable
-
-    from bilt.symbolic._tree import Tree
 
 
 # Recognise operators by identity, just as the existing symbolic passes do.
@@ -185,3 +184,62 @@ class NativeExpressionGraph:
             index for index, atom in enumerate(self.atoms) if atom.atom_type is ops.SymbolType and atom.value in symbols
         ]
         return dict(zip(self.trees, self.dag.leaf_dependency_mask(selected), strict=True))
+
+
+def extract_affine_rows(
+    equations: Iterable[Tree], unknowns: tuple[str, ...]
+) -> tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]] | None:
+    """Return a complete affine block, or request ordinary Python extraction.
+
+    The canonical arithmetic atoms and constants are included in the single
+    forest import. The native pass constructs and simplifies expressions
+    without Python callbacks, returning only the reachable generated nodes
+    and sparse coefficient/RHS references.
+    """
+    zero, one = int_tree(0), int_tree(1)
+    graph = NativeExpressionGraph.from_trees(
+        (*equations, zero, one, *(Tree(op) for op in (ops.ADD, ops.MUL, ops.NEG, ops.INV)))
+    )
+    # Custom numeric and symbol payloads may have Python-specific equality
+    # or string conversion. Let the original extractor interpret them.
+    if any(
+        (atom.atom_type is ops.IntType and type(atom.value) is not int)
+        or (atom.atom_type is ops.FloatType and type(atom.value) is not float)
+        or (atom.atom_type is ops.SymbolType and type(atom.value) is not str)
+        for atom in graph.atoms
+    ):
+        return None
+    columns = {name: index for index, name in enumerate(unknowns)}
+    if len(columns) != len(unknowns):
+        return None
+    result = graph.dag.affine_rows(
+        [
+            columns.get(typing.cast("str", atom.value)) if atom.atom_type is ops.SymbolType else None
+            for atom in graph.atoms
+        ]
+    )
+    if result is None:
+        return None
+
+    return _decode_affine_rows(graph, result, len(unknowns), zero)
+
+
+def _decode_affine_rows(
+    graph: NativeExpressionGraph,
+    result: tuple[list[tuple[int, list[int]]], list[tuple[list[tuple[int, int]], int]]],
+    column_count: int,
+    zero: Tree,
+) -> tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]]:
+    generated, rows = result
+    trees = list(graph.trees)
+    for head, children in generated:
+        trees.append(Tree(graph.atoms[head], tuple(trees[child] for child in children)))
+    coefficients = []
+    rhs = []
+    for entries, constant in rows:
+        row = [zero] * column_count
+        for column, index in entries:
+            row[column] = trees[index]
+        coefficients.append(tuple(row))
+        rhs.append(trees[constant])
+    return tuple(coefficients), tuple(rhs)

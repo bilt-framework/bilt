@@ -714,12 +714,13 @@ planning workload.
 `test_native_block_compilation` in `test_coupled_linear_analysis.py` uses
 existing physical electrical and thermal model fixtures, including a
 nested pointwise block and a reduction requiring tensor-operator
-fallback. It selects the native-dependency strategy at the production
+fallback. It selects the native-affine strategy at the production
 block classifier without changing the default solver. Both modes time
 cold analyser construction, planning, realisation and chaining, and
 check the numerical answers, domains and units outside timing. The
-native mode includes the full graph import. Only the dependency pass is
-native; arithmetic construction and all numerical work remain Python.
+native mode includes the full graph import and result translation. Rust
+computes dependencies, affine coefficients and RHS expressions; unsupported
+rows replay the Python extractor. Numerical work remains in the backend.
 
 Run the comparison with a fixed environment and export distributions:
 

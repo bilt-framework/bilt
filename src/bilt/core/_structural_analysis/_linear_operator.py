@@ -37,11 +37,11 @@ class LinearOperatorBlock:
 
 
 def extract_supported_linear_block(
-    block: PlanBlock, *, native_dependencies: bool = False
+    block: PlanBlock, *, native_affine: bool = False
 ) -> LinearBlock | LinearOperatorBlock:
     """Prefer pointwise coefficients; retain supported linear tensor operations."""
     try:
-        return extract_linear_block(block, native_dependencies=native_dependencies)
+        return extract_linear_block(block, native_affine=native_affine)
     except BiltLinearBlockError as error:
         if not isinstance(error.__cause__, AffineAnalysisError):
             raise
@@ -74,11 +74,11 @@ def extract_supported_linear_block(
 
 
 def extract_supported_qualified_block(
-    block: QualifiedBlock, *, native_dependencies: bool = False
+    block: QualifiedBlock, *, native_affine: bool = False
 ) -> LinearBlock | LinearOperatorBlock:
     """Retain qualified receiver expressions for the existing supported tensor operators."""
     try:
-        return extract_qualified_linear_block(block, native_dependencies=native_dependencies)
+        return extract_qualified_linear_block(block, native_affine=native_affine)
     except BiltLinearBlockError as error:
         if not isinstance(error.__cause__, AffineAnalysisError):
             raise
