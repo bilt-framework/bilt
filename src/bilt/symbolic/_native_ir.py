@@ -74,8 +74,8 @@ def _atom_specification(atom: ops.Atom) -> tuple[str, str]:  # noqa: PLR0911 - e
     # (including custom numeric subclasses) into a different value.
     if atom.atom_type is ops.SymbolType:
         return _symbol_specification(value)
-    if atom.atom_type is ops.IntType and type(value) is int:
-        return "integer", hex(value)
+    if atom.atom_type is ops.IntType:
+        return ("integer", hex(value)) if type(value) is int else ("opaque_integer", "")
     if atom.atom_type is ops.FloatType and type(value) is float:
         return "float", struct.pack(">d", value).hex()
     if atom.atom_type is ops.AxisType and type(value) is int:
@@ -174,28 +174,70 @@ class NativeExpressionGraph:
             exact[tree] = 1 if tree is target else sum(exact[child] for child in tree.args)
         return tuple(exact[self.trees[root]] for root in self.dag.roots)
 
+    def _selected_symbols(self, symbols: frozenset[str]) -> list[int]:
+        return [
+            index for index, atom in enumerate(self.atoms) if atom.atom_type is ops.SymbolType and atom.value in symbols
+        ]
+
+    def operator_errors(
+        self,
+        symbols: frozenset[str],
+        *,
+        roots: list[int] | None = None,
+        equalities: bool = False,
+    ) -> tuple[OperatorFailure | None, ...]:
+        """Check all roots with one native dependency and operator pass.
+
+        Select symbol atoms using Python name equality, retaining custom atom
+        identities without requiring the native compiler to interpret them.
+        """
+        errors = self.dag.operator_errors(
+            self._selected_symbols(symbols), self.dag.roots if roots is None else roots, equalities=equalities
+        )
+        return tuple((error[0], self.trees[error[1]]) if error is not None else None for error in errors)
+
     def leaf_dependencies(self, symbols: frozenset[str]) -> dict[Tree, bool]:
         """Map every imported expression to its syntactic leaf dependency.
 
         Unlike symbol_dependencies, this matches affine analysis: only leaf
         symbol atoms count, and the original Python name equality applies.
         """
-        selected = [
-            index for index, atom in enumerate(self.atoms) if atom.atom_type is ops.SymbolType and atom.value in symbols
-        ]
-        return dict(zip(self.trees, self.dag.leaf_dependency_mask(selected), strict=True))
+        return dict(zip(self.trees, self.dag.leaf_dependency_mask(self._selected_symbols(symbols)), strict=True))
 
 
 type AffineRows = tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]]
+type OperatorFailure = tuple[str, Tree]
+type AffineFailure = tuple[str, Tree]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class NativeAffineForest:
+class NativeBlockClassification:
+    """Native mathematical verdicts in the current source row order."""
+
+    affine: AffineRows | None
+    affine_failures: tuple[AffineFailure | None, ...]
+    operator_errors: tuple[OperatorFailure | None, ...]
+
+    def reordered(self, indices: tuple[int, ...]) -> NativeBlockClassification:
+        affine = None
+        if self.affine is not None:
+            coefficients, rhs = self.affine
+            affine = tuple(coefficients[index] for index in indices), tuple(rhs[index] for index in indices)
+        return NativeBlockClassification(
+            affine,
+            tuple(self.affine_failures[index] for index in indices),
+            tuple(self.operator_errors[index] for index in indices) if self.operator_errors else (),
+        )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class NativeBlockForest:
     """One imported forest reusable with different ordered unknown columns.
 
     Source rows precede the canonical arithmetic atoms and constants in the
-    native graph's root table. The pass constructs expressions without Python
-    callbacks and returns only the reachable generated nodes and references.
+    native graph's root table. The pass classifies tensor operations and
+    constructs affine expressions without Python callbacks, returning source
+    references and only the reachable generated nodes.
     """
 
     graph: NativeExpressionGraph
@@ -218,14 +260,18 @@ class NativeAffineForest:
         )
         return cls(graph, zero, supported_payloads)
 
-    def extract(self, unknowns: tuple[str, ...]) -> AffineRows | None:
-        """Extract affine rows in import order, or request Python fallback."""
+    def operator_errors(self, unknowns: tuple[str, ...]) -> tuple[OperatorFailure | None, ...]:
+        """Check tensor operators even when affine construction needs Python replay."""
+        return self.graph.operator_errors(frozenset(unknowns), roots=self.graph.dag.roots[:-6], equalities=True)
+
+    def classify(self, unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
+        """Classify rows in import order, or request Python fallback."""
         if not self.supported_payloads:
             return None
         columns = {name: index for index, name in enumerate(unknowns)}
         if len(columns) != len(unknowns):
             return None
-        result = self.graph.dag.affine_rows(
+        result = self.graph.dag.classify_rows(
             [
                 columns.get(typing.cast("str", atom.value)) if atom.atom_type is ops.SymbolType else None
                 for atom in self.graph.atoms
@@ -233,7 +279,12 @@ class NativeAffineForest:
         )
         if result is None:
             return None
-        return _decode_affine_rows(self.graph, result, len(unknowns), self.zero)
+        affine, failures, errors = result
+        return NativeBlockClassification(
+            _decode_affine_rows(self.graph, affine, len(unknowns), self.zero) if affine is not None else None,
+            tuple((failure[0], self.graph.trees[failure[1]]) if failure is not None else None for failure in failures),
+            tuple((error[0], self.graph.trees[error[1]]) if error is not None else None for error in errors),
+        )
 
 
 def _decode_affine_rows(

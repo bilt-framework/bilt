@@ -7,9 +7,11 @@ import pytest
 from benchmark_trials import benchmark_trials
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
 
-from bilt import equation
+from bilt import Tensor, axis, equation
+from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._linear_block import extract_qualified_linear_block
+from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._symbolic_boundary import symbol_names
 from bilt.symbolic._algebra._affine import as_affine
@@ -386,4 +388,76 @@ def test_affine_block_boundary(
         operation=f"affine-block-boundary-{passes}-pass",
         size=size,
         scope=(f"{mode}: extract all coefficients and RHS from 2*size ordered qualified rows {passes} time(s)"),
+    )
+
+
+_NATIVE_TENSOR_AXIS = axis("native_tensor_benchmark")
+
+
+@equation
+def _benchmark_tensor_total(x: Tensor, y: float) -> bool:
+    return x.sum(_NATIVE_TENSOR_AXIS) == y
+
+
+@equation
+def _benchmark_tensor_balance(x: Tensor, y: float, p: Tensor) -> bool:
+    return x + y == p
+
+
+@pytest.mark.parametrize("size", (1, 8, 32))
+@pytest.mark.parametrize("mode", ("python", "native", "native-uncached"))
+def test_tensor_block_boundary(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, mode: str
+) -> None:
+    """Measure classification and source retention for repeated tensor blocks."""
+
+    def prepare() -> _SymbolicTrial[LinearOperatorBlock]:
+        paths = tuple(f"block{index}" for index in range(size))
+        rows = tuple(
+            QualifiedEquation(source, (path,))
+            for path in paths
+            for source in (_benchmark_tensor_total, _benchmark_tensor_balance)
+        )
+        unknowns = tuple(f"{path}.{name}" for path in paths for name in ("x", "y"))
+        block = QualifiedBlock(rows, unknowns)
+        expected = tuple((row.tree.left, row.tree.right) for row in block.rows)
+
+        def classify() -> LinearOperatorBlock:
+            result = classify_coupled_block(block)
+            assert isinstance(result, LinearOperatorBlock)
+            return result
+
+        def run() -> LinearOperatorBlock:
+            if mode == "native-uncached":
+
+                def fresh() -> LinearOperatorBlock:
+                    with block_compiler_scope(native_affine=True):
+                        return classify()
+
+                fresh()
+                fresh()
+                return fresh()
+            with block_compiler_scope(native_affine=mode == "native"):
+                classify()
+                classify()
+                return classify()
+
+        def verify(result: LinearOperatorBlock) -> None:
+            assert result.block is block
+            assert result.unknowns == unknowns
+            assert result.equations == expected
+
+        return _SymbolicTrial(run, verify)
+
+    benchmark.extra_info.update(
+        affine_strategy="python" if mode == "python" else mode,
+        tensor_strategy="native",
+    )
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="tensor-block-boundary-three-pass",
+        size=size,
+        scope=f"{mode}: classify 2*size ordered qualified tensor rows three times",
     )

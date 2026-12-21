@@ -7,8 +7,13 @@ PR 2 introduces the native immutable symbolic DAG and an explicit bulk
 import boundary; PR 3 implements its first native operations: identity-based
 traversal, occurrence counts and batched syntactic symbol dependencies.
 PR 4 establishes the first optional integration at coupled-block affine
-extraction. There is not yet a native mathematical transformation or
-change to the default Python model construction/evaluation path.
+extraction. PR 5 implements native affine form construction, PR 6 reuses
+forests across passes, and PR 7 extends the same boundary to linear
+tensor-operator classification. PR 8 retires the Python tensor-operator
+validator in favour of that native pass for both affine strategies. PR 9
+returns structured affine diagnostics and selects native block classification
+by default, retaining Python for indeterminate inputs and scalar isolation. Public
+model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
 
@@ -138,7 +143,7 @@ on an existing forest and the same native queries including the import.
 
 The initial ownership seam is the symbolic realisation of a selected
 primitive equation block, not an individual symbolic helper and not the
-entire unexpanded model. The internal affine-block input in
+entire unexpanded model. The internal block input in
 `core/_structural_analysis/_linear_block.py` normalises both local
 `PlanBlock` and expanded `QualifiedBlock` into ordered validated equality
 rows and an explicit set of unknowns. Local rows retain sorted matched
@@ -146,8 +151,7 @@ output order; qualified rows and columns retain caller order. The original
 block and its row source objects remain authoritative for identity,
 instance paths, declared ports, domain hints and diagnostics.
 
-The default extraction path still uses Python. The private native strategy
-imports the whole validated forest once,
+The default native block classifier imports the whole validated forest once,
 including canonical arithmetic atoms and constants. A topological pass
 computes syntactic leaf dependencies and sparse affine forms. Rust
 constructs coefficients and RHS using the same limited expression
@@ -157,31 +161,48 @@ references back to Python; original atom/tree identities are retained.
 No numeric folding, tensor layout, rank analysis or backend policy is
 introduced.
 
-Unsupported algebra, nonstandard scalar/symbol payloads, duplicate
-structural rows and excessive simplification depth/expansion request
-Python replay. Native runtime errors propagate rather than being
-misclassified as nonlinearity. Replay preserves the original
-source-specific diagnostics and existing tensor/nonlinear strategies.
-Invalid later rows also replay lazy validation to preserve error order.
+The unified native classifier distinguishes a definite affine rejection
+from an indeterminate construction (nonstandard payloads, malformed
+expressions or excessive simplification depth/expansion). After a definite
+affine rejection it checks supported linear tensor operators using the same
+dependency mask, including reductions and literal selections. Tensor rows
+retain the complete source expressions, not constructed coefficients.
+Per-row rejection information identifies the offending source subtree;
+Python attaches the current equation name and instance path. Nonlinear
+residual extraction and all domain and numerical lowering remain in Python.
+
+Tensor-operator validation now always uses the native pass, including
+coordinate-constrained execution. The old recursive Python validator exists
+only as an independent differential-test oracle. The standalone native
+query validates a batch of source equations without speculative affine
+construction, retaining opaque symbol and integer identities at the boundary.
+Only indeterminate affine results request Python replay. Strict affine-only
+callers translate native nonlinear and unsupported-expression verdicts from
+the original offending subtree, preserving the cause and row label. Native
+runtime errors propagate rather than being misclassified as nonlinearity. If a
+later row is malformed, the strict entry point analyses the valid prefix to
+preserve the original lazy error order.
 
 ### Request-scoped compiler ownership
 
 The causalization analyser establishes a private `block_compiler_scope()`
 at analysis, joint analysis and standalone route-query entry points.
-Nested analyses share the same session. An explicit
-`block_compiler_scope(native_affine=True)` selects the experimental
-strategy for the entire request, including preflight, matching, planning
-and realisation. No individual block compiler or realiser selects its own
+Nested analyses share the same native-default session for the entire request,
+including preflight, matching, planning and realisation. An explicit private
+`block_compiler_scope(native_affine=False)` selects the legacy reference
+affine strategy only for comparative tests and benchmarks. No individual block compiler or realiser selects its own
 strategy.
 
 The session imports each distinct set of validated equality trees once;
 an immutable native graph can be queried with different unknown columns.
-It also retains completed affine results for the same ordered columns.
+It also retains completed classifications and standalone tensor verdicts
+for the same ordered columns. Both strategies reuse the same forest cache.
 Reordered rows and repeated identical trees are projected back into the
-caller's exact order and multiplicity. Each extraction still validates
-the original source rows and constructs a `LinearBlock` with the caller's
-block identity. A cached native rejection requests fresh Python fallback,
-not a cached error or a claim of nonlinearity.
+caller's exact order and multiplicity, including per-row diagnostics.
+Each classification validates the original source rows and constructs a
+`LinearBlock` or `LinearOperatorBlock` with the caller's block identity.
+Indeterminate classifications still request reference replay, not a cached
+exception or a claim of nonlinearity.
 
 Forest and result retention are bounded and request-local. No numerical
 domains, backend callables, route failures or instance values are retained.
@@ -190,9 +211,10 @@ Partially overlapping forests are still imported separately; a shared
 append-only request arena spanning different forests is a later step.
 
 Measure single extraction, repeated extraction (with and without graph
-reuse) and complete cold analysis with both strategies. The native path
-remains opt-in until fallback and end-to-end performance are established.
-Keep the Python reference for diagnostic replay and scalar isolation;
+reuse), complete cold analysis and warm evaluation. Native affine construction
+is the default, subject to paired CI performance review. Native tensor
+validation is authoritative in both strategies.
+Keep Python affine arithmetic for indeterminate replay and scalar isolation;
 remove it incrementally as those operations acquire equivalent native
 implementations.
 

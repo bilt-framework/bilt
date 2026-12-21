@@ -676,6 +676,7 @@ not public modelling or numerical execution. They measure separate scopes:
 | Native distinct subtrees (PR 3 onwards) | 16, 128, 1024 distinct products | Same result as the Python distinct-subtrees benchmark, with native reuse or import |
 | Forest symbol dependencies (PR 3 onwards) | 16, 128, 1024 common symbols; 16 roots | Return exact name sets for every root |
 | Forest occurrence counts (PR 3 onwards) | 16, 128, 1024 common products; 16 roots | Return exact target occurrence counts for every root, retaining sharing and repeated edges |
+| Tensor block boundary (PR 7 onwards) | 1, 8, 32 pairs of qualified rows | Three classifications of coupled reduction and pointwise equations, including native import and reuse |
 | Affine block boundary (PR 4 onwards) | 1, 8, 32 pairs of qualified rows | Complete affine coefficient and RHS extraction with Python dependencies or one native import and leaf-dependency pass |
 
 These cases reuse the checked-trial runner: input preparation and
@@ -714,6 +715,14 @@ three-pass cases compare repeated Python extraction, repeated native
 imports in fresh sessions, and one native session reusing the forest and
 completed forms.
 
+`test_tensor_block_boundary` measures the complete coupled-block classifier
+for rows that require linear tensor operators. It verifies the original
+receiver trees, row order and unknown columns outside timing. The historical
+`python` mode means the private reference Python affine strategy followed by
+native tensor validation; `native` and `native-uncached` also use native
+affine construction, with reused or fresh sessions respectively. The old
+Python tensor algorithm is no longer executed in production.
+
 `test_native_block_compilation` in `test_coupled_linear_analysis.py` uses
 existing physical electrical and thermal model fixtures, including a
 nested pointwise block and a reduction requiring tensor-operator
@@ -722,14 +731,15 @@ request, rather than patching only the realiser. Both modes time cold
 analyser construction, planning, realisation and chaining, and check the
 numerical answers, domains and units outside timing. The native mode
 includes full graph import and result translation, computing dependencies,
-affine coefficients and RHS expressions in Rust. Unsupported rows replay
-the Python extractor; numerical work remains in the backend.
+affine coefficients and RHS expressions in Rust. Definite affine rejections
+are translated from native diagnostics; only indeterminate rows require
+Python arithmetic. Numerical work remains in the backend.
 
 Run the comparison with a fixed environment and export distributions:
 
 ```sh
 uv run pytest benchmarks/test_coupled_linear_analysis.py -k test_native_block_compilation --benchmark-only --search-rounds=10 --timeout=30 --benchmark-json=../native-block-compilation.json
-uv run pytest benchmarks/test_symbolic_compiler.py -k test_affine_block_boundary --benchmark-only --search-rounds=10 --timeout=30 --benchmark-json=../native-block-extraction.json
+uv run pytest benchmarks/test_symbolic_compiler.py -k 'test_affine_block_boundary or test_tensor_block_boundary' --benchmark-only --search-rounds=10 --timeout=30 --benchmark-json=../native-block-extraction.json
 ```
 
 The existing CI benchmark lane also reports a bounded five-round sample
@@ -738,6 +748,15 @@ informational (shared-runner noise and hybrid implementation limit
 conclusions); only successful execution and numerical correctness are
 enforced. Use repeat measurements on a controlled machine before enabling
 a caller or claiming a speedup.
+
+The paired native-block performance workflow runs the PR base and candidate
+on one runner, in baseline/candidate/candidate/baseline order, with both
+locked environments built before timing. It measures the actual default
+compiler on physical cold-analysis and warm-evaluation cases (including
+larger and nested cases), and compares explicit Python-affine and
+native-affine strategies at the synthetic boundary. It saves raw timing
+distributions and summarizes medians; timing remains informational rather
+than a flaky automated pass/fail threshold.
 
 ### Collecting a baseline
 

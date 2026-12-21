@@ -50,7 +50,7 @@ run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_incidence.py benchmarks/test_symbolic_compiler.py --benchmark-disable --search-rounds=1 --timeout=30
 
 # Bounded transfer-inclusive timings, without performance thresholds.
-run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_symbolic_compiler.py -k 'test_native_block_compilation or test_affine_block_boundary' --benchmark-only --search-rounds=5 --timeout=30
+run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_symbolic_compiler.py -k 'test_native_block_compilation or test_affine_block_boundary or test_tensor_block_boundary' --benchmark-only --search-rounds=5 --timeout=30
 
 run uv run pytest benchmarks/test_physical_verification.py benchmarks/test_adversarial_verification.py benchmarks/test_verification_metrics.py benchmarks/test_verification_report.py --benchmark-disable --timeout=30
 
