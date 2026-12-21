@@ -3,16 +3,19 @@ from unittest.mock import patch
 
 import pytest
 
+from bilt import axis
 from bilt._native import NativeDag
+from bilt.core._structural_analysis._linear_operator import validate_linear_operator
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
 from bilt.symbolic._algebra._expr_ops import negate, zero
-from bilt.symbolic._native_ir import AffineRows, NativeAffineForest, NativeExpressionGraph
-from bilt.symbolic._tree import Tree, equality_tree, float_tree, int_tree, symbol_tree
+from bilt.symbolic._native_ir import AffineRows, NativeBlockForest, NativeExpressionGraph
+from bilt.symbolic._tree import Tree, coordinate_tree, equality_tree, float_tree, int_tree, named_axis_tree, symbol_tree
 
 
 def _extract_affine_rows(equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> AffineRows | None:
-    return NativeAffineForest.from_equations(equations).extract(unknowns)
+    result = NativeBlockForest.from_equations(equations).classify(unknowns)
+    return result.affine if result is not None else None
 
 
 def test_affine_rows_match_reference_arithmetic_and_preserve_identity() -> None:
@@ -79,9 +82,9 @@ def test_custom_numeric_payload_requests_python_replay() -> None:
 def test_native_affine_api_rejects_invalid_column_mapping() -> None:
     dag = NativeDag([("integer", "0x0")], [(0, [])], [0])
     with pytest.raises(ValueError, match="Invalid affine column mapping"):
-        dag.affine_rows([])
+        dag.classify_rows([])
     with pytest.raises(ValueError, match="Invalid affine column mapping"):
-        dag.affine_rows([0])
+        dag.classify_rows([0])
 
 
 def test_generated_small_expressions_match_python_or_request_replay() -> None:
@@ -112,3 +115,103 @@ def test_generated_small_expressions_match_python_or_request_replay() -> None:
         else:
             expected = ((tuple(form.coefficients.get(name, zero()) for name in names),), (negate(form.constant),))
             assert actual == expected, equation
+
+
+def test_tensor_classification_matches_reference_for_generated_expressions() -> None:
+    """Check complete receiver traversal and first rejection, not just acceptance."""
+    rng = random.Random(754)  # noqa: S311 - deterministic algebra corpus
+    x, y, external = (symbol_tree(name) for name in ("x", "y", "external"))
+    axis_leaf = named_axis_tree(axis("native_operator"))
+    coordinate = coordinate_tree("reference")
+    leaves = (x, y, external, int_tree(0), float_tree(0.5))
+    symbols = frozenset({"x", "y"})
+
+    def generate(depth: int) -> Tree:
+        if depth == 0:
+            return rng.choice(leaves)
+        child = generate(depth - 1)
+        operator = rng.choice(
+            (
+                ops.SUM,
+                ops.MEAN,
+                ops.GROUP_SUM,
+                ops.MIN,
+                ops.MAX,
+                ops.PROD,
+                ops.ADD,
+                ops.MUL,
+                ops.NEG,
+                ops.ISEL,
+                ops.SEL,
+                ops.POW,
+            )
+        )
+        if operator in (ops.SUM, ops.MEAN, ops.MIN, ops.MAX, ops.PROD):
+            return Tree(operator, (child, axis_leaf))
+        if operator is ops.GROUP_SUM:
+            return Tree(operator, (child, axis_leaf, axis_leaf))
+        if operator in (ops.ISEL, ops.SEL):
+            selector = rng.choice((coordinate, int_tree(1), x, external))
+            return Tree(operator, (child, axis_leaf, selector))
+        if operator is ops.NEG:
+            return Tree(operator, (child,))
+        return Tree(operator, (child, generate(depth - 1)))
+
+    # Include every supported operator explicitly alongside mixed nesting,
+    # independent nonlinear subtrees, variable selectors, and two-sided errors.
+    expressions = (
+        Tree(ops.SUM, (x, axis_leaf)),
+        Tree(ops.MEAN, (x, axis_leaf)),
+        Tree(ops.GROUP_SUM, (x, axis_leaf, axis_leaf)),
+        Tree(ops.ISEL, (x, axis_leaf, int_tree(-1))),
+        Tree(ops.SEL, (x, axis_leaf, coordinate)),
+        Tree(ops.ISEL, (x, axis_leaf, external)),
+        Tree(ops.SEL, (x, axis_leaf, x)),
+        *(generate(3) for _ in range(500)),
+    )
+    equations = tuple(equality_tree(expr, expressions[-index - 1]) for index, expr in enumerate(expressions))
+    result = NativeBlockForest.from_equations(equations).classify(("x", "y"))
+    assert result is not None
+    assert result.affine is None
+    for equation, status, error in zip(equations, result.affine_statuses, result.operator_errors, strict=True):
+        _check_classification(equation, symbols, status, error)
+
+
+def _check_classification(equation: Tree, symbols: frozenset[str], status: str, error: tuple[str, Tree] | None) -> None:
+    if status == "unsupported":
+        with pytest.raises(AffineAnalysisError):
+            subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
+    else:
+        assert status == "affine"
+        subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
+
+    def validate() -> None:
+        validate_linear_operator(equation.left, symbols)
+        validate_linear_operator(equation.right, symbols)
+
+    if error is None:
+        validate()
+    else:
+        kind, source = error
+        expected = (
+            "Linear unknown selections require a literal position or coordinate."
+            if kind == "selection"
+            else f"Unsupported unknown-dependent linear operator: {source!s}."
+        )
+        with pytest.raises(AffineAnalysisError) as reference:
+            validate()
+        assert expected == str(reference.value)
+
+
+def test_indeterminate_affine_row_is_not_reported_as_unsupported() -> None:
+    x = symbol_tree("x")
+    # The deliberately malformed NEG is outside native affine construction;
+    # the tensor rejection must not take precedence when replay is needed.
+    first = equality_tree(Tree(ops.NEG, (x, int_tree(0))), int_tree(1))
+    second = equality_tree(Tree(ops.SUM, (x, named_axis_tree(axis("fallback_axis")))), int_tree(2))
+    result = NativeBlockForest.from_equations((first, second)).classify(("x",))
+    assert result is not None
+    assert result.affine is None
+    assert result.affine_statuses == ("fallback", "unsupported")
+    assert result.operator_errors == (None, None)
+    assert result.reordered((1, 0, 1)).affine_statuses == ("unsupported", "fallback", "unsupported")

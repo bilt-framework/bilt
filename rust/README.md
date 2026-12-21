@@ -7,8 +7,10 @@ PR 2 introduces the native immutable symbolic DAG and an explicit bulk
 import boundary; PR 3 implements its first native operations: identity-based
 traversal, occurrence counts and batched syntactic symbol dependencies.
 PR 4 establishes the first optional integration at coupled-block affine
-extraction. There is not yet a native mathematical transformation or
-change to the default Python model construction/evaluation path.
+extraction. PR 5 implements native affine form construction, PR 6 reuses
+forests across passes, and PR 7 extends the same boundary to linear
+tensor-operator classification. The default Python model
+construction/evaluation path remains unchanged.
 
 ## Compiler boundary
 
@@ -138,7 +140,7 @@ on an existing forest and the same native queries including the import.
 
 The initial ownership seam is the symbolic realisation of a selected
 primitive equation block, not an individual symbolic helper and not the
-entire unexpanded model. The internal affine-block input in
+entire unexpanded model. The internal block input in
 `core/_structural_analysis/_linear_block.py` normalises both local
 `PlanBlock` and expanded `QualifiedBlock` into ordered validated equality
 rows and an explicit set of unknowns. Local rows retain sorted matched
@@ -157,12 +159,21 @@ references back to Python; original atom/tree identities are retained.
 No numeric folding, tensor layout, rank analysis or backend policy is
 introduced.
 
-Unsupported algebra, nonstandard scalar/symbol payloads, duplicate
-structural rows and excessive simplification depth/expansion request
-Python replay. Native runtime errors propagate rather than being
-misclassified as nonlinearity. Replay preserves the original
-source-specific diagnostics and existing tensor/nonlinear strategies.
-Invalid later rows also replay lazy validation to preserve error order.
+The unified native classifier distinguishes a definite affine rejection
+from an indeterminate construction (nonstandard payloads, malformed
+expressions or excessive simplification depth/expansion). After a definite
+affine rejection it checks supported linear tensor operators using the same
+dependency mask, including reductions and literal selections. Tensor rows
+retain the complete source expressions, not constructed coefficients.
+Per-row rejection information identifies the offending source subtree;
+Python attaches the current equation name and instance path. Nonlinear
+residual extraction and all domain and numerical lowering remain in Python.
+
+Indeterminate results request Python replay. Strict affine-only callers
+also replay unsupported affine expressions to preserve their diagnostics.
+Native runtime errors propagate rather than being misclassified as
+nonlinearity. Invalid later rows replay lazy validation to preserve error
+order.
 
 ### Request-scoped compiler ownership
 
@@ -176,12 +187,13 @@ strategy.
 
 The session imports each distinct set of validated equality trees once;
 an immutable native graph can be queried with different unknown columns.
-It also retains completed affine results for the same ordered columns.
+It also retains completed classifications for the same ordered columns.
 Reordered rows and repeated identical trees are projected back into the
-caller's exact order and multiplicity. Each extraction still validates
-the original source rows and constructs a `LinearBlock` with the caller's
-block identity. A cached native rejection requests fresh Python fallback,
-not a cached error or a claim of nonlinearity.
+caller's exact order and multiplicity, including per-row diagnostics.
+Each classification validates the original source rows and constructs a
+`LinearBlock` or `LinearOperatorBlock` with the caller's block identity.
+Indeterminate classifications still request reference replay, not a cached
+exception or a claim of nonlinearity.
 
 Forest and result retention are bounded and request-local. No numerical
 domains, backend callables, route failures or instance values are retained.

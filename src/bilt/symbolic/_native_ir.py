@@ -187,15 +187,37 @@ class NativeExpressionGraph:
 
 
 type AffineRows = tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]]
+type OperatorFailure = tuple[str, Tree]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class NativeAffineForest:
+class NativeBlockClassification:
+    """Native mathematical verdicts in the current source row order."""
+
+    affine: AffineRows | None
+    affine_statuses: tuple[str, ...]
+    operator_errors: tuple[OperatorFailure | None, ...]
+
+    def reordered(self, indices: tuple[int, ...]) -> NativeBlockClassification:
+        affine = None
+        if self.affine is not None:
+            coefficients, rhs = self.affine
+            affine = tuple(coefficients[index] for index in indices), tuple(rhs[index] for index in indices)
+        return NativeBlockClassification(
+            affine,
+            tuple(self.affine_statuses[index] for index in indices),
+            tuple(self.operator_errors[index] for index in indices) if self.operator_errors else (),
+        )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class NativeBlockForest:
     """One imported forest reusable with different ordered unknown columns.
 
     Source rows precede the canonical arithmetic atoms and constants in the
-    native graph's root table. The pass constructs expressions without Python
-    callbacks and returns only the reachable generated nodes and references.
+    native graph's root table. The pass classifies tensor operations and
+    constructs affine expressions without Python callbacks, returning source
+    references and only the reachable generated nodes.
     """
 
     graph: NativeExpressionGraph
@@ -218,14 +240,14 @@ class NativeAffineForest:
         )
         return cls(graph, zero, supported_payloads)
 
-    def extract(self, unknowns: tuple[str, ...]) -> AffineRows | None:
-        """Extract affine rows in import order, or request Python fallback."""
+    def classify(self, unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
+        """Classify rows in import order, or request Python fallback."""
         if not self.supported_payloads:
             return None
         columns = {name: index for index, name in enumerate(unknowns)}
         if len(columns) != len(unknowns):
             return None
-        result = self.graph.dag.affine_rows(
+        result = self.graph.dag.classify_rows(
             [
                 columns.get(typing.cast("str", atom.value)) if atom.atom_type is ops.SymbolType else None
                 for atom in self.graph.atoms
@@ -233,7 +255,12 @@ class NativeAffineForest:
         )
         if result is None:
             return None
-        return _decode_affine_rows(self.graph, result, len(unknowns), self.zero)
+        affine, statuses, errors = result
+        return NativeBlockClassification(
+            _decode_affine_rows(self.graph, affine, len(unknowns), self.zero) if affine is not None else None,
+            tuple(statuses),
+            tuple((error[0], self.graph.trees[error[1]]) if error is not None else None for error in errors),
+        )
 
 
 def _decode_affine_rows(

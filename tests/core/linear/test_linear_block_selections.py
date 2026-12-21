@@ -26,6 +26,8 @@ if typing.TYPE_CHECKING:
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.symbolic._axes import Axis, Coordinate
 
+pytestmark = pytest.mark.usefixtures("compiler_strategy")
+
 TIME = make_axis("time")
 SITE = make_axis("site")
 OverTime = typing.Annotated[Tensor, domain(TIME)]

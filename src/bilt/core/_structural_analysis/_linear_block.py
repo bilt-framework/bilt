@@ -67,7 +67,7 @@ class _EquationRow:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _AffineBlockInput:
+class _BlockInput:
     """The algebraic compiler boundary, independent of any numerical backend.
 
     The ordered sources retain original equation identity (and instance path
@@ -150,7 +150,7 @@ class _AffineBlockInput:
 
 
 def _extract_block(block: PlanBlock | QualifiedBlock) -> LinearBlock:
-    prepared = _AffineBlockInput.from_block(block)
+    prepared = _BlockInput.from_block(block)
     compiler = current_block_compiler()
     if compiler is None or not compiler.native_affine:
         return prepared.extract(prepared.validated_rows())

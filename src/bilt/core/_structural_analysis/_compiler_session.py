@@ -8,17 +8,17 @@ from collections import OrderedDict
 if typing.TYPE_CHECKING:
     from collections.abc import Generator
 
-    from bilt.symbolic._native_ir import AffineRows, NativeAffineForest
+    from bilt.symbolic._native_ir import AffineRows, NativeBlockClassification, NativeBlockForest
     from bilt.symbolic._tree import Tree
 
 _MAX_FORESTS = 16
-_MAX_FORMS_PER_FOREST = 4
+_MAX_CLASSIFICATIONS_PER_FOREST = 4
 # Do not retain a dense matrix larger than this per cached formulation.
 _MAX_CACHED_CELLS = 65_536
 
 
-class _CachedAffineForest:
-    """Retain a native forest and a small cache of completed affine forms.
+class _CachedBlockForest:
+    """Retain a native forest and a small cache of completed classifications.
 
     Equation trees are immutable and interned. The distinct roots identify
     mathematical rows, not their source equations. The caller retains and
@@ -26,53 +26,56 @@ class _CachedAffineForest:
     """
 
     def __init__(self, equations: tuple[Tree, ...]) -> None:
-        from bilt.symbolic._native_ir import NativeAffineForest  # noqa: PLC0415 - lazy native compiler import
+        from bilt.symbolic._native_ir import NativeBlockForest  # noqa: PLC0415 - lazy native compiler import
 
         self.roots = tuple(dict.fromkeys(equations))
         self.indices = {root: index for index, root in enumerate(self.roots)}
-        self.compiler: NativeAffineForest = NativeAffineForest.from_equations(self.roots)
-        self.forms: OrderedDict[tuple[str, ...], AffineRows | None] = OrderedDict()
+        self.compiler: NativeBlockForest = NativeBlockForest.from_equations(self.roots)
+        self.classifications: OrderedDict[tuple[str, ...], NativeBlockClassification | None] = OrderedDict()
 
-    def extract(self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> AffineRows | None:
-        if unknowns in self.forms:
-            self.forms.move_to_end(unknowns)
-            result = self.forms[unknowns]
+    def classify(self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
+        if unknowns in self.classifications:
+            self.classifications.move_to_end(unknowns)
+            result = self.classifications[unknowns]
         else:
-            result = self.compiler.extract(unknowns)
+            result = self.compiler.classify(unknowns)
             if self.compiler.supported_payloads and (
-                result is None or len(self.roots) * len(unknowns) <= _MAX_CACHED_CELLS
+                result is None or result.affine is None or len(self.roots) * len(unknowns) <= _MAX_CACHED_CELLS
             ):
-                self.forms[unknowns] = result
-                if len(self.forms) > _MAX_FORMS_PER_FOREST:
-                    self.forms.popitem(last=False)
+                self.classifications[unknowns] = result
+                if len(self.classifications) > _MAX_CLASSIFICATIONS_PER_FOREST:
+                    self.classifications.popitem(last=False)
         if result is None or equations == self.roots:
             return result
 
         # Reapply the caller's row order, including repeated source trees.
-        coefficients, rhs = result
-        indices = tuple(self.indices[row] for row in equations)
-        return tuple(coefficients[index] for index in indices), tuple(rhs[index] for index in indices)
+        return result.reordered(tuple(self.indices[row] for row in equations))
 
 
 class BlockCompilerSession:
-    """Own native forests and backend-independent affine results for one request."""
+    """Own native forests and backend-independent classification results for one request."""
 
     def __init__(self, *, native_affine: bool) -> None:
         self.native_affine = native_affine
-        self._forests: OrderedDict[frozenset[Tree], _CachedAffineForest] = OrderedDict()
+        self._forests: OrderedDict[frozenset[Tree], _CachedBlockForest] = OrderedDict()
 
     def extract_affine(self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> AffineRows | None:
+        """Strict affine extraction, sharing the block classification."""
+        result = self.classify(equations, unknowns)
+        return result.affine if result is not None else None
+
+    def classify(self, equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
         """Reuse identical source forests across matching, planning and realisation."""
         key = frozenset(equations)
         if key in self._forests:
             self._forests.move_to_end(key)
             forest = self._forests[key]
         else:
-            forest = _CachedAffineForest(equations)
+            forest = _CachedBlockForest(equations)
             self._forests[key] = forest
             if len(self._forests) > _MAX_FORESTS:
                 self._forests.popitem(last=False)
-        return forest.extract(equations, unknowns)
+        return forest.classify(equations, unknowns)
 
 
 _session: contextvars.ContextVar[BlockCompilerSession | None] = contextvars.ContextVar(

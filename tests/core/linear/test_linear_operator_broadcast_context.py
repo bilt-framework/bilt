@@ -36,6 +36,8 @@ if typing.TYPE_CHECKING:
     from bilt._backend import Backend
     from bilt.core._model_constituent import BiltModelConstituent
 
+pytestmark = pytest.mark.usefixtures("compiler_strategy")
+
 TIME = axis("time")
 SITE = axis("site")
 Shared = typing.Annotated[Tensor, Domain.scalar()]

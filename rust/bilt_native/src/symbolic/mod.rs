@@ -3,7 +3,7 @@ mod analysis;
 mod atoms;
 mod dag;
 
-use affine::AffineRows;
+use affine::ClassifiedRows;
 use atoms::AtomPayload;
 use dag::{AtomId, ExprId, ExpressionDag};
 use pyo3::exceptions::{PyIndexError, PyValueError};
@@ -108,7 +108,7 @@ impl NativeDag {
         Ok(self.graph.leaf_dependency_mask(&selected))
     }
 
-    fn affine_rows(&self, columns: Vec<Option<usize>>) -> PyResult<Option<AffineRows>> {
+    fn classify_rows(&self, columns: Vec<Option<usize>>) -> PyResult<Option<ClassifiedRows>> {
         if columns.len() != self.graph.atoms().len()
             || columns.iter().enumerate().any(|(index, column)| {
                 column.is_some()
@@ -120,7 +120,7 @@ impl NativeDag {
         {
             return Err(PyValueError::new_err("Invalid affine column mapping."));
         }
-        Ok(self.graph.affine_rows(&columns))
+        Ok(self.graph.classify_rows(&columns))
     }
 
     fn occurrence_counts(&self, target: usize) -> PyResult<Vec<Option<u64>>> {
