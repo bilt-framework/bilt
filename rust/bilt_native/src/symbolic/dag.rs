@@ -12,7 +12,7 @@ pub(crate) struct AtomId(pub(crate) usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ExprId(pub(crate) usize);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ExprNode {
     pub(crate) head: AtomId,
     pub(crate) children: Vec<ExprId>,

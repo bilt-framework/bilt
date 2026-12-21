@@ -147,33 +147,28 @@ block and its row source objects remain authoritative for identity,
 instance paths, declared ports, domain hints and diagnostics.
 
 The default extraction path still uses Python. The private
-`native_dependencies=True` strategy on block classification imports the
-whole validated forest once. A native topological pass computes a
-dependency flag for every expression in the forest, relative to the chosen
-unknowns, and maps the flags to the exact source trees. The existing Python
-affine extractor consumes those flags instead of recursively walking each
-subtree again. Its coefficient and constant construction, rejection
-semantics, tensor-operator fallback, nonlinear fallback and backend
-lowering are unchanged. Dependency flags describe syntactic leaf
-occurrences, not coordinate-level or mathematical dependence; head-only
-symbol queries are intentionally not substituted for the existing affine
-leaf rule.
+`native_affine=True` strategy imports the whole validated forest once,
+including canonical arithmetic atoms and constants. A topological pass
+computes syntactic leaf dependencies and sparse affine forms. Rust
+constructs coefficients and RHS using the same limited expression
+simplification rules as Python, with an append-only, request-local
+interner. It transfers only reachable generated nodes and ordered row
+references back to Python; original atom/tree identities are retained.
+No numeric folding, tensor layout, rank analysis or backend policy is
+introduced.
 
-The native graph and its source sidecar live only through extraction of
-one candidate block. No graph is installed on every equation or persisted
-on an implementation. Invalid later rows replay the ordinary lazy
-validation path to preserve which error is reported first. This is a
-temporary hybrid strategy, not the intended long-term boundary: future
-native affine construction should consume the same input and return the
-complete coefficient/RHS forest in bulk, rather than export per-node
-flags or create new native graphs for individual helper calls.
+Unsupported algebra, nonstandard scalar/symbol payloads, duplicate
+structural rows and excessive simplification depth/expansion request
+Python replay. Native runtime errors propagate rather than being
+misclassified as nonlinearity. Replay preserves the original
+source-specific diagnostics and existing tensor/nonlinear strategies.
+Invalid later rows also replay lazy validation to preserve error order.
 
-Measure both extraction alone and complete cold analysis (including
-import, matching, realisation, and backend callable construction). PR 4
-does not enable the strategy by default, even if one synthetic case is
-faster. The eventual goal remains to move the ownership seam upstream
-into request-scoped structural analysis and downstream into checked
-backend-independent computational IR.
+Measure extraction alone and complete cold analysis (including import,
+matching, realisation, and backend callable construction) with both
+strategies. PR 5 does not enable the native path by default. The eventual
+goal remains to move graph ownership upstream into request-scoped
+structural analysis and downstream into checked backend-independent IR.
 
 ## Incremental acceptance
 

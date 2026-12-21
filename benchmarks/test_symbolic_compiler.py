@@ -326,9 +326,9 @@ def _benchmark_difference(x: float, y: float, q: float) -> bool:
 
 
 @pytest.mark.parametrize("size", (1, 8, 32))
-@pytest.mark.parametrize("native_dependencies", (False, True), ids=("python", "native"))
+@pytest.mark.parametrize("native_affine", (False, True), ids=("python", "native"))
 def test_affine_block_boundary(
-    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, native_dependencies: bool
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, native_affine: bool
 ) -> None:
     """Measure the extraction seam, including native import and result translation."""
 
@@ -356,9 +356,7 @@ def test_affine_block_boundary(
             assert result.coefficients == expected_coefficients
             assert result.rhs == expected_rhs
 
-        return _SymbolicTrial(
-            lambda: extract_qualified_linear_block(block, native_dependencies=native_dependencies), verify
-        )
+        return _SymbolicTrial(lambda: extract_qualified_linear_block(block, native_affine=native_affine), verify)
 
     _measure(
         benchmark,
@@ -367,7 +365,7 @@ def test_affine_block_boundary(
         operation="affine-block-boundary",
         size=size,
         scope=(
-            f"{'native-import' if native_dependencies else 'python'}: "
+            f"{'native-import' if native_affine else 'python'}: "
             "extract all coefficients and RHS from 2*size ordered qualified rows"
         ),
     )

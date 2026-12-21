@@ -48,15 +48,15 @@ def test_coupled_linear_analysis(
     ),
     ids=lambda case: case.label,
 )
-@pytest.mark.parametrize("native_dependencies", (False, True), ids=("python", "native"))
+@pytest.mark.parametrize("native_affine", (False, True), ids=("python", "native"))
 def test_native_block_compilation(
-    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, case: LinearCase, *, native_dependencies: bool
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, case: LinearCase, *, native_affine: bool
 ) -> None:
     """Compare actual cold planning and realisation, including graph import."""
     benchmark.group = "native-block-" + case.label
     benchmark.extra_info.update(
         timing_scope="cold Bilt analyser construction, planning, block classification, realisation and chaining",
-        dependency_strategy="native-import" if native_dependencies else "python",
+        affine_strategy="native-affine" if native_affine else "python",
     )
 
     def prepare() -> LinearTrial:
@@ -65,7 +65,7 @@ def test_native_block_compilation(
             patch.object(
                 realization,
                 "classify_coupled_block",
-                partial(classify_coupled_block, native_dependencies=native_dependencies),
+                partial(classify_coupled_block, native_affine=native_affine),
             )
         )
         return trial

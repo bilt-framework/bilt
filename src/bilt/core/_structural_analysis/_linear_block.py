@@ -12,7 +12,7 @@ from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtr
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, negate, zero
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Iterable, Iterator
 
     from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
     from bilt.symbolic._tree import Tree
@@ -125,9 +125,8 @@ class _AffineBlockInput:
     def extract(
         self,
         rows: Iterable[_EquationRow],
-        dependencies: Mapping[Tree, bool] | None = None,
     ) -> LinearBlock:
-        """Extract rows using one dependency strategy for the entire block."""
+        """Extract ordered rows using the reference Python implementation."""
         coefficients = []
         rhs = []
         symbols = frozenset(self.unknowns)
@@ -135,8 +134,8 @@ class _AffineBlockInput:
         for row in rows:
             try:
                 form = subtract_affine(
-                    as_affine(row.tree.left, symbols, dependencies=dependencies),
-                    as_affine(row.tree.right, symbols, dependencies=dependencies),
+                    as_affine(row.tree.left, symbols),
+                    as_affine(row.tree.right, symbols),
                 )
             except AffineAnalysisError as error:
                 message = (
@@ -149,9 +148,9 @@ class _AffineBlockInput:
         return LinearBlock(self.block, self.unknowns, tuple(coefficients), tuple(rhs))
 
 
-def _extract_block(block: PlanBlock | QualifiedBlock, *, native_dependencies: bool) -> LinearBlock:
+def _extract_block(block: PlanBlock | QualifiedBlock, *, native_affine: bool) -> LinearBlock:
     prepared = _AffineBlockInput.from_block(block)
-    if not native_dependencies:
+    if not native_affine:
         return prepared.extract(prepared.validated_rows())
 
     # A native query requires a complete valid forest. If a later row is
@@ -162,14 +161,18 @@ def _extract_block(block: PlanBlock | QualifiedBlock, *, native_dependencies: bo
     except BiltLinearBlockError:
         return prepared.extract(prepared.validated_rows())
 
-    from bilt.symbolic._native_ir import NativeExpressionGraph  # noqa: PLC0415 - experimental compiler path
+    from bilt.symbolic._native_ir import extract_affine_rows  # noqa: PLC0415 - experimental compiler path
 
-    graph = NativeExpressionGraph.from_trees(row.tree for row in rows)
-    dependencies = graph.leaf_dependencies(frozenset(prepared.unknowns))
-    return prepared.extract(rows, dependencies)
+    result = extract_affine_rows((row.tree for row in rows), prepared.unknowns)
+    if result is None:
+        # Replay unsupported algebra to preserve the precise source diagnostic
+        # and the existing tensor/nonlinear fallback. Native errors propagate.
+        return prepared.extract(rows)
+    coefficients, rhs = result
+    return LinearBlock(block, prepared.unknowns, coefficients, rhs)
 
 
-def extract_linear_block(block: PlanBlock, *, native_dependencies: bool = False) -> LinearBlock:
+def extract_linear_block(block: PlanBlock, *, native_affine: bool = False) -> LinearBlock:
     """Extract coefficients from original equalities without isolating them.
 
     Only primitive equation steps are supported. Transforms and opaque subsystem
@@ -178,11 +181,11 @@ def extract_linear_block(block: PlanBlock, *, native_dependencies: bool = False)
 
     Unsupported affine expressions raise ``BiltLinearBlockError``. Zero rows
     and linearly dependent equations are retained for later solve diagnostics.
-    The native dependency strategy is private and opt-in until measured.
+    The native affine strategy is private and opt-in until measured.
     """
-    return _extract_block(block, native_dependencies=native_dependencies)
+    return _extract_block(block, native_affine=native_affine)
 
 
-def extract_qualified_linear_block(block: QualifiedBlock, *, native_dependencies: bool = False) -> LinearBlock:
+def extract_qualified_linear_block(block: QualifiedBlock, *, native_affine: bool = False) -> LinearBlock:
     """Extract a square pointwise affine system from source-preserving qualified rows."""
-    return _extract_block(block, native_dependencies=native_dependencies)
+    return _extract_block(block, native_affine=native_affine)
