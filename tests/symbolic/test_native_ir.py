@@ -276,3 +276,30 @@ def test_native_empty_queries_and_invalid_ids() -> None:
         dag.contains(1, 0)
     with pytest.raises(IndexError, match="Expression index"):
         dag.occurrence_counts(1)
+
+
+def test_native_leaf_dependency_table_matches_affine_semantics(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = trees.symbol_tree("native_leaf_x")
+    monkeypatch.setattr(ops, "_atom_cache", weakref.WeakValueDictionary())
+    second = trees.symbol_tree("native_leaf_x")
+    unrelated = trees.symbol_tree("native_leaf_y")
+    opaque = trees.symbol_tree("\ud800")
+    custom = trees.Tree(ops.AtomType("Symbol")("native_leaf_x"))
+    non_leaf = trees.Tree(first.head, (unrelated,))
+    combined = trees.Tree(ops.ADD, (first, second, opaque, custom, non_leaf))
+    graph = NativeExpressionGraph.from_trees((combined, non_leaf, unrelated))
+    dependencies = graph.leaf_dependencies(frozenset({"native_leaf_x", "\ud800"}))
+    assert dependencies == {
+        first: True,
+        second: True,
+        unrelated: False,
+        opaque: True,
+        custom: False,
+        non_leaf: False,
+        combined: True,
+    }
+    assert graph.leaf_dependencies(frozenset()) == dict.fromkeys(graph.trees, False)
+    with pytest.raises(IndexError, match="Atom index"):
+        graph.dag.leaf_dependency_mask([graph.dag.atom_count])
+    with pytest.raises(KeyError):
+        dependencies[trees.symbol_tree("not_in_the_forest")]

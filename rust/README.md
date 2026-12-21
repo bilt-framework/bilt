@@ -6,8 +6,9 @@ symbolic atoms are tracked by [#96](https://github.com/bilt-framework/bilt/issue
 PR 2 introduces the native immutable symbolic DAG and an explicit bulk
 import boundary; PR 3 implements its first native operations: identity-based
 traversal, occurrence counts and batched syntactic symbol dependencies.
-There is not yet a native mathematical transformation or change to the
-normal Python model construction/evaluation path.
+PR 4 establishes the first optional integration at coupled-block affine
+extraction. There is not yet a native mathematical transformation or
+change to the default Python model construction/evaluation path.
 
 ## Compiler boundary
 
@@ -132,6 +133,47 @@ comparison supports switching the caller. Do not import a fresh graph
 inside each individual invocation of the existing Python traversal
 helpers. The checked benchmarks compare the Python path, native queries
 on an existing forest and the same native queries including the import.
+
+## First compiler integration: coupled-block affine extraction
+
+The initial ownership seam is the symbolic realisation of a selected
+primitive equation block, not an individual symbolic helper and not the
+entire unexpanded model. The internal affine-block input in
+`core/_structural_analysis/_linear_block.py` normalises both local
+`PlanBlock` and expanded `QualifiedBlock` into ordered validated equality
+rows and an explicit set of unknowns. Local rows retain sorted matched
+output order; qualified rows and columns retain caller order. The original
+block and its row source objects remain authoritative for identity,
+instance paths, declared ports, domain hints and diagnostics.
+
+The default extraction path still uses Python. The private
+`native_dependencies=True` strategy on block classification imports the
+whole validated forest once. A native topological pass computes a
+dependency flag for every expression in the forest, relative to the chosen
+unknowns, and maps the flags to the exact source trees. The existing Python
+affine extractor consumes those flags instead of recursively walking each
+subtree again. Its coefficient and constant construction, rejection
+semantics, tensor-operator fallback, nonlinear fallback and backend
+lowering are unchanged. Dependency flags describe syntactic leaf
+occurrences, not coordinate-level or mathematical dependence; head-only
+symbol queries are intentionally not substituted for the existing affine
+leaf rule.
+
+The native graph and its source sidecar live only through extraction of
+one candidate block. No graph is installed on every equation or persisted
+on an implementation. Invalid later rows replay the ordinary lazy
+validation path to preserve which error is reported first. This is a
+temporary hybrid strategy, not the intended long-term boundary: future
+native affine construction should consume the same input and return the
+complete coefficient/RHS forest in bulk, rather than export per-node
+flags or create new native graphs for individual helper calls.
+
+Measure both extraction alone and complete cold analysis (including
+import, matching, realisation, and backend callable construction). PR 4
+does not enable the strategy by default, even if one synthetic case is
+faster. The eventual goal remains to move the ownership seam upstream
+into request-scoped structural analysis and downstream into checked
+backend-independent computational IR.
 
 ## Incremental acceptance
 

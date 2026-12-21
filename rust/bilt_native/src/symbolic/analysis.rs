@@ -48,6 +48,25 @@ impl ExpressionDag {
             .collect()
     }
 
+    /// Determine which expressions contain a selected atom at a leaf.
+    /// One topological pass, sharing the result across all roots and queries.
+    pub(crate) fn leaf_dependency_mask(&self, selected_atoms: &[AtomId]) -> Vec<bool> {
+        let mut selected = vec![false; self.atoms().len()];
+        for atom in selected_atoms {
+            selected[atom.0] = true;
+        }
+        let mut dependent = Vec::with_capacity(self.nodes().len());
+        for node in self.nodes() {
+            let value = if node.children.is_empty() {
+                selected[node.head.0]
+            } else {
+                node.children.iter().any(|child| dependent[child.0])
+            };
+            dependent.push(value);
+        }
+        dependent
+    }
+
     /// Count target occurrences for all roots in one child-before-parent
     /// pass. Every edge contributes, including repeated child references.
     /// None means this root's count exceeds u64, never a truncated count.
@@ -110,6 +129,33 @@ mod tests {
             graph.occurrence_counts(ExprId(0)),
             vec![Some(4), Some(2), Some(4), Some(0)]
         );
+    }
+
+    #[test]
+    fn leaf_dependencies_follow_children_not_non_leaf_heads() {
+        let graph = ExpressionDag::from_tables(
+            vec![
+                AtomPayload::Symbol("x".into()),
+                AtomPayload::Symbol("y".into()),
+                AtomPayload::OpaqueSymbol,
+                AtomPayload::Operator(Operator::Add),
+            ],
+            vec![
+                (0, vec![]),
+                (1, vec![]),
+                (0, vec![1]),
+                (2, vec![]),
+                (3, vec![2, 2]),
+                (3, vec![0, 3, 4]),
+            ],
+            vec![5, 4, 5],
+        )
+        .unwrap();
+        assert_eq!(
+            graph.leaf_dependency_mask(&[AtomId(0), AtomId(2)]),
+            vec![true, false, false, true, false, true]
+        );
+        assert_eq!(graph.leaf_dependency_mask(&[]), vec![false; 6]);
     }
 
     #[test]

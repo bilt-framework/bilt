@@ -174,3 +174,14 @@ class NativeExpressionGraph:
         for tree in self.trees:
             exact[tree] = 1 if tree is target else sum(exact[child] for child in tree.args)
         return tuple(exact[self.trees[root]] for root in self.dag.roots)
+
+    def leaf_dependencies(self, symbols: frozenset[str]) -> dict[Tree, bool]:
+        """Map every imported expression to its syntactic leaf dependency.
+
+        Unlike symbol_dependencies, this matches affine analysis: only leaf
+        symbol atoms count, and the original Python name equality applies.
+        """
+        selected = [
+            index for index, atom in enumerate(self.atoms) if atom.atom_type is ops.SymbolType and atom.value in symbols
+        ]
+        return dict(zip(self.trees, self.dag.leaf_dependency_mask(selected), strict=True))

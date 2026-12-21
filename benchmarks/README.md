@@ -676,6 +676,7 @@ not public modelling or numerical execution. They measure separate scopes:
 | Native distinct subtrees (PR 3 onwards) | 16, 128, 1024 distinct products | Same result as the Python distinct-subtrees benchmark, with native reuse or import |
 | Forest symbol dependencies (PR 3 onwards) | 16, 128, 1024 common symbols; 16 roots | Return exact name sets for every root |
 | Forest occurrence counts (PR 3 onwards) | 16, 128, 1024 common products; 16 roots | Return exact target occurrence counts for every root, retaining sharing and repeated edges |
+| Affine block boundary (PR 4 onwards) | 1, 8, 32 pairs of qualified rows | Complete affine coefficient and RHS extraction with Python dependencies or one native import and leaf-dependency pass |
 
 These cases reuse the checked-trial runner: input preparation and
 mathematical/structural assertions are outside the timer, and every
@@ -701,6 +702,38 @@ shares a large common subexpression across 16 roots. Compare all three
 modes at the same size; these are not a general claim about cold model
 compilation performance. The benchmark groups and parameter IDs identify
 the operation and mode.
+
+### First integrated compiler comparison
+
+`test_affine_block_boundary` compares equivalent extraction results on
+synthetic qualified blocks. It includes validation, dependency analysis,
+coefficient/RHS construction and translation; the equations are prepared
+outside timing. Its rows are independent pairs and it is not a full
+planning workload.
+
+`test_native_block_compilation` in `test_coupled_linear_analysis.py` uses
+existing physical electrical and thermal model fixtures, including a
+nested pointwise block and a reduction requiring tensor-operator
+fallback. It selects the native-dependency strategy at the production
+block classifier without changing the default solver. Both modes time
+cold analyser construction, planning, realisation and chaining, and
+check the numerical answers, domains and units outside timing. The
+native mode includes the full graph import. Only the dependency pass is
+native; arithmetic construction and all numerical work remain Python.
+
+Run the comparison with a fixed environment and export distributions:
+
+```sh
+uv run pytest benchmarks/test_coupled_linear_analysis.py -k test_native_block_compilation --benchmark-only --search-rounds=10 --timeout=30 --benchmark-json=../native-block-compilation.json
+uv run pytest benchmarks/test_symbolic_compiler.py -k test_affine_block_boundary --benchmark-only --search-rounds=10 --timeout=30 --benchmark-json=../native-block-extraction.json
+```
+
+The existing CI benchmark lane also reports a bounded five-round sample
+for the extraction and cold block compilation cases. These timings are informational
+(shared-runner noise and the hybrid implementation limit conclusions);
+only successful execution and numerical correctness are enforced. Use
+repeat measurements on a controlled machine before enabling a caller or
+claiming a speedup.
 
 ### Collecting a baseline
 
