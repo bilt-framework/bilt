@@ -15,7 +15,8 @@ returns structured affine diagnostics and selects native block classification
 by default. PR 10 reuses the same affine forms and arithmetic builder to
 isolate repeated scalar targets. PR 11 extends the same builder and
 export boundary to single-occurrence inverse rules. PR 12 consolidates
-request-local graph ownership across scalar isolation and block passes. Public model
+request-local graph ownership across scalar isolation and block passes. PR 13
+consolidates scalar isolation into one raw-relation query. Public model
 construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -186,40 +187,29 @@ runtime errors propagate rather than being misclassified as nonlinearity. If a
 later row is malformed, the strict entry point analyses the valid prefix to
 preserve the original lazy error order.
 
-### Scalar affine isolation
+### Scalar isolation
 
-The same equation forest, affine form construction, and reachable-node
-export now serve the repeated-target branch of ordinary equation isolation.
-A single native query on the simplified binary relation and selected
-symbol constructs the difference of its two affine forms, detects a
-cancelled coefficient, and returns the isolated RHS. It preserves the
-caller's relation head and exact source identities; Python attaches the
-original target and formats the shared affine diagnostics.
+The native equation forest receives the raw binary relation and target once.
+Rust checks the original conditional/masked guard, normalises both sides,
+and counts target occurrences up to two across shared DAG nodes. It selects
+orientation and inverse rules for a single occurrence, or constructs the
+difference of affine forms for repeated symbolic targets using the same
+arithmetic and coefficient extraction as coupled blocks. Generated normalised
+nodes stay in the builder rather than requiring another forest import.
 
-The repeated-target branch retains the Python conditional guard,
-normalisation and final simplification for now. Indeterminate native affine
-construction uses the reference arithmetic, not a mathematical rejection.
-The legacy affine extractor is also retained for differential tests and
-reference benchmarks.
+The single query returns the normalised RHS, a definite rejection (including
+the exact offending intermediate expression where applicable), or an
+indeterminate result requesting reference replay. Python preserves the
+relation head and target identities, formats existing exceptions, and
+bypasses import for a symbolic leaf already isolated on one side when absent
+from the other. No additional inverse operators or numeric folding are
+introduced.
 
-### Single-occurrence isolation
-
-Nontrivial single-occurrence targets now use a single forest import and
-query on the raw relation. Rust checks the source conditional/masked guard,
-normalises both sides, verifies the target occurrence and orientation,
-peels inverse operations using the shared arithmetic builder, and returns
-the normalised RHS or the exact intermediate expression that prevented
-isolation. Python preserves the target and relation head and attaches the
-original diagnostics. No additional inverse operators or numeric folding
-are introduced.
-
-Already-isolated leaves bypass graph import. Python still dispatches using
-a source occurrence profile; compound targets whose count or orientation
-changes during normalisation and indeterminate native construction replay
-the reference path. The Python inverse rules remain for exceptional replay
-and independent differential tests. The next boundary improvement is to
-amortise graph import and migrate the remaining scalar dispatch and preflight
-without duplicating the expression representation.
+The former Python dispatch, separate inverse/affine bridges and staging
+dataclasses are retired. Independent Python inverse and affine arithmetic
+remain for differential tests, resource limits, unsupported custom payloads,
+and compound targets absent from the imported graph that simplification may
+create. These exceptional paths do not change the default strategy.
 
 ### Request-scoped compiler ownership
 

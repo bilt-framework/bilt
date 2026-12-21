@@ -1,6 +1,5 @@
 __all__ = [
     "isolate_add_expr",
-    "isolate_by_inverse_rules",
     "isolate_expr_by_inverse_rules",
     "isolate_mul_expr",
 ]
@@ -22,28 +21,10 @@ from bilt.symbolic._algebra._expr_ops import (
 from bilt.symbolic._atoms import ADD, INV, MUL, NEG
 from bilt.symbolic._expressions import Expr
 from bilt.symbolic._isolation._errors import BiltUnsupportedIsolationError
-from bilt.symbolic._isolation._types import IsolatedTree, PlannedTree
+from bilt.symbolic._isolation._types import IsolatedTree
 
 if TYPE_CHECKING:
     from bilt.symbolic._atoms import Atom
-
-
-def isolate_by_inverse_rules(planned: PlannedTree) -> IsolatedTree:
-    tree = planned.simplified_tree.tree
-    relation_head = tree.head
-    lhs = Expr(tree.args[0])
-    rhs = Expr(tree.args[1])
-    target = planned.target
-
-    if planned.plan.swap_sides:
-        lhs, rhs = rhs, lhs
-
-    return isolate_expr_by_inverse_rules(
-        lhs=lhs,
-        rhs=rhs,
-        target=target,
-        relation_head=relation_head,
-    )
 
 
 def isolate_expr_by_inverse_rules(

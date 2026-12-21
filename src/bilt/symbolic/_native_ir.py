@@ -303,33 +303,22 @@ class NativeEquationForest:
             for atom in self.graph.atoms
         ]
 
-    def isolate_inverse(self, target: Tree, *, swap_sides: bool) -> tuple[Tree, str] | None:
-        """Return the isolated RHS or the unsupported intermediate expression."""
+    def isolate_scalar(self, target: Tree) -> tuple[Tree, str] | None:
+        """Normalise and isolate a target, returning the RHS or a diagnostic."""
+        target_id: int | None
         try:
             target_id = self.graph.trees.index(target)
         except ValueError:
-            return None
-        result = self.graph.dag.isolate_inverse(target_id, swap_sides=swap_sides)
+            # Simplification can create an absent compound target, but cannot
+            # create new leaves. Replay the former using Python identities.
+            if not target.is_leaf:
+                return None
+            target_id = None
+        result = self.graph.dag.isolate_scalar(target_id, affine_allowed=self.supported_payloads)
         if result is None:
             return None
         generated, expression, verdict = result
-        return _decode_nodes(self.graph, generated)[expression], verdict
-
-    def isolate_affine(self, symbol: str) -> Tree | AffineFailure | None:
-        """Isolate a single target or return a source-specific rejection or fallback."""
-        if not self.supported_payloads:
-            return None
-        result = self.graph.dag.isolate_affine(self._columns({symbol: 0}))
-        if result is None:
-            return None
-        isolated, failure = result
-        if isolated is not None:
-            generated, rhs = isolated
-            return _decode_nodes(self.graph, generated)[rhs]
-        if failure is not None:
-            return failure[0], self.graph.trees[failure[1]]
-        message = "Native affine isolation returned neither an expression nor a rejection."
-        raise RuntimeError(message)
+        return (_decode_nodes(self.graph, generated) if generated else self.graph.trees)[expression], verdict
 
     def classify(self, unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
         """Classify rows in import order, or request Python fallback."""

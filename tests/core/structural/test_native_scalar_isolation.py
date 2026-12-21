@@ -40,12 +40,12 @@ def test_repeated_target_realises_native_affine_chain(backend: Backend) -> None:
     model = Implementation(AffineChain, [balance, link])
     with (
         patch.object(
-            NativeEquationForest, "isolate_affine", autospec=True, side_effect=NativeEquationForest.isolate_affine
+            NativeEquationForest, "isolate_scalar", autospec=True, side_effect=NativeEquationForest.isolate_scalar
         ) as native,
-        patch.object(isolation, "_isolate_affine_reference", side_effect=AssertionError("Python affine isolation")),
+        patch.object(isolation, "_isolate_reference", side_effect=AssertionError("Python affine isolation")),
     ):
         assert model.evaluate({"a": 3.0, "b": 2.0, "c": 1.0, "d": 10.0}, "y", backend) == pytest.approx(1.0)
-        assert {query.args[1] for query in native.call_args_list} >= {"x", "y"}
+        assert {query.args[1].head.value for query in native.call_args_list} >= {"x", "y"}
 
 
 @equation
@@ -62,11 +62,9 @@ def test_single_target_realises_native_inverse_chain(backend: Backend) -> None:
     model = Implementation(AffineChain, [inverse_balance, inverse_link])
     with (
         patch.object(
-            NativeEquationForest, "isolate_inverse", autospec=True, side_effect=NativeEquationForest.isolate_inverse
+            NativeEquationForest, "isolate_scalar", autospec=True, side_effect=NativeEquationForest.isolate_scalar
         ) as native,
-        patch.object(
-            isolation, "_isolate_single_occurrence_reference", side_effect=AssertionError("Python inverse rules")
-        ),
+        patch.object(isolation, "_isolate_reference", side_effect=AssertionError("Python inverse rules")),
     ):
         assert model.evaluate({"a": 2.0, "b": 1.0, "c": 2.0, "d": 8.0}, "y", backend) == pytest.approx(1.5)
         assert {query.args[1].head.value for query in native.call_args_list} >= {"x", "y"}

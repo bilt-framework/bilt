@@ -24,8 +24,7 @@ from bilt.symbolic._atoms import ADD, INV, MUL, NEG
 from bilt.symbolic._compiler_session import symbolic_compiler_scope
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._expressions import Expr
-from bilt.symbolic._isolation import _isolate as isolation
-from bilt.symbolic._isolation._isolate import _isolate_affine_reference, _isolate_reference, isolate
+from bilt.symbolic._isolation._isolate import _isolate_reference, isolate
 from bilt.symbolic._native_ir import NativeEquationForest, NativeExpressionGraph
 from bilt.symbolic._tree import Tree, equality_tree, int_tree, symbol_tree
 from bilt.symbolic._walk import count_occurrences, subtrees
@@ -181,12 +180,10 @@ def test_symbolic_isolation(benchmark: BenchmarkFixture, request: pytest.Fixture
     _measure(benchmark, request, prepare, operation="isolation", size=size, scope="isolation from an existing equality")
 
 
-def _isolation_resources(*, reference: bool, inverse: bool = False) -> ExitStack:
+def _isolation_resources(*, reference: bool) -> ExitStack:
     resources = ExitStack()
-    if reference and inverse:
+    if reference:
         resources.enter_context(patch.object(realizer, "isolate", _isolate_reference))
-    elif reference:
-        resources.enter_context(patch.object(isolation, "_isolate_affine", _isolate_affine_reference))
     return resources
 
 
@@ -208,9 +205,8 @@ def test_native_affine_isolation(
         def verify(result: IsolatedTree) -> None:
             assert result.as_tree() is expected
 
-        return _SymbolicTrial(
-            lambda: isolate(equation, expression), verify, resources=_isolation_resources(reference=reference)
-        )
+        isolator = _isolate_reference if reference else isolate
+        return _SymbolicTrial(lambda: isolator(equation, expression), verify)
 
     benchmark.extra_info["strategy"] = "reference" if reference else "native"
     _measure(
@@ -334,7 +330,7 @@ def test_scalar_inverse_compilation(
             assert compiled.output_domain == Domain.scalar()
             assert compiled.evaluate(inputs) == pytest.approx(4.0 if output == "x" else 1.5)
 
-        with _isolation_resources(reference=reference, inverse=True) as resources:
+        with _isolation_resources(reference=reference) as resources:
             resources.enter_context(EvaluationContext())
             return _SymbolicTrial(
                 lambda: model.get_evaluation(evaluation, PYTHON_BACKEND), verify, resources=resources.pop_all()
