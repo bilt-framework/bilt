@@ -1,5 +1,5 @@
 import typing
-from unittest.mock import PropertyMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -109,12 +109,12 @@ def test_transform_is_not_traversed_backwards() -> None:
 
 def test_duplicate_discovery_preserves_source_identity_once() -> None:
     incidence = FullIncidenceGraph([relation, relation])
-    before = list(incidence.graph.edge_list())
+    before = incidence.native.edges()
     scope = inspect_structure(incidence, set(), {"a", "b"})
 
     assert scope.constraints == (relation,)
     assert scope.constraints[0] is relation
-    assert incidence.graph.edge_list() == before
+    assert incidence.native.edges() == before
 
 
 def test_child_boundary_is_lazy_and_uses_local_port_names(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -224,14 +224,6 @@ def test_analysis_owns_the_constituents_passed_at_construction() -> None:
 def test_implementation_reuses_its_structural_analysis_object() -> None:
     implementation = Implementation(Ports, [relation])
     assert implementation.structural_analysis() is implementation.structural_analysis()
-
-
-def test_inspection_never_materialises_the_legacy_matching_view() -> None:
-    child = SubSystemConstituent("child", Implementation(Ports, [relation]))
-    parent = Implementation(Ports, [child])
-    with patch.object(FullIncidenceGraph, "graph", new_callable=PropertyMock, side_effect=AssertionError("matching")):
-        scope = parent.structural_analysis().inspect({"child.a"}, {"child.b"})
-        assert StructuralAnalysis.inspect_boundary(scope.boundaries[0]).constraints == (relation,)
 
 
 def test_one_incidence_owner_is_shared_between_inspection_and_backend_analysers() -> None:

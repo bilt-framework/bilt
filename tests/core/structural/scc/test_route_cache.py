@@ -18,10 +18,9 @@ from bilt.symbolic._domains import Domain
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    import rustworkx as rx
-
     from bilt._backend import Backend, BackendCase
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._plan import AnalysisPlan
     from bilt.core._structural_analysis._realize import BlockRealizationFailure, BlockRealizationKey, RealizationFailure
 
@@ -36,7 +35,7 @@ def graph_builds(monkeypatch: pytest.MonkeyPatch) -> list[FullIncidenceGraph]:
     original = solver.build_matching_graph
     builds = []
 
-    def build(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> rx.PyGraph:
+    def build(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> MatchingGraph:
         builds.append(incidence)
         return original(incidence, available)
 

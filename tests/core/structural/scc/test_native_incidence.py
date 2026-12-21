@@ -1,13 +1,11 @@
 """Native incidence ownership, boundary validation and independent scope parity."""
 
 import random
-from unittest.mock import PropertyMock, patch
 
 import pytest
 from incidence_scope_reference import ReferenceIncidence, Row
 
 from bilt._native import NativeIncidence
-from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 
 
 def test_native_scope_matches_graph_walk_on_generated_incidence() -> None:
@@ -50,9 +48,3 @@ def test_native_incidence_rejects_row_and_out_of_range_scope_ids() -> None:
         graph.scope([], [1])
     with pytest.raises(ValueError, match="non-attribute"):
         graph.scope([2], [0])
-
-
-def test_empty_scope_does_not_require_a_matching_graph() -> None:
-    with patch.object(FullIncidenceGraph, "graph", new_callable=PropertyMock, side_effect=AssertionError("matching")):
-        graph = FullIncidenceGraph([])
-        assert graph.scope_nodes(frozenset({"input"}), frozenset({"missing"})) == ([], [], [])

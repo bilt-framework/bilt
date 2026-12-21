@@ -10,12 +10,10 @@ from bilt.core._structural_analysis._causalization_block_solver._expand_structur
     StructuralExpansion,
 )
 
-from ._dm import DMPartition, dulmage_mendelsohn, partition_ids
+from ._dm import DMPartition, partition_ids
 
 if typing.TYPE_CHECKING:
     import collections.abc
-
-    import rustworkx as rx
 
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
         FullIncidenceGraph,
@@ -30,23 +28,12 @@ class ValidatedStructure:
     well_determined: ExpansionSnapshot
 
 
-def validate_structure(
-    graph: rx.PyGraph,
-    attribute_nodes: frozenset[int],
-    input_nodes: frozenset[int],
-    *,
-    required_nodes: frozenset[int] | None = None,
-) -> DMPartition:
-    """Validate a scoped constraint graph after fixing supplied inputs.
-
-    The caller establishes the constraint scope. By default every unknown
-    attribute is required. With required_nodes, deficiencies unrelated to
-    those requested attributes are retained in the result without raising.
-    """
-    unknown_nodes = attribute_nodes - input_nodes
-    partition = dulmage_mendelsohn(graph, attribute_nodes, supplied=attribute_nodes & input_nodes)
-    required = unknown_nodes if required_nodes is None else required_nodes - input_nodes
-    _validate_partition(partition, unknown_nodes, required, lambda node: str(graph[node]))
+def validate_local_structure(incidence: FullIncidenceGraph, supplied: frozenset[int]) -> DMPartition:
+    """Validate an already-selected local scope without materialising its graph."""
+    unknown = frozenset(incidence.attribute_nodes.values()) - supplied
+    under, well, over = incidence.native.decompose(list(supplied))
+    partition = DMPartition(frozenset(under), frozenset(well), frozenset(over))
+    _validate_partition(partition, unknown, unknown, lambda node: str(incidence.payload(node)))
     return partition
 
 

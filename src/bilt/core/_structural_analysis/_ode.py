@@ -17,7 +17,7 @@ from bilt.core._port_declaration import PortDeclaration
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralAnalysis
-from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_structure
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_local_structure
 from bilt.core._symbolic_boundary import symbol_name, symbol_names
 from bilt.symbolic._atoms import SymbolType
 from bilt.symbolic._differential import AT, is_automatic_gradient
@@ -203,7 +203,7 @@ class ODERegion:
         scope = StructuralAnalysis(resolved_rhs).inspect(parameters | {self.coordinate}, set(self.states) | set(rates))
         incidence = FullIncidenceGraph(scope.constraints)
         known = frozenset(incidence.attribute_nodes[name] for name in rhs_inputs if name in incidence.attribute_nodes)
-        validate_structure(incidence.graph, frozenset(incidence.attribute_nodes.values()), known)
+        validate_local_structure(incidence, known)
         init_scope = StructuralAnalysis((*ordinary, *initial_rows)).inspect(parameters, set(initials))
         if init_scope.attributes & {self.coordinate, *self.states}:
             msg = "Initial values and locations cannot depend on evolving state or coordinate values."

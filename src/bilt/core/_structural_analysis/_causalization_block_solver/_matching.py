@@ -1,86 +1,86 @@
-"""Build and weight candidate matching graphs without choosing execution routes."""
+"""Native execution matching and its original-source sidecar."""
 
-__all__ = ["build_matching_graph", "find_matching", "prefer_producers"]
+__all__ = ["MatchingGraph", "build_matching_graph", "find_matching", "prefer_producers"]
 
 import typing
 
-import rustworkx as rx
-
+from bilt._native import NativeMatchingGraph
 from bilt.core._structural_analysis._plan import PlanStep
-from bilt.core._sub_system import SubSystemConstituent
-from bilt.core._transform import BasicTransform
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpandedConstraint
-    from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
-        FullIncidenceGraph,
-    )
+    from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+
+type Payload = str | BiltModelConstituent | PlanStep | ExpandedConstraint
+
+
+class MatchingGraph:
+    """Request-local Rust candidate topology; immutable Python source lookup."""
+
+    def __init__(self, native: NativeMatchingGraph, payloads: dict[int, Payload]) -> None:
+        self.native = native
+        self._payloads = payloads
+
+    @classmethod
+    def from_table(cls, payloads: list[Payload], edges: list[tuple[int, int, int]]) -> MatchingGraph:
+        return cls(NativeMatchingGraph(len(payloads), edges), dict(enumerate(payloads)))
+
+    def __getitem__(self, node: int) -> Payload:
+        return self._payloads[node]
+
+    def node_indices(self) -> collections.abc.KeysView[int]:
+        return self._payloads.keys()
+
+    def edge_list(self) -> list[tuple[int, int]]:
+        return self.native.edges()
+
+    def weighted_edge_list(self) -> list[tuple[int, int, int]]:
+        return self.native.weighted_edges()
+
+    def neighbors(self, node: int) -> list[int]:
+        return self.native.neighbors(node)
+
+    def degree(self, node: int) -> int:
+        return self.native.degree(node)
+
+    def copy(self) -> MatchingGraph:
+        return MatchingGraph(self.native.copy(), self._payloads)
+
+    def remove_edge(self, first: int, second: int) -> None:
+        self.native.remove_edges([(first, second)])
+
+    def remove_edges(self, edges: list[tuple[int, int]]) -> None:
+        self.native.remove_edges(edges)
+
+    def matching(self) -> list[tuple[int, int]]:
+        return self.native.matching()
 
 
 def build_matching_graph(
     incidence: FullIncidenceGraph,
     available: collections.abc.Set[str],
-) -> rx.PyGraph:
-    """Build candidate assignments to unknown attributes.
-
-    Transforms can only produce their declared output. Subsystems have
-    one candidate per unknown port, pending child-route validation.
-    """
-    graph = incidence.graph.copy()
-
-    for node in incidence.constituent_nodes:
-        constituent = incidence.graph[node]
-
-        match constituent:
-            case BasicTransform():
-                for neighbor in incidence.graph.neighbors(node):
-                    if incidence.graph[neighbor] != constituent.__bilt_name__:
-                        graph.remove_edge(node, neighbor)
-
-            case SubSystemConstituent():
-                graph.remove_node(node)
-
-                for output in sorted(constituent.__bilt_parameters__):
-                    if output in available:
-                        continue
-
-                    candidate = graph.add_node(PlanStep(operation=constituent, output=output))
-                    graph.add_edge(
-                        candidate,
-                        incidence.attribute_nodes[output],
-                        None,
-                    )
-
-    for attribute in available:
-        node = incidence.attribute_nodes.get(attribute)
-        if node is not None:
-            graph.remove_node(node)
-
-    _prefer_available_inputs(graph, available)
-    return graph
+) -> MatchingGraph:
+    """Build a weighted local candidate graph from the existing native owner."""
+    native = incidence.native.matching_graph(
+        [incidence.attribute_nodes[name] for name in available if name in incidence.attribute_nodes],
+        incidence.self_reading_transforms,
+    )
+    payloads: dict[int, Payload] = {}
+    for node, source, output in native.payloads():
+        payloads[node] = (
+            incidence.payload(source)
+            if output is None
+            else PlanStep(operation=incidence.constituent(source), output=incidence.attribute(output))
+        )
+    return MatchingGraph(native, payloads)
 
 
-def _prefer_available_inputs(graph: rx.PyGraph, available: collections.abc.Set[str]) -> None:
-    """Prefer primitive directions with supplied inputs without deleting alternatives."""
-    for first, second in graph.edge_list():
-        attribute, operation = (first, second) if isinstance(graph[first], str) else (second, first)
-        candidate = graph[operation]
-        if isinstance(candidate, PlanStep):
-            weight = 0
-        else:
-            step = PlanStep(
-                operation=typing.cast("BiltModelConstituent", candidate),
-                output=typing.cast("str", graph[attribute]),
-            )
-            weight = int(set(step.consumed) <= available)
-        graph.update_edge(first, second, weight)
-
-
-def prefer_producers(graph: rx.PyGraph, producers: dict[str, ExpandedConstraint]) -> None:
-    """Weight preferred producers without removing edges or changing cardinality priorities."""
+def prefer_producers(graph: MatchingGraph, producers: dict[str, ExpandedConstraint]) -> None:
+    """Boost preferred source identities without removing alternative candidates."""
+    preferred_edges = []
     for first, second in graph.edge_list():
         attribute, operation = (first, second) if isinstance(graph[first], str) else (second, first)
         source = producers.get(typing.cast("str", graph[attribute]))
@@ -92,32 +92,17 @@ def prefer_producers(graph: rx.PyGraph, producers: dict[str, ExpandedConstraint]
         else:
             preferred = not source.path and source.operation is candidate
         if preferred:
-            graph.update_edge(first, second, 2)
+            preferred_edges.append((first, second))
+    graph.native.prefer_edges(preferred_edges)
 
 
-def find_matching(graph: rx.PyGraph) -> dict[str, BiltModelConstituent]:
-    """Maximise cardinality, using producer weights only to break ties.
-
-    Weights prefer supplied inputs and forward-reachable structural producers.
-    Other directions remain candidates for retries.
-    """
-    matching = rx.max_weight_matching(
-        graph, max_cardinality=True, weight_fn=lambda weight: weight if isinstance(weight, int) else 0
-    )
+def find_matching(graph: MatchingGraph) -> dict[str, BiltModelConstituent]:
+    """Decode the native maximum-cardinality, maximum-weight assignment."""
     assignments: dict[str, BiltModelConstituent] = {}
-
-    for first, second in matching:
-        if isinstance(graph[first], str):
-            attribute_node, constituent_node = first, second
-        else:
-            constituent_node, attribute_node = first, second
-
-        attribute = typing.cast("str", graph[attribute_node])
-        candidate = graph[constituent_node]
-
-        constituent = (
+    for first, second in graph.matching():
+        attribute, operation = (first, second) if isinstance(graph[first], str) else (second, first)
+        candidate = graph[operation]
+        assignments[typing.cast("str", graph[attribute])] = (
             candidate.operation if isinstance(candidate, PlanStep) else typing.cast("BiltModelConstituent", candidate)
         )
-        assignments[attribute] = constituent
-
     return assignments

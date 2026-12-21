@@ -37,10 +37,9 @@ if typing.TYPE_CHECKING:
     import ast
     import collections.abc
 
-    import rustworkx as rx
-
     from bilt._backend import BackendCallable
     from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._realize import RealizationFailure
 
 
@@ -208,7 +207,7 @@ def test_surplus_assignments_do_not_recompile_the_same_rejected_block(monkeypatc
     attempts = []
 
     def assignments(
-        graph: rx.PyGraph,
+        graph: MatchingGraph,
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
         *,
         output: str | None,

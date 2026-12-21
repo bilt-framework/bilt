@@ -2,7 +2,6 @@ import itertools
 import typing
 
 import pytest
-import rustworkx as rx
 
 from bilt import equation, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
@@ -10,6 +9,7 @@ from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
+from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph, Payload
 from bilt.core._structural_analysis._plan import PlanStep
 from bilt.core._structural_analysis._realize import RealizationFailure
 from bilt.symbolic._domains import Domain
@@ -28,25 +28,26 @@ def y(a: float) -> float:
     return a * 2
 
 
-def _graph() -> rx.PyGraph:
-    graph = rx.PyGraph(multigraph=False)
-    for output, operation in (("x", x), ("y", y)):
-        attribute = graph.add_node(output)
-        producer = graph.add_node(operation)
-        graph.add_edge(attribute, producer, 1)
-    return graph
+def _graph(*, extra: bool = False, unused: int = 0) -> MatchingGraph:
+    payloads: list[Payload] = ["x", x, "y", y]
+    edges = [(0, 1, 1), (2, 3, 1)]
+    if extra:
+        payloads.append("missing")
+    for index in range(unused):
+        node = len(payloads)
+        payloads.extend((f"unused_{index}", y))
+        edges.append((node, node + 1, 0))
+    return MatchingGraph.from_table(payloads, edges)
 
 
-def _unexpected_matching(_: rx.PyGraph) -> dict[str, BiltModelConstituent]:
+def _unexpected_matching(_: MatchingGraph) -> dict[str, BiltModelConstituent]:
     message = "A producerless target must be pruned before matching."
     raise AssertionError(message)
 
 
 @pytest.mark.parametrize("present", (False, True))
 def test_missing_or_isolated_target_skips_matching(monkeypatch: pytest.MonkeyPatch, *, present: bool) -> None:
-    graph = _graph()
-    if present:
-        graph.add_node("missing")
+    graph = _graph(extra=present)
     monkeypatch.setattr(search, "find_matching", _unexpected_matching)
     assert list(search.candidate_assignments(graph, {}, output="missing")) == []
 
@@ -71,7 +72,7 @@ def test_prunes_targetless_descendants_and_preserves_other_choices(monkeypatch: 
     matching = search.find_matching
     calls = []
 
-    def checked_matching(candidate: rx.PyGraph) -> dict[str, BiltModelConstituent]:
+    def checked_matching(candidate: MatchingGraph) -> dict[str, BiltModelConstituent]:
         node = next(node for node in candidate.node_indices() if candidate[node] == "x")
         assert candidate.degree(node) > 0
         calls.append(candidate)
@@ -90,12 +91,7 @@ def test_matching_omitting_target_still_explores_alternatives() -> None:
     def relation(x: float, y: float) -> bool:
         return x == y + 1
 
-    graph = rx.PyGraph(multigraph=False)
-    x_node = graph.add_node("x")
-    y_node = graph.add_node("y")
-    producer = graph.add_node(relation)
-    graph.add_edge(x_node, producer, 0)
-    graph.add_edge(y_node, producer, 1)
+    graph = MatchingGraph.from_table(["x", "y", relation], [(0, 2, 0), (1, 2, 1)])
     assert search.find_matching(graph) == {"y": relation}
     assignments = list(search.candidate_assignments(graph, {}, output="x"))
     assert any(assignment.get("x") is relation for assignment in assignments)
@@ -111,16 +107,12 @@ def test_supplied_target_needs_no_producer() -> None:
 
 
 def test_unrelated_matching_edges_do_not_spawn_target_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    graph = _graph()
-    for index in range(12):
-        attribute = graph.add_node(f"unused_{index}")
-        operation = graph.add_node(y)
-        graph.add_edge(attribute, operation, 0)
+    graph = _graph(unused=12)
 
     original = search.find_matching
     calls = []
 
-    def counted_matching(candidate: rx.PyGraph) -> dict[str, BiltModelConstituent]:
+    def counted_matching(candidate: MatchingGraph) -> dict[str, BiltModelConstituent]:
         calls.append(candidate)
         return original(candidate)
 
@@ -140,38 +132,12 @@ def test_target_dependency_producer_alternatives_still_get_searched() -> None:
     def source(y: float, z: float) -> bool:
         return y == z + 2
 
-    graph = rx.PyGraph(multigraph=False)
-    x_node = graph.add_node("x")
-    y_node = graph.add_node("y")
-    z_node = graph.add_node("z")
-    target_node = graph.add_node(target)
-    source_node = graph.add_node(source)
-    graph.add_edge(x_node, target_node, 1)
-    graph.add_edge(y_node, target_node, 0)
-    graph.add_edge(y_node, source_node, 1)
-    graph.add_edge(z_node, source_node, 0)
+    graph = MatchingGraph.from_table(["x", "y", "z", target, source], [(0, 3, 1), (1, 3, 0), (1, 4, 1), (2, 4, 0)])
 
     assignments = list(search.candidate_assignments(graph, {}, output="x"))
     assert assignments[0]["x"] is target
     assert assignments[0]["y"] is source
     assert any(candidate.get("x") is target and "y" not in candidate for candidate in assignments)
-
-
-def test_unmatched_target_can_reassign_competing_equation() -> None:
-    @equation
-    def relation(x: float, y: float) -> bool:
-        return x == y + 1
-
-    graph = rx.PyGraph(multigraph=False)
-    x_node = graph.add_node("x")
-    y_node = graph.add_node("y")
-    relation_node = graph.add_node(relation)
-    graph.add_edge(x_node, relation_node, 0)
-    graph.add_edge(y_node, relation_node, 1)
-
-    candidates = list(search.candidate_assignments(graph, {}, output="x"))
-    assert candidates[0] == {"y": relation}
-    assert any(candidate.get("x") is relation for candidate in candidates)
 
 
 class _SmallEquation:
@@ -180,7 +146,7 @@ class _SmallEquation:
         self.__bilt_parameters__ = parameters
 
 
-def _exhaustive_candidates(graph: rx.PyGraph, *, target: str) -> list[dict[str, BiltModelConstituent]]:
+def _exhaustive_candidates(graph: MatchingGraph, *, target: str) -> list[dict[str, BiltModelConstituent]]:
     """Reference search that tries every matched edge, including unrelated ones."""
     target_node = next(node for node in graph.node_indices() if graph[node] == target)
     pending = [graph]
@@ -203,7 +169,7 @@ def _exhaustive_candidates(graph: rx.PyGraph, *, target: str) -> list[dict[str, 
                 if isinstance(candidate[first], str)
                 else (candidate[second], candidate[first])
             )
-            if assignments.get(name) is operation:
+            if isinstance(name, str) and assignments.get(name) is operation:
                 alternative = candidate.copy()
                 alternative.remove_edge(first, second)
                 pending.append(alternative)
@@ -231,12 +197,14 @@ def test_exhaustive_small_matching_routes_match_unpruned_search() -> None:
     for relations in itertools.product(port_sets, repeat=3):
         if not any("x" in ports for ports in relations):
             continue
-        graph = rx.PyGraph(multigraph=False)
-        attributes = {name: graph.add_node(name) for name in names}
+        attributes = {name: index for index, name in enumerate(names)}
+        payloads: list[Payload] = list(names)
+        edges = []
         for index, ports in enumerate(relations):
-            operation = graph.add_node(typing.cast("BiltModelConstituent", _SmallEquation(f"relation_{index}", ports)))
-            for name in ports:
-                graph.add_edge(attributes[name], operation, 0)
+            operation = len(payloads)
+            payloads.append(typing.cast("BiltModelConstituent", _SmallEquation(f"relation_{index}", ports)))
+            edges.extend((attributes[name], operation, 0) for name in ports)
+        graph = MatchingGraph.from_table(payloads, edges)
 
         exhaustive = {_target_route(assignment, "x") for assignment in _exhaustive_candidates(graph, target="x")}
         pruned = {_target_route(assignment, "x") for assignment in search.candidate_assignments(graph, {}, output="x")}
@@ -248,10 +216,7 @@ def test_failed_preferred_producer_keeps_other_route_available() -> None:
     def alternative(x: float, a: float) -> bool:
         return x == a * 2
 
-    graph = rx.PyGraph(multigraph=False)
-    target = graph.add_node("x")
-    graph.add_edge(target, graph.add_node(x), 1)
-    graph.add_edge(target, graph.add_node(alternative), 1)
+    graph = MatchingGraph.from_table(["x", x, alternative], [(0, 1, 1), (0, 2, 1)])
 
     failures: dict[PlanStep, RealizationFailure] = {}
     candidates = search.candidate_assignments(graph, failures, output="x")

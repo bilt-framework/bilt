@@ -2,12 +2,11 @@
 
 import typing
 
-import rustworkx as rx
-
 from bilt.core._equation import BasicEquation
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
+from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph, Payload
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation, QualifiedStep
 from bilt.core._transform import BasicTransform
@@ -21,25 +20,25 @@ if typing.TYPE_CHECKING:
     )
 
 
-def matching_graph(structure: ExpansionSnapshot) -> rx.PyGraph:
+def matching_graph(structure: ExpansionSnapshot) -> MatchingGraph:
     """Use primitive rows, retaining transform direction and source identity."""
-    graph = rx.PyGraph(multigraph=False)
     unknowns = structure.attributes - structure.available
-    attributes = {name: graph.add_node(name) for name in sorted(unknowns)}
-    for constraint in structure.constraints:
-        row = graph.add_node(constraint)
+    attributes = {name: index for index, name in enumerate(sorted(unknowns))}
+    payloads: list[Payload] = [*attributes, *structure.constraints]
+    edges = []
+    for row, constraint in enumerate(structure.constraints, start=len(attributes)):
         prefix = ".".join((*constraint.path, "")) if constraint.path else ""
         candidates = (
             {prefix + constraint.operation.__bilt_name__}
             if isinstance(constraint.operation, BasicTransform)
             else constraint.attributes
         )
-        for name in sorted(candidates & unknowns):
-            graph.add_edge(row, attributes[name], None)
-    return graph
+        # The previous unweighted rustworkx wrapper used default_weight=1.
+        edges.extend((row, attributes[name], 1) for name in sorted(candidates & unknowns))
+    return MatchingGraph.from_table(payloads, edges)
 
 
-def matching_step(graph: rx.PyGraph, first: int, second: int) -> QualifiedStep:
+def matching_step(graph: MatchingGraph, first: int, second: int) -> QualifiedStep:
     attribute, row = (first, second) if isinstance(graph[first], str) else (second, first)
     constraint = typing.cast("ExpandedConstraint", graph[row])
     return QualifiedStep(constraint.operation, constraint.path, typing.cast("str", graph[attribute]))
