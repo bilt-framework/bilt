@@ -718,7 +718,7 @@ completed forms.
 `test_tensor_block_boundary` measures the complete coupled-block classifier
 for rows that require linear tensor operators. It verifies the original
 receiver trees, row order and unknown columns outside timing. The historical
-`python` mode now means the default Python affine strategy followed by
+`python` mode means the private reference Python affine strategy followed by
 native tensor validation; `native` and `native-uncached` also use native
 affine construction, with reused or fresh sessions respectively. The old
 Python tensor algorithm is no longer executed in production.
@@ -731,8 +731,9 @@ request, rather than patching only the realiser. Both modes time cold
 analyser construction, planning, realisation and chaining, and check the
 numerical answers, domains and units outside timing. The native mode
 includes full graph import and result translation, computing dependencies,
-affine coefficients and RHS expressions in Rust. Unsupported rows replay
-the Python extractor; numerical work remains in the backend.
+affine coefficients and RHS expressions in Rust. Definite affine rejections
+are translated from native diagnostics; only indeterminate rows require
+Python arithmetic. Numerical work remains in the backend.
 
 Run the comparison with a fixed environment and export distributions:
 
@@ -747,6 +748,15 @@ informational (shared-runner noise and hybrid implementation limit
 conclusions); only successful execution and numerical correctness are
 enforced. Use repeat measurements on a controlled machine before enabling
 a caller or claiming a speedup.
+
+The paired native-block performance workflow runs the PR base and candidate
+on one runner, in baseline/candidate/candidate/baseline order, with both
+locked environments built before timing. It measures the actual default
+compiler on physical cold-analysis and warm-evaluation cases (including
+larger and nested cases), and compares explicit Python-affine and
+native-affine strategies at the synthetic boundary. It saves raw timing
+distributions and summarizes medians; timing remains informational rather
+than a flaky automated pass/fail threshold.
 
 ### Collecting a baseline
 

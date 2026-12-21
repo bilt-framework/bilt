@@ -207,6 +207,7 @@ class NativeExpressionGraph:
 
 type AffineRows = tuple[tuple[tuple[Tree, ...], ...], tuple[Tree, ...]]
 type OperatorFailure = tuple[str, Tree]
+type AffineFailure = tuple[str, Tree]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -214,7 +215,7 @@ class NativeBlockClassification:
     """Native mathematical verdicts in the current source row order."""
 
     affine: AffineRows | None
-    affine_statuses: tuple[str, ...]
+    affine_failures: tuple[AffineFailure | None, ...]
     operator_errors: tuple[OperatorFailure | None, ...]
 
     def reordered(self, indices: tuple[int, ...]) -> NativeBlockClassification:
@@ -224,7 +225,7 @@ class NativeBlockClassification:
             affine = tuple(coefficients[index] for index in indices), tuple(rhs[index] for index in indices)
         return NativeBlockClassification(
             affine,
-            tuple(self.affine_statuses[index] for index in indices),
+            tuple(self.affine_failures[index] for index in indices),
             tuple(self.operator_errors[index] for index in indices) if self.operator_errors else (),
         )
 
@@ -278,10 +279,10 @@ class NativeBlockForest:
         )
         if result is None:
             return None
-        affine, statuses, errors = result
+        affine, failures, errors = result
         return NativeBlockClassification(
             _decode_affine_rows(self.graph, affine, len(unknowns), self.zero) if affine is not None else None,
-            tuple(statuses),
+            tuple((failure[0], self.graph.trees[failure[1]]) if failure is not None else None for failure in failures),
             tuple((error[0], self.graph.trees[error[1]]) if error is not None else None for error in errors),
         )
 

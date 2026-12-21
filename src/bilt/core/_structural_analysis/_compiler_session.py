@@ -120,8 +120,9 @@ def current_block_compiler() -> BlockCompilerSession | None:
 def block_compiler_scope(*, native_affine: bool | None = None) -> Generator[BlockCompilerSession]:
     """Share a compiler with nested analyses and release it when the request ends.
 
-    The experimental strategy is selected at the outer scope, not separately
-    by planning and lowering. The cache contains only immutable symbolic
+    The native strategy is the default. The private reference strategy is
+    retained for differential tests and comparative benchmarks, selected at
+    the outer scope, not separately by planning and lowering. The cache contains only immutable symbolic
     evidence: numerical domains, failure knowledge, callables and values are
     deliberately not cached here.
     """
@@ -133,7 +134,7 @@ def block_compiler_scope(*, native_affine: bool | None = None) -> Generator[Bloc
         yield existing
         return
 
-    session = BlockCompilerSession(native_affine=native_affine is True)
+    session = BlockCompilerSession(native_affine=native_affine is not False)
     token = _session.set(session)
     try:
         yield session

@@ -28,7 +28,7 @@ class NativeDag:
     ) -> (
         tuple[
             tuple[list[tuple[int, list[int]]], list[tuple[list[tuple[int, int]], int]]] | None,
-            list[str],
+            list[tuple[str, int] | None],
             list[tuple[str, int] | None],
         ]
         | None

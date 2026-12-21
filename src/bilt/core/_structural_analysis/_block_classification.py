@@ -2,7 +2,7 @@
 
 import typing
 
-from bilt.core._structural_analysis._compiler_session import BlockCompilerSession, current_block_compiler
+from bilt.core._structural_analysis._compiler_session import BlockCompilerSession, block_compiler_scope
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError, LinearBlock, _BlockInput
 from bilt.core._structural_analysis._linear_operator import (
     LinearOperatorBlock,
@@ -36,14 +36,14 @@ def classify_coupled_block(
     pointwise affine representation to a general linear tensor operator.
     """
     try:
-        compiler = current_block_compiler()
-        if compiler is not None and compiler.native_affine:
-            native = _classify_native(block, compiler)
-            if native is not None:
-                return native
-        if isinstance(block, QualifiedBlock):
-            return extract_supported_qualified_block(block)
-        return extract_supported_linear_block(block)
+        with block_compiler_scope() as compiler:
+            if compiler.native_affine:
+                native = _classify_native(block, compiler)
+                if native is not None:
+                    return native
+            if isinstance(block, QualifiedBlock):
+                return extract_supported_qualified_block(block)
+            return extract_supported_linear_block(block)
     except BiltLinearBlockError:
         if allow_nonlinear and (residual := extract_residual_block(block)) is not None:
             return residual
@@ -55,9 +55,9 @@ def _classify_native(
 ) -> LinearBlock | LinearOperatorBlock | None:
     """Translate a native verdict, retaining source identities and diagnostics.
 
-    Invalid input or an indeterminate native result must replay the reference
-    classifier in its original order. In particular an affine rejection before
-    a malformed source row can change the reference diagnostic.
+    Invalid input or an indeterminate result uses the ordered strict-affine
+    and tensor entry points. A malformed later row must not hide an earlier
+    mathematical rejection; the strict entry point analyses the valid prefix.
     """
     try:
         prepared = _BlockInput.from_block(block)
@@ -72,8 +72,8 @@ def _classify_native(
         coefficients, rhs = result.affine
         return LinearBlock(block, prepared.unknowns, coefficients, rhs)
 
-    first_rejection = next(status for status in result.affine_statuses if status != "affine")
-    if first_rejection != "unsupported":
+    first_rejection = next(failure for failure in result.affine_failures if failure is not None)
+    if first_rejection[0] == "fallback":
         return None
 
     for row, error in zip(rows, result.operator_errors, strict=True):

@@ -9,23 +9,26 @@ use std::collections::{BTreeMap, HashMap};
 type NodeRow = (usize, Vec<usize>);
 type AffineRow = (Vec<(usize, usize)>, usize);
 pub(super) type AffineRows = (Vec<NodeRow>, Vec<AffineRow>);
+type RowFailure = (&'static str, usize);
 pub(super) type ClassifiedRows = (
     Option<AffineRows>,
-    Vec<&'static str>,
+    Vec<Option<RowFailure>>,
     Vec<Option<OperatorFailure>>,
 );
 
 #[derive(Clone, Copy)]
 enum AffineFailure {
-    Unsupported,
+    Nonlinear(ExprId),
+    Unsupported(ExprId),
     Fallback,
 }
 
 impl AffineFailure {
-    fn kind(self) -> &'static str {
+    fn diagnostic(self, root: ExprId) -> RowFailure {
         match self {
-            Self::Unsupported => "unsupported",
-            Self::Fallback => "fallback",
+            Self::Nonlinear(id) => ("nonlinear", id.0),
+            Self::Unsupported(id) => ("unsupported", id.0),
+            Self::Fallback => ("fallback", root.0),
         }
     }
 }
@@ -293,12 +296,13 @@ impl<'a> Builder<'a> {
 
     fn affine(
         &mut self,
+        id: ExprId,
         node: &ExprNode,
         columns: &[Option<usize>],
         depends: &[bool],
         forms: &[Result<Form, AffineFailure>],
     ) -> Result<Form, AffineFailure> {
-        use AffineFailure::{Fallback, Unsupported};
+        use AffineFailure::{Fallback, Nonlinear, Unsupported};
         if node.children.is_empty() {
             let mut form = Form::constant(self.zero);
             form.coefficients
@@ -328,7 +332,7 @@ impl<'a> Builder<'a> {
             let mut dependent = node.children.iter().filter(|child| depends[child.0]);
             let child = dependent.next().ok_or(Fallback)?;
             if dependent.next().is_some() {
-                return Err(Unsupported);
+                return Err(Nonlinear(id));
             }
             // Match Python's order: analyse the dependent factor first.
             let form = forms[child.0].as_ref().map_err(|error| *error)?;
@@ -339,8 +343,13 @@ impl<'a> Builder<'a> {
                 }
             }
             self.scale(form, factor).ok_or(Fallback)
+        } else if matches!(
+            self.graph.atoms()[node.head.0],
+            AtomPayload::Operator(Operator::Inv | Operator::Pow)
+        ) {
+            Err(Nonlinear(id))
         } else {
-            Err(Unsupported)
+            Err(Unsupported(id))
         }
     }
 
@@ -439,7 +448,7 @@ impl ExpressionDag {
         let mut forms = Vec::with_capacity(self.nodes().len());
         for (index, node) in self.nodes().iter().enumerate() {
             let form = if depends[index] {
-                builder.affine(node, columns, &depends, &forms)
+                builder.affine(ExprId(index), node, columns, &depends, &forms)
             } else {
                 Ok(Form::constant(ExprId(index)))
             };
@@ -447,7 +456,7 @@ impl ExpressionDag {
         }
         let roots = &self.roots()[..self.roots().len() - 6];
         let mut rows = Vec::new();
-        let mut statuses = Vec::with_capacity(roots.len());
+        let mut failures = Vec::with_capacity(roots.len());
         for &root in roots {
             let node = &self.nodes()[root.0];
             let [left, right] = node.children.as_slice() else {
@@ -459,19 +468,19 @@ impl ExpressionDag {
             match builder.equation_row(&forms[left.0], &forms[right.0]) {
                 Ok(row) => {
                     rows.push(row);
-                    statuses.push("affine");
+                    failures.push(None);
                 }
-                Err(error) => statuses.push(error.kind()),
+                Err(error) => failures.push(Some(error.diagnostic(root))),
             }
         }
         if rows.len() == roots.len() {
-            return Some((Some(builder.export(rows)), statuses, Vec::new()));
+            return Some((Some(builder.export(rows)), failures, Vec::new()));
         }
         // Tensor classification needs no generated expressions: retain entire
         // source equalities for lowering, and identify the first offending
         // source subtree in each row for diagnostics.
         let row_errors = self.equality_operator_errors(&depends, roots)?;
-        Some((None, statuses, row_errors))
+        Some((None, failures, row_errors))
     }
 }
 
@@ -588,16 +597,16 @@ mod tests {
         .unwrap();
         let mut columns = vec![None; graph.atoms().len()];
         columns[0] = Some(0);
-        let (affine, statuses, errors) = graph.classify_rows(&columns).unwrap();
+        let (affine, failures, errors) = graph.classify_rows(&columns).unwrap();
         assert!(affine.is_none());
         assert_eq!(
-            statuses,
+            failures,
             vec![
-                "unsupported",
-                "unsupported",
-                "unsupported",
-                "unsupported",
-                "fallback"
+                Some(("unsupported", 5)),
+                Some(("unsupported", 6)),
+                Some(("unsupported", 7)),
+                Some(("nonlinear", 8)),
+                Some(("fallback", 14))
             ]
         );
         assert_eq!(
