@@ -10,9 +10,6 @@ from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._structural_analysis._causalization_block_solver import _settle_assignments as settlement
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
-from bilt.core._structural_analysis._causalization_block_solver._dependency_graph import (
-    build_dependency_graph,
-)
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltOverconstrainedError
 from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import (
     settle_assignments,
@@ -26,6 +23,22 @@ if typing.TYPE_CHECKING:
 
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+
+
+def _settled_dependency_graph(
+    steps: collections.abc.Collection[PlanStep], available: set[str]
+) -> tuple[rx.PyDiGraph, dict[str, set[str]]]:
+    """Independently inspect all returned settlement steps, including missing inputs."""
+    graph = rx.PyDiGraph(multigraph=False)
+    nodes = {step.output: graph.add_node(step) for step in steps}
+    unresolved: dict[str, set[str]] = {}
+    for step in steps:
+        for name in set(step.consumed) - available:
+            if name in nodes:
+                graph.add_edge(nodes[name], nodes[step.output], None)
+            else:
+                unresolved.setdefault(step.output, set()).add(name)
+    return graph, unresolved
 
 
 @system
@@ -112,7 +125,7 @@ def test_settlement_accepts_a_parent_producer_for_a_child_input(
         PYTHON_BACKEND,
         target="child.c",
     )
-    graph, unresolved = build_dependency_graph(steps, {"source"})
+    graph, unresolved = _settled_dependency_graph(steps, {"source"})
 
     assert rejected == frozenset()
     assert unresolved == {}
@@ -220,7 +233,7 @@ def test_target_settlement_connects_parent_inputs_and_multiple_child_outputs(
     by_output = {step.output: step for step in steps}
     assert by_output["child.b"].child_inputs == frozenset({"a"})
     assert by_output["child.c"].child_inputs == frozenset({"b"})
-    graph, unresolved = build_dependency_graph(steps, {"source"})
+    graph, unresolved = _settled_dependency_graph(steps, {"source"})
     assert not rejected
     assert not unresolved
     assert rx.is_directed_acyclic_graph(graph)
@@ -242,7 +255,7 @@ def test_target_settlement_preserves_boundary_feedback(child: SubSystemConstitue
     steps, rejected = settle_assignments(
         {"child.a": feedback, "child.c": child}, set(), PYTHON_BACKEND, target="child.c"
     )
-    graph, unresolved = build_dependency_graph(steps, set())
+    graph, unresolved = _settled_dependency_graph(steps, set())
     assert not rejected
     assert not unresolved
     assert not rx.is_directed_acyclic_graph(graph)
@@ -263,7 +276,7 @@ def test_target_settlement_can_supply_a_boundary_from_a_sibling(child: SubSystem
     steps, rejected = settle_assignments(
         {"left.c": left, "right.a": connect, "right.c": right}, {"left.a"}, PYTHON_BACKEND, target="right.c"
     )
-    graph, unresolved = build_dependency_graph(steps, {"left.a"})
+    graph, unresolved = _settled_dependency_graph(steps, {"left.a"})
     assert not rejected
     assert not unresolved
     assert rx.is_directed_acyclic_graph(graph)
@@ -280,7 +293,7 @@ def test_target_settlement_preserves_missing_inputs() -> None:
         return missing + 1
 
     steps, rejected = settle_assignments({"result": result}, set(), PYTHON_BACKEND, target="result")
-    _, unresolved = build_dependency_graph(steps, set())
+    _, unresolved = _settled_dependency_graph(steps, set())
     assert not rejected
     assert unresolved == {"result": frozenset({"missing"})}
 
@@ -321,7 +334,7 @@ def test_settlement_revisits_outputs_after_later_producers(order: tuple[str, ...
     steps, rejected = settle_assignments(
         {name: operations[name] for name in order}, {"source"}, PYTHON_BACKEND, target="b"
     )
-    graph, unresolved = build_dependency_graph(steps, {"source"})
+    graph, unresolved = _settled_dependency_graph(steps, {"source"})
     assert rejected == frozenset()
     assert unresolved == {}
     assert rx.is_directed_acyclic_graph(graph)
@@ -440,7 +453,7 @@ def test_stalled_shared_dependencies_are_not_repeatedly_expanded(monkeypatch: py
 
     monkeypatch.setattr(settlement._TargetSettlement, "_resolve", counted)  # noqa: SLF001
     steps, rejected = settle_assignments(assignments, set(), PYTHON_BACKEND, target=previous)
-    _, unresolved = build_dependency_graph(steps, set())
+    _, unresolved = _settled_dependency_graph(steps, set())
     assert not rejected
     assert {step.output for step in steps} == assignments.keys()
     assert unresolved == {"left0": frozenset({"missing"}), "right0": frozenset({"missing"})}

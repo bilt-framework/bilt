@@ -804,6 +804,19 @@ verdicts, including row order and multiplicity. These timings are
 informational. The paired workflow additionally compares existing cold
 scalar-compilation cases on both revisions.
 
+### Settled dependency planning
+
+`test_native_dependency_planning` in `test_coupled_group_planning.py`
+compares the full native dependency-closure and SCC schedule query (including
+ID construction, transfer and result decoding) against the independent
+Python/rustworkx reference. Cases include one-step and longer chains,
+coupled blocks, and a sparse target closure in a much larger assignment.
+The ordered blocks are checked after every trial. Run the informational
+timing lane in CI; the paired base/head workflow also measures existing
+cold coupled-group, nested coupled-plan, subsystem-boundary and recycle
+settlement cases, so a faster isolated query is not taken as evidence
+of faster complete planning.
+
 ### Collecting a baseline
 
 Use the first revision containing this harness (before any compiler

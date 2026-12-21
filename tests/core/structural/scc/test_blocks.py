@@ -1,13 +1,16 @@
-import rustworkx as rx
+from unittest.mock import patch
+
+import pytest
 
 from bilt import transform
-from bilt.core._structural_analysis._causalization_block_solver._blocks import (
-    ordered_blocks,
-)
-from bilt.core._structural_analysis._causalization_block_solver._dependency_graph import (
-    build_dependency_graph,
-)
+from bilt._native import plan_dependencies
+from bilt.core._structural_analysis._causalization_block_solver import _dependency_planning as planning
+from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
+from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
+from bilt.core._structural_analysis._causalization_block_solver._expanded_planning import plan_blocks as expanded_blocks
+from bilt.core._structural_analysis._causalization_block_solver._planning import _plan_settled_blocks
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
+from bilt.core._structural_analysis._qualified_block import QualifiedStep
 
 
 @transform
@@ -45,17 +48,17 @@ def z(x: float) -> float:
     return x + 1
 
 
+def _blocks(steps: tuple[PlanStep, ...], available: set[str]) -> tuple[PlanBlock, ...]:
+    by_output = {step.output: step for step in steps}
+    result = dependency_blocks(by_output, available, tuple(by_output), lambda step: step.consumed)
+    assert not isinstance(result, str)
+    return tuple(PlanBlock(steps=members, is_cyclic=cyclic) for members, cyclic in result)
+
+
 def test_blocks_order_a_chain() -> None:
     first = PlanStep(operation=b, output="b")
     second = PlanStep(operation=c, output="c")
-    graph, unresolved = build_dependency_graph(
-        (second, first),
-        {"a"},
-    )
-
-    blocks = ordered_blocks(graph)
-
-    assert unresolved == {}
+    blocks = _blocks((second, first), {"a"})
     assert blocks == (PlanBlock(steps=(first,)), PlanBlock(steps=(second,)))
     assert all(not block.is_cyclic for block in blocks)
     assert blocks[0].inputs == frozenset({"a"})
@@ -69,25 +72,14 @@ def test_blocks_order_independent_branches_deterministically() -> None:
         PlanStep(operation=c, output="c"),
         PlanStep(operation=b, output="b"),
     )
-    graph, unresolved = build_dependency_graph(steps, {"a"})
-
-    blocks = ordered_blocks(graph)
-
-    assert unresolved == {}
+    blocks = _blocks(steps, {"a"})
     assert tuple(tuple(step.output for step in block.steps) for block in blocks) == (("b",), ("c",), ("d",), ("e",))
 
 
 def test_blocks_group_a_fully_coupled_system() -> None:
     first = PlanStep(operation=x, output="x")
     second = PlanStep(operation=y, output="y")
-    graph, unresolved = build_dependency_graph(
-        (second, first),
-        {"b"},
-    )
-
-    blocks = ordered_blocks(graph)
-
-    assert unresolved == {}
+    blocks = _blocks((second, first), {"b"})
     assert blocks == (PlanBlock(steps=(first, second), is_cyclic=True),)
     assert blocks[0].outputs == frozenset({"x", "y"})
     assert blocks[0].inputs == frozenset({"b"})
@@ -101,11 +93,7 @@ def test_blocks_order_a_coupled_group_between_direct_steps() -> None:
         PlanStep(operation=x, output="x"),
         PlanStep(operation=b, output="b"),
     )
-    graph, unresolved = build_dependency_graph(steps, {"a"})
-
-    blocks = ordered_blocks(graph)
-
-    assert unresolved == {}
+    blocks = _blocks(steps, {"a"})
     assert tuple(tuple(step.output for step in block.steps) for block in blocks) == (("b",), ("x", "y"), ("z",))
     assert tuple(block.is_cyclic for block in blocks) == (False, True, False)
     assert tuple(block.inputs for block in blocks) == (frozenset({"a"}), frozenset({"b"}), frozenset({"x"}))
@@ -113,41 +101,50 @@ def test_blocks_order_a_coupled_group_between_direct_steps() -> None:
 
 def test_blocks_preserve_original_step_objects() -> None:
     step = PlanStep(operation=b, output="b")
-    graph, _ = build_dependency_graph((step,), {"a"})
-
-    blocks = ordered_blocks(graph)
+    blocks = _blocks((step,), {"a"})
 
     assert blocks[0].steps[0] is step
 
 
-def test_blocks_leave_dependency_graph_unchanged() -> None:
-    steps = (
-        PlanStep(operation=x, output="x"),
-        PlanStep(operation=y, output="y"),
-    )
-    graph, _ = build_dependency_graph(steps, {"b"})
-    original_nodes = list(graph.nodes())
-    original_edges = set(graph.edge_list())
+def test_blocks_leave_dependency_input_unchanged() -> None:
+    steps = (PlanStep(operation=x, output="x"), PlanStep(operation=y, output="y"))
+    by_output = {step.output: step for step in steps}
+    available = {"b"}
 
-    ordered_blocks(graph)
+    result = dependency_blocks(by_output, available, ("x",), lambda step: step.consumed)
 
-    assert list(graph.nodes()) == original_nodes
-    assert set(graph.edge_list()) == original_edges
+    assert result == (((steps[0], steps[1]), True),)
+    assert tuple(by_output.values()) == steps
+    assert available == {"b"}
 
 
 def test_blocks_include_a_singleton_with_a_self_dependency() -> None:
-    graph = rx.PyDiGraph(multigraph=False)
     step = PlanStep(operation=b, output="b")
-    node = graph.add_node(step)
-    graph.add_edge(node, node, None)
-
-    blocks = ordered_blocks(graph)
-
-    assert blocks == (PlanBlock(steps=(step,), is_cyclic=True),)
-    assert graph.has_edge(node, node)
+    assert dependency_blocks({"b": step}, set(), ("b",), lambda _: ("b",)) == (((step,), True),)
 
 
 def test_empty_graph_has_no_blocks() -> None:
-    graph = rx.PyDiGraph(multigraph=False)
+    assert _blocks((), set()) == ()
 
-    assert ordered_blocks(graph) == ()
+
+def test_local_and_qualified_paths_use_the_same_native_query() -> None:
+    local = (PlanStep(operation=b, output="b"), PlanStep(operation=c, output="c"))
+    qualified = (QualifiedStep(b, ("child",), "child.b"), QualifiedStep(c, ("child",), "child.c"))
+    with patch.object(planning, "plan_dependencies", wraps=plan_dependencies) as native:
+        blocks = _plan_settled_blocks(local, {"a"}, ("c", "b"), joint=True)
+        assert tuple(block.steps[0] for block in blocks) == local
+        assert blocks[0].steps[0] is local[0]
+        result = expanded_blocks({step.output: step for step in qualified}, {"child.a"}, "child.c")
+        assert result == qualified
+        assert result[0] is qualified[0]
+        expected_calls = 2
+        assert native.call_count == expected_calls
+
+
+def test_missing_route_diagnostics_remain_specific_to_the_caller() -> None:
+    local = (PlanStep(operation=c, output="c"),)
+    with pytest.raises(BiltExecutionPlanError, match="No supported joint execution route for 'b'"):
+        _plan_settled_blocks(local, set(), ("c",), joint=True)
+    qualified = QualifiedStep(c, ("child",), "child.c")
+    with pytest.raises(BiltExecutionPlanError, match=r"No expanded primitive producer for 'child\.b'"):
+        expanded_blocks({qualified.output: qualified}, set(), qualified.output)

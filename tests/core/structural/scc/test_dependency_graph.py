@@ -1,125 +1,80 @@
-from bilt import equation, transform
-from bilt.core._structural_analysis._causalization_block_solver._dependency_graph import (
-    build_dependency_graph,
+"""Differential checks for native dependency selection and SCC scheduling."""
+
+import random
+from typing import TYPE_CHECKING
+from unittest.mock import patch
+
+import pytest
+from dependency_planning_reference import reference_dependency_plan
+
+from bilt._native import plan_dependencies
+from bilt.core._structural_analysis._causalization_block_solver import _dependency_planning as planning
+from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+def _native(
+    rows: Mapping[str, tuple[str, ...]], available: set[str], targets: tuple[str, ...]
+) -> tuple[tuple[tuple[str, ...], bool], ...] | str:
+    return dependency_blocks(dict(zip(rows, rows, strict=True)), available, targets, rows.__getitem__)
+
+
+def test_diamond_closure_and_lexicographic_order() -> None:
+    rows = {"finish": ("c", "b"), "c": ("start",), "b": ("start",), "unreachable": ("missing",)}
+    assert _native(rows, {"start"}, ("finish", "finish")) == (
+        (("b",), False),
+        (("c",), False),
+        (("finish",), False),
+    )
+
+
+def test_supplied_values_cut_feedback_and_ignore_candidate_producers() -> None:
+    rows = {"a": ("b",), "b": ("a", "missing"), "other": ("other",)}
+    assert _native(rows, {"b"}, ("a", "b", "other")) == ((("a",), False), (("other",), True))
+    assert _native(rows, {"a", "b"}, ("b", "a")) == ()
+
+
+def test_missing_inputs_follow_original_dependency_stack_order() -> None:
+    assert _native({"answer": ("first", "second")}, set(), ("answer",)) == "second"
+    assert _native({}, set(), ("unknown",)) == "unknown"
+    assert _native({}, {"unknown"}, ("unknown",)) == ()
+
+
+def test_disconnected_cycles_and_duplicate_dependency_edges() -> None:
+    rows = {"a": ("b", "b"), "b": ("a",), "c": ("c", "b"), "d": ("d",)}
+    assert _native(rows, set(), ("d", "c")) == ((("a", "b"), True), (("c",), True), (("d",), True))
+
+
+def test_native_query_uses_one_bulk_call_and_retains_names_and_objects() -> None:
+    # IDs rather than UTF-8 names also preserve unusual Python strings.
+    name = "x\ud800"
+    step = object()
+    with patch.object(planning, "plan_dependencies", wraps=plan_dependencies) as native:
+        assert dependency_blocks({name: step}, {"input"}, (name,), lambda _: ("input",)) == (((step,), False),)
+        native.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("rows", "available", "targets"),
+    (([[]], [], [1]), ([None], [1], []), ([[1]], [], [0])),
 )
-from bilt.core._structural_analysis._plan import PlanStep
+def test_invalid_native_references_are_caller_errors(
+    rows: list[list[int] | None], available: list[int], targets: list[int]
+) -> None:
+    with pytest.raises(ValueError, match="unknown attribute ID"):
+        plan_dependencies(rows, available, targets)
 
 
-@equation
-def addition(a: float, b: float, c: float) -> bool:
-    return a + b == c
-
-
-@transform
-def d(c: float) -> float:
-    return c * 2
-
-
-@transform
-def e(c: float) -> float:
-    return c + 1
-
-
-@transform
-def f(d: float, e: float) -> float:
-    return d + e
-
-
-@transform
-def x(y: float) -> float:
-    return y + 1
-
-
-@transform
-def y(x: float) -> float:
-    return x / 2
-
-
-def test_dependency_graph_connects_producer_to_consumer() -> None:
-    steps = (
-        PlanStep(operation=addition, output="c"),
-        PlanStep(operation=d, output="d"),
-    )
-
-    graph, unresolved = build_dependency_graph(steps, {"a", "b"})
-
-    assert set(graph.nodes()) == set(steps)
-    assert {(graph[source].output, graph[target].output) for source, target in graph.edge_list()} == {("c", "d")}
-    assert unresolved == {}
-
-
-def test_dependency_graph_handles_branching_and_joining() -> None:
-    steps = (
-        PlanStep(operation=addition, output="c"),
-        PlanStep(operation=d, output="d"),
-        PlanStep(operation=e, output="e"),
-        PlanStep(operation=f, output="f"),
-    )
-
-    graph, unresolved = build_dependency_graph(steps, {"a", "b"})
-
-    assert {(graph[source].output, graph[target].output) for source, target in graph.edge_list()} == {
-        ("c", "d"),
-        ("c", "e"),
-        ("d", "f"),
-        ("e", "f"),
-    }
-    assert unresolved == {}
-
-
-def test_dependency_graph_keeps_independent_computations() -> None:
-    steps = (
-        PlanStep(operation=d, output="d"),
-        PlanStep(operation=e, output="e"),
-    )
-
-    graph, unresolved = build_dependency_graph(steps, {"c"})
-
-    assert set(graph.nodes()) == set(steps)
-    assert graph.num_edges() == 0
-    assert unresolved == {}
-
-
-def test_dependency_graph_uses_selected_equation_output() -> None:
-    step = PlanStep(operation=addition, output="b")
-
-    graph, unresolved = build_dependency_graph((step,), {"a", "c"})
-
-    assert list(graph.nodes()) == [step]
-    assert graph.num_edges() == 0
-    assert unresolved == {}
-
-
-def test_dependency_graph_preserves_cycles() -> None:
-    steps = (
-        PlanStep(operation=x, output="x"),
-        PlanStep(operation=y, output="y"),
-    )
-
-    graph, unresolved = build_dependency_graph(steps, set())
-
-    assert {(graph[source].output, graph[target].output) for source, target in graph.edge_list()} == {
-        ("x", "y"),
-        ("y", "x"),
-    }
-    assert unresolved == {}
-
-
-def test_dependency_graph_reports_unresolved_inputs() -> None:
-    steps = (
-        PlanStep(operation=addition, output="c"),
-        PlanStep(operation=d, output="d"),
-    )
-
-    graph, unresolved = build_dependency_graph(steps, {"a"})
-
-    assert {(graph[source].output, graph[target].output) for source, target in graph.edge_list()} == {("c", "d")}
-    assert unresolved == {"c": {"b"}}
-
-
-def test_empty_assignment_has_no_dependencies() -> None:
-    graph, unresolved = build_dependency_graph((), set())
-
-    assert graph.num_nodes() == 0
-    assert graph.num_edges() == 0
-    assert unresolved == {}
+def test_native_planning_matches_rustworkx_for_generated_graphs() -> None:
+    rng = random.Random(763)  # noqa: S311 - deterministic differential test
+    for _ in range(800):
+        # Include different row orders, absent producers, supplied boundaries,
+        # self-loops, duplicated arcs and multiple (even repeated) targets.
+        names = [f"v{number}" for number in range(rng.randrange(1, 32))]
+        rng.shuffle(names)
+        rows = {name: tuple(rng.choices(names, k=rng.randrange(6))) for name in names if rng.randrange(5)}
+        available = set(rng.sample(names, rng.randrange(len(names) + 1)))
+        targets = tuple(rng.choices(names, k=rng.randrange(1, 8)))
+        assert _native(rows, available, targets) == reference_dependency_plan(rows, available, targets)

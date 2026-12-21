@@ -16,8 +16,9 @@ by default. PR 10 reuses the same affine forms and arithmetic builder to
 isolate repeated scalar targets. PR 11 extends the same builder and
 export boundary to single-occurrence inverse rules. PR 12 consolidates
 request-local graph ownership across scalar isolation and block passes. PR 13
-consolidates scalar isolation into one raw-relation query. Public model
-construction/evaluation APIs remain unchanged.
+consolidates scalar isolation into one raw-relation query. PR 14 introduces
+a shared native dependency planner for settled local and qualified assignments.
+Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
 
@@ -260,6 +261,39 @@ validation is authoritative in both strategies.
 Keep Python affine arithmetic for indeterminate replay and reference checks;
 remove it incrementally as exceptional cases acquire equivalent native
 implementations.
+
+## Native dependency planning
+
+Matching, child-route settlement and candidate retry policy remain Python
+orchestration around rustworkx. Once a candidate has settled its producer
+assignments, both local and expanded planners pass a single indexed row
+table, supplied attributes, and requested targets into the native planner.
+The Python sidecar retains the exact step and name objects; producer IDs
+follow lexical name order while non-producers are interned on demand.
+
+Rust selects the dependency closure, terminating at supplied attributes
+even if a candidate producer exists for them. It returns the first missing
+producer in the caller's original stack traversal order, or iterative SCC
+decomposition followed by a deterministic producer-before-consumer block
+schedule. A singleton self-loop is cyclic; member order and ready-block
+ties are lexical by output, and duplicate dependency edges never change
+the schedule. No native graph or plan is cached across requests.
+
+The former Python dependency graph and SCC condensation helpers are
+removed from production. A rustworkx-based reference is retained only
+in benchmarks and differential tests. Python still owns source/instance
+identity, child route selection, mathematical classification of coupled
+blocks, backend capabilities and retry policy. Both planners now validate
+coupled blocks in the same producer-first order; if multiple expanded
+blocks are unsupported, the first reported rejection may therefore differ
+from the former SCC-discovery order. Candidate acceptability is unchanged.
+
+This is not yet native incidence ownership or native matching/search:
+the entire settled row table is marshalled for each plan, including
+unselected candidates. Measure the transfer and end-to-end nested search,
+particularly small graphs and sparse target closures, before widening the
+boundary. The next migration should reuse the structural representation
+across candidate queries rather than port a second matching algorithm.
 
 ## Incremental acceptance
 
