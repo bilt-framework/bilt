@@ -4,17 +4,20 @@ __all__ = ["StructuralAnalysis", "StructuralBoundary", "StructuralScope", "inspe
 
 import dataclasses
 import typing
+from collections.abc import Collection
+from functools import cached_property
 
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._structural_cache import get_structural_cache
-from bilt.core._sub_system import SubSystemConstituent
-from bilt.core._transform import BasicTransform
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt.core._equation import BasicEquation
     from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import IncidenceScope
+    from bilt.core._sub_system import SubSystemConstituent
+    from bilt.core._transform import BasicTransform
 
 
 @dataclasses.dataclass(frozen=True)
@@ -48,25 +51,34 @@ class StructuralScope:
     required: frozenset[str]
 
 
-class StructuralAnalysis:
-    """Own the local incidence graph independently of execution analysers.
+class StructuralAnalysis(Collection["BiltModelConstituent"]):
+    """Backend-independent source collection and lazy local topology owner.
 
-    Constituents are supplied at construction. Child analysis objects are
-    requested only when a boundary is explicitly refined.
+    The collection interface also supports the independent exhaustive analyser
+    without forcing that analyser to build a native incidence graph.
     """
 
     def __init__(self, constituents: collections.abc.Iterable[BiltModelConstituent]) -> None:
-        self._incidence = FullIncidenceGraph(constituents)
+        self._constituents = tuple(constituents)
 
-    @property
+    def __iter__(self) -> collections.abc.Iterator[BiltModelConstituent]:
+        return iter(self._constituents)
+
+    def __len__(self) -> int:
+        return len(self._constituents)
+
+    def __contains__(self, value: object) -> bool:
+        return value in self._constituents
+
+    @cached_property
     def incidence(self) -> FullIncidenceGraph:
-        """The backend-independent incidence graph used for request validation."""
-        return self._incidence
+        """Shared backend-independent incidence graph, imported on first use."""
+        return FullIncidenceGraph(self._constituents)
 
     @property
     def attribute_names(self) -> frozenset[str]:
         """Return local incidence names, including qualified child ports."""
-        return frozenset(self._incidence.attribute_nodes)
+        return frozenset(self.incidence.attribute_nodes)
 
     def inspect(
         self,
@@ -74,7 +86,7 @@ class StructuralAnalysis:
         required: collections.abc.Set[str],
     ) -> StructuralScope:
         """Inspect this implementation level without selecting execution routes."""
-        return inspect_structure(self._incidence, available, required)
+        return inspect_structure(self.incidence, available, required)
 
     @staticmethod
     def inspect_boundary(boundary: StructuralBoundary) -> StructuralScope:
@@ -103,27 +115,24 @@ def inspect_structure(
     selected, child_ports, attributes = _scope_nodes(incidence, supplied, targets)
 
     constraints: dict[int, BasicEquation | BasicTransform] = {}
+    for node in selected:
+        constituent = typing.cast("BasicEquation | BasicTransform", incidence.constituent(node))
+        constraints[id(constituent)] = constituent
     boundaries: list[StructuralBoundary] = []
-    for node in incidence.constituent_nodes:
-        constituent = incidence.graph[node]
-        if node in selected:
-            constraints[id(constituent)] = typing.cast("BasicEquation | BasicTransform", constituent)
-        if node in child_ports:
-            child = typing.cast("SubSystemConstituent", constituent)
-            boundaries.append(
-                StructuralBoundary(
-                    operation=child,
-                    available=frozenset(
-                        child.child_port(port) for port in child.__bilt_parameters__ if port in supplied
-                    ),
-                    required=frozenset(child_ports[node]),
-                )
+    for node, available_ports, required_ports in child_ports:
+        child = typing.cast("SubSystemConstituent", incidence.constituent(node))
+        boundaries.append(
+            StructuralBoundary(
+                operation=child,
+                available=frozenset(child.child_port(incidence.attribute(port)) for port in available_ports),
+                required=frozenset(child.child_port(incidence.attribute(port)) for port in required_ports),
             )
+        )
 
     scope = StructuralScope(
         constraints=tuple(constraints.values()),
         boundaries=tuple(boundaries),
-        attributes=frozenset(attributes),
+        attributes=targets | frozenset(incidence.attribute(node) for node in attributes),
         available=supplied,
         required=targets,
     )
@@ -132,37 +141,6 @@ def inspect_structure(
     return scope
 
 
-def _scope_nodes(
-    incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]
-) -> tuple[set[int], dict[int, set[str]], set[str]]:
-    """Follow local incidence while leaving each encountered child opaque."""
-    selected: set[int] = set()
-    visited: set[str] = set()
-    attributes = set(targets)
-    pending = sorted(targets, reverse=True)
-    child_ports: dict[int, set[str]] = {}
-
-    while pending:
-        attribute = pending.pop()
-        if attribute in supplied or attribute in visited:
-            continue
-        visited.add(attribute)
-        node = incidence.attribute_nodes.get(attribute)
-        if node is None:
-            continue
-
-        for constituent_node in incidence.graph.neighbors(node):
-            constituent = incidence.graph[constituent_node]
-            if isinstance(constituent, SubSystemConstituent):
-                child_ports.setdefault(constituent_node, set()).add(constituent.child_port(attribute))
-                continue
-            if isinstance(constituent, BasicTransform) and attribute != constituent.__bilt_name__:
-                continue
-            if constituent_node in selected:
-                continue
-            selected.add(constituent_node)
-            connected = {incidence.graph[neighbor] for neighbor in incidence.graph.neighbors(constituent_node)}
-            attributes.update(connected)
-            pending.extend(sorted(connected - supplied, reverse=True))
-
-    return selected, child_ports, attributes
+def _scope_nodes(incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]) -> IncidenceScope:
+    """Query the shared native topology without materialising the matching graph."""
+    return incidence.scope_nodes(supplied, targets)

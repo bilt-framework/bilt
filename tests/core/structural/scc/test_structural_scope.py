@@ -1,8 +1,10 @@
 import typing
+from unittest.mock import PropertyMock, patch
 
 import pytest
 
 from bilt import Implementation, Interface, equation, field, system, transform
+from bilt._backend._jax import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
@@ -222,3 +224,35 @@ def test_analysis_owns_the_constituents_passed_at_construction() -> None:
 def test_implementation_reuses_its_structural_analysis_object() -> None:
     implementation = Implementation(Ports, [relation])
     assert implementation.structural_analysis() is implementation.structural_analysis()
+
+
+def test_inspection_never_materialises_the_legacy_matching_view() -> None:
+    child = SubSystemConstituent("child", Implementation(Ports, [relation]))
+    parent = Implementation(Ports, [child])
+    with patch.object(FullIncidenceGraph, "graph", new_callable=PropertyMock, side_effect=AssertionError("matching")):
+        scope = parent.structural_analysis().inspect({"child.a"}, {"child.b"})
+        assert StructuralAnalysis.inspect_boundary(scope.boundaries[0]).constraints == (relation,)
+
+
+def test_one_incidence_owner_is_shared_between_inspection_and_backend_analysers() -> None:
+    implementation = Implementation(Ports, [relation])
+    analysis = implementation.structural_analysis()
+    with patch.object(
+        FullIncidenceGraph, "__init__", autospec=True, side_effect=FullIncidenceGraph.__init__
+    ) as imports:
+        assert analysis.inspect({"a"}, {"b"}).constraints == (relation,)
+        python = implementation.analyser_for(PYTHON_BACKEND)
+        jax = implementation.analyser_for(JAX_BACKEND)
+        assert isinstance(python, CausalizationStructuralAnalyzer)
+        assert isinstance(jax, CausalizationStructuralAnalyzer)
+        assert python is not jax
+        assert python.full_incidence_graph is jax.full_incidence_graph is analysis.incidence
+        assert analysis.inspect({"b"}, {"a"}).constraints == (relation,)
+        imports.assert_called_once()
+
+
+def test_independent_exhaustive_analyser_does_not_import_native_incidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(implementation_module, "CausalizationStructuralAnalyzer", ExhaustiveStructuralAnalyser)
+    implementation = Implementation(Ports, [relation])
+    with patch.object(FullIncidenceGraph, "__init__", side_effect=AssertionError("unnecessary incidence")):
+        assert isinstance(implementation.analyser_for(PYTHON_BACKEND), ExhaustiveStructuralAnalyser)

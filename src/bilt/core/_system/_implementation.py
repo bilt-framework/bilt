@@ -146,7 +146,7 @@ class Implementation:
             raise BiltAnalysisError(msg)
         analyser = self._analysers.get(backend)
         if analyser is None:
-            analyser = CausalizationStructuralAnalyzer(tuple(self._components.values()), backend)
+            analyser = CausalizationStructuralAnalyzer(self.structural_analysis(), backend)
             self._analysers[backend] = analyser
         return analyser
 
@@ -156,7 +156,7 @@ class Implementation:
         if not self._needs_gradient_boundary:
             if not allow_nonlinear:
                 return self.analyser_for(backend)
-            return CausalizationStructuralAnalyzer(tuple(self._components.values()), backend, allow_nonlinear=True)
+            return CausalizationStructuralAnalyzer(self.structural_analysis(), backend, allow_nonlinear=True)
         if any(not domain.is_scalar for domain in request.input_domains.values()):
             msg = "Automatic gradient resolution currently requires scalar input domains."
             raise BiltAnalysisError(msg)

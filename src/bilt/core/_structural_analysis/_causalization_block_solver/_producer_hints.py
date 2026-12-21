@@ -171,8 +171,8 @@ def preferred_child_boundaries(
     """Project target dependencies onto immediate child ports as route hints."""
     child_ports = {
         child.__bilt_name__: frozenset(child.__bilt_parameters__)
-        for node in incidence.constituent_nodes
-        if isinstance(child := incidence.graph[node], SubSystemConstituent)
+        for child in incidence.constituents
+        if isinstance(child, SubSystemConstituent)
     }
 
     boundaries: dict[str, frozenset[str]] = {}

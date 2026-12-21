@@ -18,6 +18,7 @@ export boundary to single-occurrence inverse rules. PR 12 consolidates
 request-local graph ownership across scalar isolation and block passes. PR 13
 consolidates scalar isolation into one raw-relation query. PR 14 introduces
 a shared native dependency planner for settled local and qualified assignments.
+PR 15 introduces shared native local incidence ownership and scope queries.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -294,6 +295,41 @@ unselected candidates. Measure the transfer and end-to-end nested search,
 particularly small graphs and sparse target closures, before widening the
 boundary. The next migration should reuse the structural representation
 across candidate queries rather than port a second matching algorithm.
+
+## Native incidence ownership
+
+Each ordinary implementation has one lazy, backend-independent
+`StructuralAnalysis` source collection. Both structural inspection and
+all causalization analysers (including nonlinear preview) share its
+immutable `FullIncidenceGraph` rather than independently importing the same
+constituents. Backend-specific matching, route failures and compiled
+artefacts remain analyser/request-local. The independent exhaustive
+analyser can iterate the source collection without importing topology.
+Input-dependent gradient resolution still creates a graph for the resolved
+constituents; different implementations retain independent graph owners.
+
+The native incidence object stores the complete model-level bipartite
+topology and row kinds with local node IDs. The Python sidecar retains
+original constituent objects and names, including qualified child ports.
+One bulk scope query passes supplied and target IDs and returns selected
+primitive rows, touched child boundaries (supplied and required ports), and
+visible attributes. Supplied attributes terminate traversal; transforms
+are visited only from their declared output, and children are never
+expanded by this pass. Absent names remain visible at the Python boundary.
+Multiple references to a primitive source are deduplicated when constructing
+the Python scope, not by merging distinct graph rows.
+
+The old Python structural walk is retired. Native scope queries do not
+materialise rustworkx graphs. The remaining matcher and structural
+validation callers can request a lazy transitional rustworkx view,
+reconstructed in exactly the previous interleaved node and edge insertion
+order and treated as read-only (mutable candidate graphs are copies).
+This preserves matching tie behaviour without replacing the matching
+algorithm. Request-local scope-result caches are unchanged; no route
+or numerical data enters the persistent topology. Expanded incidence,
+matching/search orchestration and settled dependency row transfer remain
+separate work. The cached legacy view duplicates topology after it is
+first needed, so this is not yet end-to-end single-representation ownership.
 
 ## Incremental acceptance
 

@@ -2,6 +2,9 @@
 //! Names are caller-owned IDs ordered lexicographically for producer rows.
 //! No symbolic expressions, model objects or backend work enter this pass.
 
+mod incidence;
+pub(crate) use incidence::NativeIncidence;
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::cmp::Reverse;

@@ -3,6 +3,18 @@ def plan_dependencies(
     rows: list[list[int] | None], available: list[int], targets: list[int]
 ) -> tuple[list[tuple[list[int], bool]], int | None]: ...
 
+class NativeIncidence:
+    def __init__(
+        self,
+        node_count: int,
+        attributes: list[int],
+        rows: list[tuple[int, list[int], int | None, bool]],
+    ) -> None: ...
+    def edges(self) -> list[tuple[int, int]]: ...
+    def scope(
+        self, supplied: list[int], targets: list[int]
+    ) -> tuple[list[int], list[tuple[int, list[int], list[int]]], list[int]]: ...
+
 class NativeDag:
     def __init__(
         self,

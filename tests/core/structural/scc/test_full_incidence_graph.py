@@ -56,3 +56,12 @@ def test_equation_and_transform_share_attribute() -> None:
     assert len(neighbors) == length_neighbours
     assert any(incidence.graph[node] is addition for node in neighbors)
     assert any(incidence.graph[node] is d for node in neighbors)
+
+
+def test_legacy_matching_view_preserves_original_interleaved_node_order() -> None:
+    incidence = FullIncidenceGraph([addition, d])
+    assert incidence.constituent_nodes == (0, 4)
+    assert incidence.attribute_nodes == {"a": 1, "b": 2, "c": 3, "d": 5}
+    assert incidence.graph.nodes() == [addition, "a", "b", "c", d, "d"]
+    assert incidence.graph.edge_list() == [(0, 1), (0, 2), (0, 3), (4, 3), (4, 5)]
+    assert incidence.graph is incidence.graph

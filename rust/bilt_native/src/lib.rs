@@ -12,6 +12,7 @@ fn hello_from_rust() -> &'static str {
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hello_from_rust, m)?)?;
     m.add_class::<symbolic::NativeDag>()?;
+    m.add_class::<structural::NativeIncidence>()?;
     m.add_function(wrap_pyfunction!(structural::plan_dependencies, m)?)?;
     Ok(())
 }
