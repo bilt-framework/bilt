@@ -58,8 +58,31 @@ impl ExpressionDag {
         rows: Vec<(usize, Vec<usize>)>,
         roots: Vec<usize>,
     ) -> Result<Self, DagError> {
-        let mut nodes = Vec::with_capacity(rows.len());
-        for (node, (head, children)) in rows.into_iter().enumerate() {
+        Self::from_prefix(atoms, Vec::with_capacity(rows.len()), rows, roots)
+    }
+
+    /// Retain the immutable source IDs and validate just the appended rows.
+    /// The caller supplies the new forest's roots, not additional root IDs.
+    pub(crate) fn extend(
+        &self,
+        new_atoms: Vec<AtomPayload>,
+        rows: Vec<(usize, Vec<usize>)>,
+        roots: Vec<usize>,
+    ) -> Result<Self, DagError> {
+        let mut atoms = self.atoms.clone();
+        atoms.extend(new_atoms);
+        Self::from_prefix(atoms, self.nodes.clone(), rows, roots)
+    }
+
+    fn from_prefix(
+        atoms: Vec<AtomPayload>,
+        mut nodes: Vec<ExprNode>,
+        rows: Vec<(usize, Vec<usize>)>,
+        roots: Vec<usize>,
+    ) -> Result<Self, DagError> {
+        nodes.reserve(rows.len());
+        for (head, children) in rows {
+            let node = nodes.len();
             if head >= atoms.len() {
                 return Err(DagError::UnknownAtom { node, atom: head });
             }
@@ -79,6 +102,56 @@ impl ExpressionDag {
             nodes,
             roots: roots.into_iter().map(ExprId).collect(),
         })
+    }
+
+    /// Build a compact forest of selected expressions without reimporting
+    /// source atoms or nodes from Python. The two maps translate compact IDs
+    /// back to the exact original atom and expression identities.
+    pub(crate) fn project(&self, roots: &[ExprId]) -> (Self, Vec<usize>, Vec<usize>) {
+        let mut atom_ids = vec![None; self.atoms.len()];
+        let mut node_ids = vec![None; self.nodes.len()];
+        let mut atom_sources = Vec::new();
+        let mut node_sources = Vec::new();
+        let mut atoms = Vec::new();
+        let mut nodes = Vec::new();
+        let mut pending: Vec<_> = roots.iter().rev().map(|&root| (root, false)).collect();
+        while let Some((id, expanded)) = pending.pop() {
+            if node_ids[id.0].is_some() {
+                continue;
+            }
+            let node = &self.nodes[id.0];
+            if !expanded {
+                pending.push((id, true));
+                pending.extend(node.children.iter().rev().map(|&child| (child, false)));
+                continue;
+            }
+            let head = *atom_ids[node.head.0].get_or_insert_with(|| {
+                let mapped = AtomId(atoms.len());
+                atoms.push(self.atoms[node.head.0].clone());
+                atom_sources.push(node.head.0);
+                mapped
+            });
+            node_ids[id.0] = Some(ExprId(nodes.len()));
+            node_sources.push(id.0);
+            nodes.push(ExprNode {
+                head,
+                children: node
+                    .children
+                    .iter()
+                    .map(|child| node_ids[child.0].unwrap())
+                    .collect(),
+            });
+        }
+        let projected_roots = roots.iter().map(|root| node_ids[root.0].unwrap()).collect();
+        (
+            Self {
+                atoms,
+                nodes,
+                roots: projected_roots,
+            },
+            atom_sources,
+            node_sources,
+        )
     }
 
     pub(crate) fn atoms(&self) -> &[AtomPayload] {
@@ -131,6 +204,56 @@ mod tests {
         assert_ne!(dag.nodes()[0].head, dag.nodes()[1].head);
         assert_eq!(dag.nodes()[0], dag.nodes()[2]);
         assert_ne!(dag.roots()[0], dag.roots()[2]);
+    }
+
+    #[test]
+    fn project_and_extend_preserve_source_identity() {
+        let graph = ExpressionDag::from_tables(
+            vec![
+                AtomPayload::Symbol("x".into()),
+                AtomPayload::Symbol("x".into()),
+                AtomPayload::Operator(Operator::Add),
+                AtomPayload::Opaque,
+            ],
+            vec![(0, vec![]), (1, vec![]), (2, vec![0, 0, 1]), (3, vec![])],
+            vec![3, 2, 1],
+        )
+        .unwrap();
+        let (projected, atoms, nodes) = graph.project(&[ExprId(1), ExprId(2), ExprId(2)]);
+        assert_eq!(atoms, vec![1, 0, 2]);
+        assert_eq!(nodes, vec![1, 0, 2]);
+        assert_eq!(projected.roots(), &[ExprId(0), ExprId(2), ExprId(2)]);
+        assert_eq!(
+            projected.nodes()[2].children,
+            vec![ExprId(1), ExprId(1), ExprId(0)]
+        );
+        let extended = projected
+            .extend(
+                vec![AtomPayload::Symbol("y".into())],
+                vec![(3, vec![]), (2, vec![2, 3])],
+                vec![4, 2],
+            )
+            .unwrap();
+        assert_eq!(&extended.nodes()[..3], projected.nodes());
+        assert_eq!(extended.roots(), &[ExprId(4), ExprId(2)]);
+        assert_eq!(graph.nodes().len(), 4);
+        assert_eq!(projected.nodes().len(), 3);
+        assert_eq!(
+            projected
+                .extend(vec![], vec![(0, vec![3])], vec![3])
+                .unwrap_err(),
+            DagError::ChildNotEarlier { node: 3, child: 3 },
+        );
+        assert_eq!(
+            projected
+                .extend(vec![], vec![(3, vec![])], vec![3])
+                .unwrap_err(),
+            DagError::UnknownAtom { node: 3, atom: 3 },
+        );
+        assert_eq!(
+            projected.extend(vec![], vec![], vec![3]).unwrap_err(),
+            DagError::UnknownRoot(3),
+        );
     }
 
     #[test]

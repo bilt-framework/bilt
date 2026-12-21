@@ -4,7 +4,6 @@ import dataclasses
 import typing
 
 from bilt.core._equation import BasicEquation
-from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._linear_block import (
     BiltLinearBlockError,
     LinearBlock,
@@ -13,6 +12,7 @@ from bilt.core._structural_analysis._linear_block import (
 )
 from bilt.symbolic._algebra._affine import AffineAnalysisError
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, add, multiply, zero
+from bilt.symbolic._compiler_session import symbolic_compiler_scope
 from bilt.symbolic._tree import Tree, symbol_tree
 
 if typing.TYPE_CHECKING:
@@ -107,7 +107,7 @@ def _extract_operator_block(
 def _validate_operator_rows(rows: list[tuple[Tree, str]], unknowns: tuple[str, ...]) -> None:
     if not rows:
         return
-    with block_compiler_scope() as compiler:
+    with symbolic_compiler_scope() as compiler:
         errors = compiler.operator_errors(tuple(tree for tree, _ in rows), unknowns)
     for (_, label), error in zip(rows, errors, strict=True):
         if error is not None:

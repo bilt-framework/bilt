@@ -6,8 +6,11 @@ from unittest.mock import patch
 import pytest
 
 from bilt import Implementation, Interface, equation, field, system
+from bilt.symbolic._compiler_session import symbolic_compiler_scope
+from bilt.symbolic._expressions import Expr
 from bilt.symbolic._isolation import _isolate as isolation
-from bilt.symbolic._native_ir import NativeEquationForest
+from bilt.symbolic._isolation._isolate import isolate
+from bilt.symbolic._native_ir import NativeEquationForest, NativeExpressionGraph
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
@@ -67,3 +70,29 @@ def test_single_target_realises_native_inverse_chain(backend: Backend) -> None:
     ):
         assert model.evaluate({"a": 2.0, "b": 1.0, "c": 2.0, "d": 8.0}, "y", backend) == pytest.approx(1.5)
         assert {query.args[1].head.value for query in native.call_args_list} >= {"x", "y"}
+
+
+def test_scalar_forest_is_shared_between_inverse_and_affine_queries() -> None:
+    x, y, a, b, c = (Expr.symbol(name) for name in ("x", "y", "a", "b", "c"))
+    tree = a * x + b * x == y + c
+    expected_x, expected_y = isolate(tree, x), isolate(tree, y)
+    with patch.object(NativeExpressionGraph, "from_trees", wraps=NativeExpressionGraph.from_trees) as importer:
+        for _ in range(2):
+            with symbolic_compiler_scope():
+                assert isolate(tree, x).as_tree() is expected_x.as_tree()
+                assert isolate(tree, y).as_tree() is expected_y.as_tree()
+                assert isolate(tree, x).as_tree() is expected_x.as_tree()
+        expected_imports = 2
+        assert importer.call_count == expected_imports
+
+
+def test_selected_plan_reuses_graph_imported_during_analysis(backend: Backend) -> None:
+    model = Implementation(AffineChain, [inverse_balance, inverse_link])
+    equations = tuple(source.__bilt_equation_tree__ for source in (inverse_balance, inverse_link))
+    with (
+        symbolic_compiler_scope() as compiler,
+        patch.object(NativeExpressionGraph, "from_trees", wraps=NativeExpressionGraph.from_trees) as importer,
+    ):
+        assert compiler.classify(equations, ("x", "y")) is not None
+        assert model.evaluate({"a": 2.0, "b": 1.0, "c": 2.0, "d": 8.0}, "y", backend) == pytest.approx(1.5)
+        importer.assert_called_once()

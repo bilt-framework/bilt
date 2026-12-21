@@ -106,11 +106,16 @@ class NativeExpressionGraph:
     @classmethod
     def from_trees(cls, roots: Iterable[Tree]) -> typing.Self:
         """Import a forest in one FFI call with a shared, postorder node table."""
+        return cls._import(roots)
+
+    @classmethod
+    def _import(cls, roots: Iterable[Tree], *, prefix: NativeExpressionGraph | None = None) -> typing.Self:
         requested = tuple(roots)
-        atom_ids: dict[ops.Atom, int] = {}
-        node_ids: dict[Tree, int] = {}
-        atoms: list[ops.Atom] = []
-        trees: list[Tree] = []
+        atoms = list(prefix.atoms) if prefix is not None else []
+        trees = list(prefix.trees) if prefix is not None else []
+        first_new_atom = len(atoms)
+        atom_ids = {atom: index for index, atom in enumerate(atoms)}
+        node_ids = {tree: index for index, tree in enumerate(trees)}
         rows: list[tuple[int, list[int]]] = []
         pending = [(root, False) for root in reversed(requested)]
         visiting: set[Tree] = set()
@@ -138,12 +143,25 @@ class NativeExpressionGraph:
             trees.append(tree)
             rows.append((atom_ids[tree.head], [node_ids[child] for child in tree.args]))
 
-        dag = NativeDag(
-            [_atom_specification(atom) for atom in atoms],
-            rows,
-            [node_ids[root] for root in requested],
+        encoded_atoms = [_atom_specification(atom) for atom in atoms[first_new_atom:]]
+        root_ids = [node_ids[root] for root in requested]
+        dag = (
+            NativeDag(encoded_atoms, rows, root_ids)
+            if prefix is None
+            else prefix.dag.extend(encoded_atoms, rows, root_ids)
         )
         return cls(dag, tuple(atoms), tuple(trees))
+
+    def extend_roots(self, roots: Iterable[Tree]) -> NativeExpressionGraph:
+        """Reuse the immutable source prefix, transferring only newly reached nodes."""
+        return self._import(roots, prefix=self)
+
+    def project(self, roots: list[int]) -> NativeExpressionGraph:
+        """Select native expression IDs and retain their exact source objects."""
+        dag, atoms, trees = self.dag.project(roots)
+        return NativeExpressionGraph(
+            dag, tuple(self.atoms[index] for index in atoms), tuple(self.trees[index] for index in trees)
+        )
 
     def symbol_dependencies(self) -> tuple[frozenset[str], ...]:
         """Return syntactic symbol names per root in the original request order.
@@ -250,6 +268,10 @@ class NativeEquationForest:
         graph = NativeExpressionGraph.from_trees(
             (*equations, zero, one, *(Tree(op) for op in (ops.ADD, ops.MUL, ops.NEG, ops.INV)))
         )
+        return cls._from_graph(graph, zero)
+
+    @classmethod
+    def _from_graph(cls, graph: NativeExpressionGraph, zero: Tree) -> typing.Self:
         # Custom numeric and symbol payloads may have Python-specific equality
         # or string conversion. Let the original extractor interpret them.
         supported_payloads = not any(
@@ -259,6 +281,17 @@ class NativeEquationForest:
             for atom in graph.atoms
         )
         return cls(graph, zero, supported_payloads)
+
+    def project_rows(self, indices: tuple[int, ...]) -> NativeEquationForest:
+        """Compact selected source rows, retaining the arithmetic sentinels."""
+        roots = self.graph.dag.roots
+        source, arithmetic = roots[:-6], roots[-6:]
+        return self._from_graph(self.graph.project([*(source[index] for index in indices), *arithmetic]), self.zero)
+
+    def extend_equations(self, equations: tuple[Tree, ...]) -> NativeEquationForest:
+        """Extend a compact prefix with new source rows in the requested order."""
+        arithmetic = tuple(self.graph.trees[index] for index in self.graph.dag.roots[-6:])
+        return self._from_graph(self.graph.extend_roots((*equations, *arithmetic)), self.zero)
 
     def operator_errors(self, unknowns: tuple[str, ...]) -> tuple[OperatorFailure | None, ...]:
         """Check tensor operators even when affine construction needs Python replay."""

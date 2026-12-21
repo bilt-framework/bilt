@@ -18,6 +18,13 @@ pub(crate) struct NativeDag {
     graph: ExpressionDag,
 }
 
+fn decode_atoms(atoms: Vec<(String, String)>) -> PyResult<Vec<AtomPayload>> {
+    atoms
+        .into_iter()
+        .map(|(kind, value)| AtomPayload::from_spec(&kind, value).map_err(PyValueError::new_err))
+        .collect()
+}
+
 impl NativeDag {
     fn expression_id(&self, index: usize) -> PyResult<ExprId> {
         self.graph
@@ -51,13 +58,7 @@ impl NativeDag {
         nodes: Vec<(usize, Vec<usize>)>,
         roots: Vec<usize>,
     ) -> PyResult<Self> {
-        let atoms = atoms
-            .into_iter()
-            .map(|(kind, value)| {
-                AtomPayload::from_spec(&kind, value).map_err(PyValueError::new_err)
-            })
-            .collect::<PyResult<Vec<_>>>()?;
-        let graph = ExpressionDag::from_tables(atoms, nodes, roots)
+        let graph = ExpressionDag::from_tables(decode_atoms(atoms)?, nodes, roots)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(Self { graph })
     }
@@ -95,6 +96,30 @@ impl NativeDag {
             node.head.0,
             node.children.iter().map(|child| child.0).collect(),
         ))
+    }
+
+    /// Make a larger immutable snapshot, retaining the source ID prefix.
+    fn extend(
+        &self,
+        atoms: Vec<(String, String)>,
+        nodes: Vec<(usize, Vec<usize>)>,
+        roots: Vec<usize>,
+    ) -> PyResult<Self> {
+        let graph = self
+            .graph
+            .extend(decode_atoms(atoms)?, nodes, roots)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(Self { graph })
+    }
+
+    /// Return a compact immutable native graph and source identity maps.
+    fn project(&self, roots: Vec<usize>) -> PyResult<(Self, Vec<usize>, Vec<usize>)> {
+        let roots = roots
+            .into_iter()
+            .map(|root| self.expression_id(root))
+            .collect::<PyResult<Vec<_>>>()?;
+        let (graph, atoms, nodes) = self.graph.project(&roots);
+        Ok((Self { graph }, atoms, nodes))
     }
 
     fn subtrees(&self, root: usize) -> PyResult<Vec<usize>> {

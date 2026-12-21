@@ -312,3 +312,21 @@ def test_raw_operator_query_rejects_invalid_indices_and_rows() -> None:
     with pytest.raises(ValueError, match="binary equalities"):
         dag.operator_errors([0], [0], equalities=True)
     assert dag.operator_errors([0], [0], equalities=False) == [None]
+
+
+def test_projected_forest_rechecks_payload_support_for_selected_rows() -> None:
+    class CustomInt(int):
+        __slots__ = ()
+
+    x, y = (symbol_tree(name) for name in ("projected_payload_x", "projected_payload_y"))
+    valid = equality_tree(x, int_tree(5))
+    opaque = equality_tree(y, Tree(ops.Atom(ops.IntType, CustomInt(987_654_322))))
+    original = NativeEquationForest.from_equations((opaque, valid))
+    assert original.classify(("projected_payload_x",)) is None
+    compact = original.project_rows((1,))
+    expected = NativeEquationForest.from_equations((valid,)).classify(("projected_payload_x",))
+    assert expected is not None
+    assert compact.classify(("projected_payload_x",)) == expected
+    extended = compact.extend_equations((valid, opaque))
+    assert extended.classify(("projected_payload_x",)) is None
+    assert compact.classify(("projected_payload_x",)) == expected
