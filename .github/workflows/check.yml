@@ -99,9 +99,9 @@ jobs:
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
         run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_symbolic_compiler.py -k 'test_native_block_compilation or test_affine_block_boundary or test_tensor_block_boundary' --benchmark-only --search-rounds=5 --timeout=30
 
-      - name: Measure repeated-target scalar isolation (informational timings)
+      - name: Measure scalar isolation (informational timings)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
-        run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_symbolic_compiler.py -k 'test_native_affine_isolation or test_scalar_affine_compilation' --benchmark-only --search-rounds=10 --timeout=30
+        run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_symbolic_compiler.py -k 'test_native_affine_isolation or test_scalar_affine_compilation or test_native_inverse_isolation or test_scalar_inverse_compilation' --benchmark-only --search-rounds=10 --timeout=30
 
       - name: Verify physical and adversarial verification benchmarks
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}

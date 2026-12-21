@@ -270,6 +270,18 @@ class NativeEquationForest:
             for atom in self.graph.atoms
         ]
 
+    def isolate_inverse(self, target: Tree, *, swap_sides: bool) -> tuple[Tree, str] | None:
+        """Return the isolated RHS or the unsupported intermediate expression."""
+        try:
+            target_id = self.graph.trees.index(target)
+        except ValueError:
+            return None
+        result = self.graph.dag.isolate_inverse(target_id, swap_sides=swap_sides)
+        if result is None:
+            return None
+        generated, expression, verdict = result
+        return _decode_nodes(self.graph, generated)[expression], verdict
+
     def isolate_affine(self, symbol: str) -> Tree | AffineFailure | None:
         """Isolate a single target or return a source-specific rejection or fallback."""
         if not self.supported_payloads:

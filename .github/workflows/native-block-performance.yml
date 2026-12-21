@@ -71,7 +71,7 @@ jobs:
                 benchmarks/test_coupled_linear_analysis.py \
                 benchmarks/test_coupled_linear_evaluation.py \
                 benchmarks/test_symbolic_compiler.py \
-                -k '((test_coupled_linear_analysis or test_coupled_linear_evaluation) and inferred and python and not test_native_block_compilation) or test_affine_block_boundary or test_tensor_block_boundary' \
+                -k '((test_coupled_linear_analysis or test_coupled_linear_evaluation) and inferred and python and not test_native_block_compilation) or test_affine_block_boundary or test_tensor_block_boundary or test_symbolic_isolation' \
                 --search-extended --benchmark-only --search-rounds=10 --timeout=30 \
                 --benchmark-save-data --benchmark-json="$GITHUB_WORKSPACE/results/$trial.json"
             )
