@@ -22,7 +22,7 @@ from bilt.core._structural_analysis._nonlinear_block import ResidualBlock
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.symbolic._algebra._affine import AffineAnalysisError
-from bilt.symbolic._native_ir import NativeBlockForest, NativeExpressionGraph
+from bilt.symbolic._native_ir import NativeEquationForest, NativeExpressionGraph
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
@@ -220,7 +220,9 @@ def test_native_forest_reuses_results_across_row_order_and_recompiles_columns() 
     with (
         block_compiler_scope(native_affine=True),
         patch.object(NativeExpressionGraph, "from_trees", wraps=NativeExpressionGraph.from_trees) as importer,
-        patch.object(NativeBlockForest, "classify", autospec=True, side_effect=NativeBlockForest.classify) as extract,
+        patch.object(
+            NativeEquationForest, "classify", autospec=True, side_effect=NativeEquationForest.classify
+        ) as extract,
     ):
         actual = tuple(extract_qualified_linear_block(block) for block in (first, reordered, changed_columns))
         importer.assert_called_once()
@@ -308,7 +310,9 @@ def test_form_retention_is_bounded_independently_of_graphs() -> None:
     with (
         patch.object(_compiler_session, "_MAX_CLASSIFICATIONS_PER_FOREST", 1),
         patch.object(NativeExpressionGraph, "from_trees", wraps=NativeExpressionGraph.from_trees) as importer,
-        patch.object(NativeBlockForest, "classify", autospec=True, side_effect=NativeBlockForest.classify) as extract,
+        patch.object(
+            NativeEquationForest, "classify", autospec=True, side_effect=NativeEquationForest.classify
+        ) as extract,
         block_compiler_scope(native_affine=True) as session,
     ):
         x = session.extract_affine(rows, ("x",))
@@ -330,7 +334,9 @@ def test_cached_unsupported_forest_translates_diagnostics_in_current_row_order()
     with (
         block_compiler_scope(),
         patch.object(_linear_block, "as_affine", side_effect=AssertionError("Python affine extraction")),
-        patch.object(NativeBlockForest, "classify", autospec=True, side_effect=NativeBlockForest.classify) as extract,
+        patch.object(
+            NativeEquationForest, "classify", autospec=True, side_effect=NativeEquationForest.classify
+        ) as extract,
     ):
         for block in blocks:
             with pytest.raises(BiltLinearBlockError, match=block.rows[0].label) as error:
@@ -363,7 +369,9 @@ def test_native_rejection_retains_qualified_diagnostic_order_without_python() ->
         patch.object(
             _linear_operator, "_validate_operator_rows", side_effect=AssertionError("Separate tensor validation")
         ),
-        patch.object(NativeBlockForest, "classify", autospec=True, side_effect=NativeBlockForest.classify) as queries,
+        patch.object(
+            NativeEquationForest, "classify", autospec=True, side_effect=NativeEquationForest.classify
+        ) as queries,
     ):
         for block, diagnostic in zip(blocks, expected, strict=True):
             with pytest.raises(BiltLinearBlockError, match=block.rows[0].label) as error:
@@ -386,9 +394,9 @@ def test_reference_tensor_validation_reuses_native_forest_and_row_order() -> Non
     blocks = tuple(QualifiedBlock(order, ("x", "y")) for order in (rows, tuple(reversed(rows))))
     with (
         block_compiler_scope(native_affine=False),
-        patch.object(NativeBlockForest, "classify", side_effect=AssertionError("Native affine strategy")),
+        patch.object(NativeEquationForest, "classify", side_effect=AssertionError("Native affine strategy")),
         patch.object(
-            NativeBlockForest, "operator_errors", autospec=True, side_effect=NativeBlockForest.operator_errors
+            NativeEquationForest, "operator_errors", autospec=True, side_effect=NativeEquationForest.operator_errors
         ) as validate,
     ):
         for block in blocks:
@@ -420,7 +428,7 @@ def test_indeterminate_native_result_replays_reference() -> None:
     with block_compiler_scope(native_affine=False):
         expected = extract_linear_block(block)
     with (
-        patch.object(NativeBlockForest, "classify", return_value=None) as native,
+        patch.object(NativeEquationForest, "classify", return_value=None) as native,
         patch.object(_linear_block, "as_affine", wraps=_linear_block.as_affine) as reference,
     ):
         assert extract_linear_block(block) == expected

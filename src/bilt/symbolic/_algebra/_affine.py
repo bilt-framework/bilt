@@ -3,6 +3,7 @@ __all__ = [
     "AffineForm",
     "add_affine",
     "as_affine",
+    "native_affine_error",
     "scale_affine",
     "subtract_affine",
 ]
@@ -31,6 +32,17 @@ if typing.TYPE_CHECKING:
 
 class AffineAnalysisError(ValueError):
     """Raised when an expression is not affine in the requested symbols."""
+
+
+def native_affine_error(failure: tuple[str, Tree], unknowns: tuple[str, ...]) -> AffineAnalysisError:
+    """Format a definite rejection against the original offending source tree."""
+    kind, tree = failure
+    if kind == "nonlinear":
+        return AffineAnalysisError(f"Expression is nonlinear in {sorted(unknowns)!r}: {tree!s}.")
+    if kind == "unsupported":
+        return AffineAnalysisError(f"Unsupported symbol-dependent expression: {tree!s}.")
+    message = f"Unexpected native affine diagnostic: {kind!r}."
+    raise RuntimeError(message)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

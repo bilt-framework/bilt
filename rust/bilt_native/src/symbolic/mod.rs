@@ -4,7 +4,7 @@ mod atoms;
 mod dag;
 mod linear_operator;
 
-use affine::ClassifiedRows;
+use affine::{AffineIsolation, ClassifiedRows};
 use atoms::AtomPayload;
 use dag::{AtomId, ExprId, ExpressionDag};
 use linear_operator::OperatorFailure;
@@ -25,6 +25,21 @@ impl NativeDag {
             .get(index)
             .map(|_| ExprId(index))
             .ok_or_else(|| PyIndexError::new_err("Expression index outside native DAG."))
+    }
+
+    fn validate_affine_columns(&self, columns: &[Option<usize>]) -> PyResult<()> {
+        if columns.len() != self.graph.atoms().len()
+            || columns.iter().enumerate().any(|(index, column)| {
+                column.is_some()
+                    && !matches!(
+                        self.graph.atoms()[index],
+                        AtomPayload::Symbol(_) | AtomPayload::OpaqueSymbol
+                    )
+            })
+        {
+            return Err(PyValueError::new_err("Invalid affine column mapping."));
+        }
+        Ok(())
     }
 }
 
@@ -141,18 +156,18 @@ impl NativeDag {
     }
 
     fn classify_rows(&self, columns: Vec<Option<usize>>) -> PyResult<Option<ClassifiedRows>> {
-        if columns.len() != self.graph.atoms().len()
-            || columns.iter().enumerate().any(|(index, column)| {
-                column.is_some()
-                    && !matches!(
-                        self.graph.atoms()[index],
-                        AtomPayload::Symbol(_) | AtomPayload::OpaqueSymbol
-                    )
-            })
-        {
-            return Err(PyValueError::new_err("Invalid affine column mapping."));
-        }
+        self.validate_affine_columns(&columns)?;
         Ok(self.graph.classify_rows(&columns))
+    }
+
+    fn isolate_affine(&self, columns: Vec<Option<usize>>) -> PyResult<Option<AffineIsolation>> {
+        self.validate_affine_columns(&columns)?;
+        if columns.iter().flatten().any(|&column| column != 0) {
+            return Err(PyValueError::new_err(
+                "Scalar isolation only supports target column zero.",
+            ));
+        }
+        Ok(self.graph.isolate_affine(&columns))
     }
 
     fn occurrence_counts(&self, target: usize) -> PyResult<Vec<Option<u64>>> {

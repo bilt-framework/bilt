@@ -4,6 +4,7 @@ __all__ = ["isolate"]
 from bilt.symbolic._algebra._affine import (
     AffineAnalysisError,
     as_affine,
+    native_affine_error,
     subtract_affine,
 )
 from bilt.symbolic._algebra._expr_ops import (
@@ -112,17 +113,35 @@ def _isolate_single_occurrence(
     return isolate_by_inverse_rules(planned)
 
 
-def _isolate_affine(
-    simplified: SimplifiedTree,
-    target: Expr,
-) -> IsolatedTree:
-    tree = simplified.tree
-
+def _affine_symbol(target: Expr) -> str:
     if not (target.rep.is_leaf and target.rep.head.atom_type is SymbolType):
         message = f"Affine isolation requires a symbolic target, got {target!r}."
         raise BiltUnsupportedIsolationError(message)
+    return str(target.rep.head.value)
 
-    symbol = str(target.rep.head.value)
+
+def _isolate_affine(simplified: SimplifiedTree, target: Expr) -> IsolatedTree:
+    """Use the native equation compiler for the repeated-target affine case."""
+    from bilt.symbolic._native_ir import NativeEquationForest  # noqa: PLC0415 - lazy native compiler import
+
+    symbol = _affine_symbol(target)
+    tree = simplified.tree
+    isolated = NativeEquationForest.from_equations((tree,)).isolate_affine(symbol)
+    if isolated is None:
+        return _isolate_affine_reference(simplified, target)
+    if isinstance(isolated, Tree):
+        return IsolatedTree(relation_head=tree.head, target=target, rhs=Expr(isolated))
+    if isolated[0] == "cancelled":
+        message = f"Target {target!r} cancels from the equation."
+        raise BiltUnsupportedIsolationError(message)
+    message = f"Target {target!r} occurs more than once and the equation is not affine in the target."
+    raise BiltUnsupportedIsolationError(message) from native_affine_error(isolated, (symbol,))
+
+
+def _isolate_affine_reference(simplified: SimplifiedTree, target: Expr) -> IsolatedTree:
+    """Reference arithmetic for indeterminate native cases and differential tests."""
+    tree = simplified.tree
+    symbol = _affine_symbol(target)
     symbols = frozenset({symbol})
 
     try:

@@ -1,4 +1,4 @@
-//! Block-scoped pointwise affine extraction. Keep the input DAG immutable;
+//! Pointwise affine extraction and scalar isolation. Keep the input DAG immutable;
 //! generated expressions use the same atom identities and a local interner.
 
 use super::atoms::{AtomPayload, Operator};
@@ -10,6 +10,7 @@ type NodeRow = (usize, Vec<usize>);
 type AffineRow = (Vec<(usize, usize)>, usize);
 pub(super) type AffineRows = (Vec<NodeRow>, Vec<AffineRow>);
 type RowFailure = (&'static str, usize);
+pub(super) type AffineIsolation = (Option<(Vec<NodeRow>, usize)>, Option<RowFailure>);
 pub(super) type ClassifiedRows = (
     Option<AffineRows>,
     Vec<Option<RowFailure>>,
@@ -255,6 +256,19 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn divide(&mut self, numerator: ExprId, denominator: ExprId) -> Option<ExprId> {
+        if self.is_number(numerator, 0) {
+            Some(self.zero)
+        } else if self.is_number(denominator, 1) {
+            Some(numerator)
+        } else if self.is_minus_one(denominator) {
+            self.negate(numerator)
+        } else {
+            let reciprocal = self.intern(self.inv, vec![denominator]);
+            self.simplify_nary(self.mul, &[numerator, reciprocal], 0)
+        }
+    }
+
     fn combine(&mut self, mut left: Form, right: &Form, subtract: bool) -> Option<Form> {
         for (&column, &value) in &right.coefficients {
             let previous = left.coefficients.get(&column).copied().unwrap_or(self.zero);
@@ -353,18 +367,42 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn forms(
+        &mut self,
+        columns: &[Option<usize>],
+        depends: &[bool],
+    ) -> Vec<Result<Form, AffineFailure>> {
+        let mut forms = Vec::with_capacity(self.graph.nodes().len());
+        for (index, node) in self.graph.nodes().iter().enumerate() {
+            let form = if depends[index] {
+                self.affine(ExprId(index), node, columns, depends, &forms)
+            } else {
+                Ok(Form::constant(ExprId(index)))
+            };
+            forms.push(form);
+        }
+        forms
+    }
+
+    fn relation_form(
+        &mut self,
+        left: &Result<Form, AffineFailure>,
+        right: &Result<Form, AffineFailure>,
+    ) -> Result<Form, AffineFailure> {
+        self.combine(
+            left.as_ref().map_err(|error| *error)?.clone(),
+            right.as_ref().map_err(|error| *error)?,
+            true,
+        )
+        .ok_or(AffineFailure::Fallback)
+    }
+
     fn equation_row(
         &mut self,
         left: &Result<Form, AffineFailure>,
         right: &Result<Form, AffineFailure>,
     ) -> Result<AffineRow, AffineFailure> {
-        let form = self
-            .combine(
-                left.as_ref().map_err(|error| *error)?.clone(),
-                right.as_ref().map_err(|error| *error)?,
-                true,
-            )
-            .ok_or(AffineFailure::Fallback)?;
+        let form = self.relation_form(left, right)?;
         let rhs = self.negate(form.constant).ok_or(AffineFailure::Fallback)?;
         Ok((
             form.coefficients
@@ -375,16 +413,14 @@ impl<'a> Builder<'a> {
         ))
     }
 
-    /// Export only generated nodes reachable from coefficient/RHS roots.
+    /// Export only generated nodes reachable from requested result roots.
     /// Imported IDs are unchanged; generated IDs are compacted in postorder.
-    fn export(self, rows: Vec<AffineRow>) -> AffineRows {
+    fn export_nodes(self, roots: impl Iterator<Item = usize>) -> (Vec<NodeRow>, Vec<usize>) {
         let source_len = self.graph.nodes().len();
         let mut needed = vec![false; self.nodes.len()];
-        for (coefficients, rhs) in &rows {
-            for id in coefficients.iter().map(|(_, id)| *id).chain([*rhs]) {
-                if id >= source_len {
-                    needed[id - source_len] = true;
-                }
+        for id in roots {
+            if id >= source_len {
+                needed[id - source_len] = true;
             }
         }
         for (index, node) in self.nodes.iter().enumerate().rev() {
@@ -398,13 +434,6 @@ impl<'a> Builder<'a> {
         }
         let mut remap = vec![0; self.nodes.len()];
         let mut exported = Vec::new();
-        let translated = |id: usize, remap: &[usize]| {
-            if id < source_len {
-                id
-            } else {
-                remap[id - source_len]
-            }
-        };
         for (index, node) in self.nodes.into_iter().enumerate() {
             if needed[index] {
                 remap[index] = source_len + exported.len();
@@ -412,28 +441,81 @@ impl<'a> Builder<'a> {
                     node.head.0,
                     node.children
                         .into_iter()
-                        .map(|id| translated(id.0, &remap))
+                        .map(|id| translate_id(id.0, source_len, &remap))
                         .collect(),
                 ));
             }
         }
+        (exported, remap)
+    }
+
+    fn export(self, rows: Vec<AffineRow>) -> AffineRows {
+        let source_len = self.graph.nodes().len();
+        let roots = rows
+            .iter()
+            .flat_map(|(coefficients, rhs)| coefficients.iter().map(|(_, id)| *id).chain([*rhs]));
+        let (generated, remap) = self.export_nodes(roots);
         let rows = rows
             .into_iter()
             .map(|(coefficients, rhs)| {
                 (
                     coefficients
                         .into_iter()
-                        .map(|(column, id)| (column, translated(id, &remap)))
+                        .map(|(column, id)| (column, translate_id(id, source_len, &remap)))
                         .collect(),
-                    translated(rhs, &remap),
+                    translate_id(rhs, source_len, &remap),
                 )
             })
             .collect();
-        (exported, rows)
+        (generated, rows)
+    }
+}
+
+fn translate_id(id: usize, source_len: usize, remap: &[usize]) -> usize {
+    if id < source_len {
+        id
+    } else {
+        remap[id - source_len]
     }
 }
 
 impl ExpressionDag {
+    /// Isolate a repeated symbolic target from one already-simplified binary
+    /// relation. Reuse exactly the coefficient construction used for blocks;
+    /// preserve the caller's relation head (including non-equalities).
+    pub(super) fn isolate_affine(&self, columns: &[Option<usize>]) -> Option<AffineIsolation> {
+        let mut builder = Builder::new(self)?;
+        let [root] = &self.roots()[..self.roots().len() - 6] else {
+            return None;
+        };
+        let [left, right] = self.nodes()[root.0].children.as_slice() else {
+            return None;
+        };
+        let selected: Vec<_> = columns
+            .iter()
+            .enumerate()
+            .filter_map(|(index, column)| column.map(|_| AtomId(index)))
+            .collect();
+        let depends = self.leaf_dependency_mask(&selected);
+        let forms = builder.forms(columns, &depends);
+        let form = match builder.relation_form(&forms[left.0], &forms[right.0]) {
+            Ok(form) => form,
+            Err(AffineFailure::Fallback) => return None,
+            Err(error) => return Some((None, Some(error.diagnostic(*root)))),
+        };
+        let coefficient = form.coefficients.get(&0).copied().unwrap_or(builder.zero);
+        if builder.is_number(coefficient, 0) {
+            return Some((None, Some(("cancelled", root.0))));
+        }
+        let numerator = builder.negate(form.constant)?;
+        let rhs = builder.divide(numerator, coefficient)?;
+        let (generated, remap) = builder.export_nodes(std::iter::once(rhs.0));
+        Some((
+            Some((generated, translate_id(rhs.0, self.nodes().len(), &remap))),
+            None,
+        ))
+    }
+
     /// Classify the entire equality forest using one dependency mask. A
     /// definite affine rejection is distinct from an implementation limit.
     /// Keep verdicts per row so callers can reuse and reorder source rows.
@@ -445,15 +527,7 @@ impl ExpressionDag {
             .filter_map(|(index, column)| column.map(|_| AtomId(index)))
             .collect();
         let depends = self.leaf_dependency_mask(&selected);
-        let mut forms = Vec::with_capacity(self.nodes().len());
-        for (index, node) in self.nodes().iter().enumerate() {
-            let form = if depends[index] {
-                builder.affine(ExprId(index), node, columns, &depends, &forms)
-            } else {
-                Ok(Form::constant(ExprId(index)))
-            };
-            forms.push(form);
-        }
+        let forms = builder.forms(columns, &depends);
         let roots = &self.roots()[..self.roots().len() - 6];
         let mut rows = Vec::new();
         let mut failures = Vec::with_capacity(roots.len());
@@ -625,6 +699,55 @@ mod tests {
             graph.classify_rows(&columns).unwrap().2[2],
             Some(("unsupported", 7))
         );
+    }
+
+    #[test]
+    fn scalar_isolation_reuses_affine_forms_and_detects_cancellation() {
+        let graph = fixture();
+        let relation = |root| {
+            let mut roots = vec![root];
+            roots.extend(
+                graph.roots()[graph.roots().len() - 6..]
+                    .iter()
+                    .map(|id| id.0),
+            );
+            ExpressionDag::from_tables(
+                graph
+                    .atoms()
+                    .iter()
+                    .map(|atom| {
+                        let (kind, value) = atom.specification();
+                        AtomPayload::from_spec(kind, value).unwrap()
+                    })
+                    .collect(),
+                graph
+                    .nodes()
+                    .iter()
+                    .map(|node| {
+                        (
+                            node.head.0,
+                            node.children.iter().map(|child| child.0).collect(),
+                        )
+                    })
+                    .collect(),
+                roots,
+            )
+            .unwrap()
+        };
+        // x*a + y = p, isolate x. Only reachable generated RHS nodes
+        // are exported, not intermediate coefficient/constant forms.
+        let mut columns = vec![None; graph.atoms().len()];
+        columns[0] = Some(0);
+        let isolated = relation(7).isolate_affine(&columns).unwrap();
+        assert_eq!(isolated.1, None);
+        let (nodes, rhs) = isolated.0.unwrap();
+        assert!(rhs >= graph.nodes().len());
+        assert_eq!(nodes.last().unwrap().0, 5); // multiply by reciprocal
+        assert_eq!(rhs, graph.nodes().len() + nodes.len() - 1);
+
+        let cancelled = relation(11).isolate_affine(&columns).unwrap();
+        assert_eq!(cancelled, (None, Some(("cancelled", 11))));
+        assert!(graph.isolate_affine(&columns).is_none()); // not a single relation
     }
 
     #[test]

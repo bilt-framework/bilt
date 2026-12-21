@@ -2,12 +2,17 @@
 
 import dataclasses
 import typing
+from contextlib import ExitStack
+from unittest.mock import patch
 
 import pytest
 from benchmark_trials import benchmark_trials
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
 
-from bilt import Tensor, axis, equation
+from bilt import Domain, Implementation, Interface, Tensor, axis, equation, field, system
+from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt.core._evaluation_context import EvaluationContext
+from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._linear_block import extract_qualified_linear_block
@@ -15,10 +20,11 @@ from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._symbolic_boundary import symbol_names
 from bilt.symbolic._algebra._affine import as_affine
-from bilt.symbolic._atoms import ADD, MUL, NEG
+from bilt.symbolic._atoms import ADD, INV, MUL, NEG
 from bilt.symbolic._differentiation import jvp_tree
 from bilt.symbolic._expressions import Expr
-from bilt.symbolic._isolation._isolate import isolate
+from bilt.symbolic._isolation import _isolate as isolation
+from bilt.symbolic._isolation._isolate import _isolate_affine_reference, isolate
 from bilt.symbolic._native_ir import NativeExpressionGraph
 from bilt.symbolic._tree import Tree, equality_tree, int_tree, symbol_tree
 from bilt.symbolic._walk import count_occurrences, subtrees
@@ -26,6 +32,7 @@ from bilt.symbolic._walk import count_occurrences, subtrees
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
+    from bilt._backend import BackendCallable
     from bilt.core._structural_analysis._linear_block import LinearBlock
     from bilt.symbolic._algebra._affine import AffineForm
     from bilt.symbolic._isolation._types import IsolatedTree
@@ -37,6 +44,7 @@ class _SymbolicTrial[T]:
     verify: Callable[[T], None]
     results: list[T] = dataclasses.field(default_factory=list)
     checked: bool = False
+    resources: ExitStack = dataclasses.field(default_factory=ExitStack)
 
     def analyse(self) -> None:
         self.results.append(self.operation())
@@ -49,6 +57,7 @@ class _SymbolicTrial[T]:
 
     def close(self) -> None:
         self.results.clear()
+        self.resources.close()
 
 
 def _measure[T](  # noqa: PLR0913 - explicit benchmark metadata
@@ -168,6 +177,97 @@ def test_symbolic_isolation(benchmark: BenchmarkFixture, request: pytest.Fixture
         return _SymbolicTrial(lambda: isolate(equation, expression), verify)
 
     _measure(benchmark, request, prepare, operation="isolation", size=size, scope="isolation from an existing equality")
+
+
+def _isolation_resources(*, reference: bool) -> ExitStack:
+    resources = ExitStack()
+    if reference:
+        resources.enter_context(patch.object(isolation, "_isolate_affine", _isolate_affine_reference))
+    return resources
+
+
+@pytest.mark.parametrize("size", (2, 16, 128))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_native_affine_isolation(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, reference: bool
+) -> None:
+    """Compare complete repeated-target isolation, including simplification and transfer."""
+
+    def prepare() -> _SymbolicTrial[IsolatedTree]:
+        target = symbol_tree("_native_isolation_target")
+        rhs = symbol_tree("_native_isolation_rhs")
+        coefficients = tuple(symbol_tree(name) for name in _names(size))
+        equation = equality_tree(Tree(ADD, tuple(Tree(MUL, (target, a)) for a in coefficients)), rhs)
+        expression = Expr(target)
+        expected = equality_tree(target, Tree(MUL, (rhs, Tree(INV, (Tree(ADD, coefficients),)))))
+
+        def verify(result: IsolatedTree) -> None:
+            assert result.as_tree() is expected
+
+        return _SymbolicTrial(
+            lambda: isolate(equation, expression), verify, resources=_isolation_resources(reference=reference)
+        )
+
+    benchmark.extra_info["strategy"] = "reference" if reference else "native"
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="repeated-target-isolation",
+        size=size,
+        scope="complete isolate from an existing equality, including import and RHS translation",
+    )
+
+
+@system
+class _AffineIsolationModel(metaclass=Interface):
+    x: float = field()
+    y: float = field()
+    a: float = field()
+    b: float = field()
+    c: float = field()
+    d: float = field()
+
+
+@equation
+def _affine_isolation_balance(x: float, a: float, b: float, c: float, d: float) -> bool:
+    return a * x + b == c * x + d
+
+
+@equation
+def _affine_isolation_link(x: float, y: float, a: float) -> bool:
+    return y + a * y == x
+
+
+@pytest.mark.parametrize("output", ("x", "y"), ids=("direct", "chained"))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_scalar_affine_compilation(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, output: str, *, reference: bool
+) -> None:
+    """Time actual cold planning and lowering for repeated-target equations."""
+
+    def prepare() -> _SymbolicTrial[BackendCallable]:
+        model = Implementation(_AffineIsolationModel, [_affine_isolation_balance, _affine_isolation_link])
+        inputs = {"a": 3.0, "b": 2.0, "c": 1.0, "d": 10.0}
+        evaluation = EvaluationRequest(output=output, input_domains={name: Domain.scalar() for name in inputs})
+        resources = _isolation_resources(reference=reference)
+        resources.enter_context(EvaluationContext())
+
+        def verify(compiled: BackendCallable) -> None:
+            assert compiled.output_domain == Domain.scalar()
+            assert compiled.evaluate(inputs) == pytest.approx(4.0 if output == "x" else 1.0)
+
+        return _SymbolicTrial(lambda: model.get_evaluation(evaluation, PYTHON_BACKEND), verify, resources=resources)
+
+    benchmark.extra_info["strategy"] = "reference" if reference else "native"
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="scalar-affine-compilation",
+        size=1 if output == "x" else 2,
+        scope="cold Bilt planning, isolation, lowering and callable construction",
+    )
 
 
 @pytest.mark.parametrize("size", (16, 128))

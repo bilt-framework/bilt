@@ -9,7 +9,7 @@ from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._compiler_session import block_compiler_scope
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
-from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
+from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, native_affine_error, subtract_affine
 from bilt.symbolic._algebra._expr_ops import BINARY_ARG_COUNT, negate, zero
 
 if typing.TYPE_CHECKING:
@@ -17,7 +17,6 @@ if typing.TYPE_CHECKING:
 
     from bilt.core._structural_analysis._compiler_session import BlockCompilerSession
     from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
-    from bilt.symbolic._native_ir import AffineFailure
     from bilt.symbolic._tree import Tree
 
 
@@ -153,17 +152,6 @@ class _BlockInput:
         return BiltLinearBlockError(message)
 
 
-def _native_affine_error(failure: AffineFailure, unknowns: tuple[str, ...]) -> AffineAnalysisError:
-    """Format a definite rejection against the original offending source tree."""
-    kind, tree = failure
-    if kind == "nonlinear":
-        return AffineAnalysisError(f"Expression is nonlinear in {sorted(unknowns)!r}: {tree!s}.")
-    if kind == "unsupported":
-        return AffineAnalysisError(f"Unsupported symbol-dependent expression: {tree!s}.")
-    message = f"Unexpected native affine diagnostic: {kind!r}."
-    raise RuntimeError(message)
-
-
 def _extract_prepared(prepared: _BlockInput, rows: list[_EquationRow], compiler: BlockCompilerSession) -> LinearBlock:
     result = compiler.classify(tuple(row.tree for row in rows), prepared.unknowns)
     if result is not None:
@@ -175,7 +163,7 @@ def _extract_prepared(prepared: _BlockInput, rows: list[_EquationRow], compiler:
                 continue
             if failure[0] == "fallback":
                 break
-            raise prepared.affine_error(row) from _native_affine_error(failure, prepared.unknowns)
+            raise prepared.affine_error(row) from native_affine_error(failure, prepared.unknowns)
 
     # Only indeterminate analysis needs Python arithmetic. Do not replay a
     # definite rejection; it already identifies the precise failing subtree.

@@ -12,8 +12,10 @@ forests across passes, and PR 7 extends the same boundary to linear
 tensor-operator classification. PR 8 retires the Python tensor-operator
 validator in favour of that native pass for both affine strategies. PR 9
 returns structured affine diagnostics and selects native block classification
-by default, retaining Python for indeterminate inputs and scalar isolation. Public
-model construction/evaluation APIs remain unchanged.
+by default. PR 10 reuses the same affine forms and arithmetic builder to
+isolate repeated scalar targets, retaining Python only for indeterminate
+construction and single-occurrence inverse rules. Public model
+construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
 
@@ -183,6 +185,24 @@ runtime errors propagate rather than being misclassified as nonlinearity. If a
 later row is malformed, the strict entry point analyses the valid prefix to
 preserve the original lazy error order.
 
+### Scalar affine isolation
+
+The same equation forest, affine form construction, and reachable-node
+export now serve the repeated-target branch of ordinary equation isolation.
+A single native query on the simplified binary relation and selected
+symbol constructs the difference of its two affine forms, detects a
+cancelled coefficient, and returns the isolated RHS. It preserves the
+caller's relation head and exact source identities; Python attaches the
+original target and formats the shared affine diagnostics.
+
+The existing conditional guard, initial simplification, occurrence
+profile, single-occurrence inverse rules and final simplification remain
+in Python. Indeterminate native affine construction uses the reference
+arithmetic, not a mathematical rejection. The legacy affine extractor is
+also retained for differential tests and reference benchmarks. This
+increment does not broaden the accepted isolation rules, introduce numeric
+folding, or change backend lowering.
+
 ### Request-scoped compiler ownership
 
 The causalization analyser establishes a private `block_compiler_scope()`
@@ -214,8 +234,8 @@ Measure single extraction, repeated extraction (with and without graph
 reuse), complete cold analysis and warm evaluation. Native affine construction
 is the default, subject to paired CI performance review. Native tensor
 validation is authoritative in both strategies.
-Keep Python affine arithmetic for indeterminate replay and scalar isolation;
-remove it incrementally as those operations acquire equivalent native
+Keep Python affine arithmetic for indeterminate replay and reference checks;
+remove it incrementally as exceptional cases acquire equivalent native
 implementations.
 
 ## Incremental acceptance

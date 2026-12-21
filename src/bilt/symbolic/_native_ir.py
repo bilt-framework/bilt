@@ -231,8 +231,8 @@ class NativeBlockClassification:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class NativeBlockForest:
-    """One imported forest reusable with different ordered unknown columns.
+class NativeEquationForest:
+    """One imported equation forest for block classification or scalar isolation.
 
     Source rows precede the canonical arithmetic atoms and constants in the
     native graph's root table. The pass classifies tensor operations and
@@ -264,6 +264,28 @@ class NativeBlockForest:
         """Check tensor operators even when affine construction needs Python replay."""
         return self.graph.operator_errors(frozenset(unknowns), roots=self.graph.dag.roots[:-6], equalities=True)
 
+    def _columns(self, columns: dict[str, int]) -> list[int | None]:
+        return [
+            columns.get(typing.cast("str", atom.value)) if atom.atom_type is ops.SymbolType else None
+            for atom in self.graph.atoms
+        ]
+
+    def isolate_affine(self, symbol: str) -> Tree | AffineFailure | None:
+        """Isolate a single target or return a source-specific rejection or fallback."""
+        if not self.supported_payloads:
+            return None
+        result = self.graph.dag.isolate_affine(self._columns({symbol: 0}))
+        if result is None:
+            return None
+        isolated, failure = result
+        if isolated is not None:
+            generated, rhs = isolated
+            return _decode_nodes(self.graph, generated)[rhs]
+        if failure is not None:
+            return failure[0], self.graph.trees[failure[1]]
+        message = "Native affine isolation returned neither an expression nor a rejection."
+        raise RuntimeError(message)
+
     def classify(self, unknowns: tuple[str, ...]) -> NativeBlockClassification | None:
         """Classify rows in import order, or request Python fallback."""
         if not self.supported_payloads:
@@ -271,12 +293,7 @@ class NativeBlockForest:
         columns = {name: index for index, name in enumerate(unknowns)}
         if len(columns) != len(unknowns):
             return None
-        result = self.graph.dag.classify_rows(
-            [
-                columns.get(typing.cast("str", atom.value)) if atom.atom_type is ops.SymbolType else None
-                for atom in self.graph.atoms
-            ]
-        )
+        result = self.graph.dag.classify_rows(self._columns(columns))
         if result is None:
             return None
         affine, failures, errors = result
@@ -287,6 +304,13 @@ class NativeBlockForest:
         )
 
 
+def _decode_nodes(graph: NativeExpressionGraph, generated: list[tuple[int, list[int]]]) -> list[Tree]:
+    trees = list(graph.trees)
+    for head, children in generated:
+        trees.append(Tree(graph.atoms[head], tuple(trees[child] for child in children)))
+    return trees
+
+
 def _decode_affine_rows(
     graph: NativeExpressionGraph,
     result: tuple[list[tuple[int, list[int]]], list[tuple[list[tuple[int, int]], int]]],
@@ -294,9 +318,7 @@ def _decode_affine_rows(
     zero: Tree,
 ) -> AffineRows:
     generated, rows = result
-    trees = list(graph.trees)
-    for head, children in generated:
-        trees.append(Tree(graph.atoms[head], tuple(trees[child] for child in children)))
+    trees = _decode_nodes(graph, generated)
     coefficients = []
     rhs = []
     for entries, constant in rows:

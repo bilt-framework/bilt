@@ -52,6 +52,7 @@ run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_compact_inciden
 # Bounded transfer-inclusive timings, without performance thresholds.
 run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_symbolic_compiler.py -k 'test_native_block_compilation or test_affine_block_boundary or test_tensor_block_boundary' --benchmark-only --search-rounds=5 --timeout=30
 
+run uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_symbolic_compiler.py -k 'test_native_affine_isolation or test_scalar_affine_compilation' --benchmark-only --search-rounds=10 --timeout=30
 run uv run pytest benchmarks/test_physical_verification.py benchmarks/test_adversarial_verification.py benchmarks/test_verification_metrics.py benchmarks/test_verification_report.py --benchmark-disable --timeout=30
 
 run cargo fmt --all -- --check

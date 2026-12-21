@@ -758,6 +758,25 @@ native-affine strategies at the synthetic boundary. It saves raw timing
 distributions and summarizes medians; timing remains informational rather
 than a flaky automated pass/fail threshold.
 
+### Repeated-target scalar isolation
+
+`test_native_affine_isolation` in `test_symbolic_compiler.py` times the full
+`isolate()` operation on a repeated target with 2, 16 or 128 symbolic
+coefficients. The input relation is prepared outside timing; initial
+simplification, occurrence profiling, affine analysis, native import and
+RHS translation (when applicable), and final simplification are included.
+The expected isolated expression is checked outside timing.
+
+`test_scalar_affine_compilation` measures cold model planning, repeated-
+target isolation, numerical lowering and callable construction for a direct
+equation and a two-equation chain. It builds a fresh model and evaluation
+context before every timed round and checks the compiled scalar domain
+and numeric result afterward. Both harnesses compare the default native
+strategy with the retained reference isolation path, selected outside
+timing. The CI benchmark lane reports ten-round samples of both strategies.
+Single-occurrence inverse-rule isolation remains covered by
+`test_symbolic_isolation`.
+
 ### Collecting a baseline
 
 Use the first revision containing this harness (before any compiler
