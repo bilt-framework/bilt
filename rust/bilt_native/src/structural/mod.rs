@@ -2,8 +2,10 @@
 //! Names are caller-owned IDs ordered lexicographically for producer rows.
 //! No symbolic expressions, model objects or backend work enter this pass.
 
+mod candidates;
 mod incidence;
 mod matching;
+pub(crate) use candidates::NativeMatchingGraph;
 pub(crate) use incidence::NativeIncidence;
 pub(crate) use matching::decompose_incidence;
 

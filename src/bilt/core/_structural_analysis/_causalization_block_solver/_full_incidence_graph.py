@@ -1,10 +1,7 @@
 __all__ = ["FullIncidenceGraph"]
 
 import typing
-from functools import cached_property
 from types import MappingProxyType
-
-import rustworkx as rx
 
 from bilt._native import NativeIncidence
 from bilt.core._equation import BasicEquation
@@ -25,9 +22,9 @@ class FullIncidenceGraph:
 
     def __init__(self, constituents: collections.abc.Iterable[BiltModelConstituent]) -> None:
         self.constituents = tuple(constituents)
+        self.self_reading_transforms: list[int] = []
         payloads: list[str | BiltModelConstituent] = []
         attribute_nodes: dict[str, int] = {}
-        constituent_nodes: list[int] = []
         rows: list[tuple[int, list[int], int | None, bool]] = []
         for constituent in self.constituents:
             match constituent:
@@ -40,7 +37,6 @@ class FullIncidenceGraph:
                     raise NotImplementedError(msg)
             node = len(payloads)
             payloads.append(constituent)
-            constituent_nodes.append(node)
             connected: list[int] = []
             # Keep the interleaved IDs and incidence insertion order used by
             # the existing matching algorithm; only ownership changes here.
@@ -50,11 +46,15 @@ class FullIncidenceGraph:
                     payloads.append(name)
                 connected.append(attribute_nodes[name])
             output = attribute_nodes[constituent.__bilt_name__] if isinstance(constituent, BasicTransform) else None
+            if isinstance(constituent, BasicTransform) and constituent.__bilt_name__ in constituent.__bilt_parameters__:
+                self.self_reading_transforms.append(node)
             rows.append((node, connected, output, isinstance(constituent, SubSystemConstituent)))
         self.attribute_nodes = MappingProxyType(attribute_nodes)
-        self.constituent_nodes = tuple(constituent_nodes)
         self._payloads = tuple(payloads)
         self.native = NativeIncidence(len(payloads), list(attribute_nodes.values()), rows)
+
+    def payload(self, node: int) -> str | BiltModelConstituent:
+        return self._payloads[node]
 
     def constituent(self, node: int) -> BiltModelConstituent:
         return typing.cast("BiltModelConstituent", self._payloads[node])
@@ -68,11 +68,3 @@ class FullIncidenceGraph:
             [self.attribute_nodes[name] for name in supplied if name in self.attribute_nodes],
             [self.attribute_nodes[name] for name in targets if name in self.attribute_nodes],
         )
-
-    @cached_property
-    def graph(self) -> rx.PyGraph:
-        """Read-only-by-convention legacy matching view; callers mutate copies."""
-        graph = rx.PyGraph(multigraph=False)
-        graph.add_nodes_from(self._payloads)
-        graph.add_edges_from_no_data(self.native.edges())
-        return graph

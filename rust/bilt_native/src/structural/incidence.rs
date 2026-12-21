@@ -2,6 +2,8 @@
 //! directed transform, or an unresolved child. All IDs are local to this
 //! model owner; no Python objects or request-dependent state are stored.
 
+use super::candidates::NativeMatchingGraph;
+use super::matching::decompose_incidence;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
@@ -92,8 +94,8 @@ impl Incidence {
             .all(|&id| self.attribute_rows.get(id).is_some_and(Option::is_some))
     }
 
-    /// Preserve original row/attribute edge insertion order for the
-    /// transitional rustworkx matching view.
+    /// Preserve original row/attribute edge insertion order for inspection
+    /// and matching parity checks.
     fn edges(&self) -> Vec<(usize, usize)> {
         self.rows
             .iter()
@@ -103,6 +105,58 @@ impl Incidence {
                     .map(move |&attribute| (row.node, attribute))
             })
             .collect()
+    }
+
+    /// Build the execution candidate graph, preserving the former stable
+    /// graph's edge insertion/removal order (including child node reuse).
+    fn candidates(&self, supplied: &[usize], self_reading: &[usize]) -> NativeMatchingGraph {
+        let mut known = vec![false; self.attribute_rows.len()];
+        for &id in supplied {
+            known[id] = true;
+        }
+        let mut self_reads = vec![false; known.len()];
+        for &id in self_reading {
+            self_reads[id] = true;
+        }
+        let mut graph = NativeMatchingGraph::empty(known.len());
+        for row in &self.rows {
+            let missing = row.attributes.iter().filter(|&&id| !known[id]).count();
+            for &attribute in &row.attributes {
+                let ready = match row.kind {
+                    RowKind::Equation => missing == 1 && !known[attribute],
+                    RowKind::Transform(output) => {
+                        attribute == output && missing == 1 && !self_reads[row.node]
+                    }
+                    RowKind::Child => false,
+                };
+                graph.insert_edge(row.node, attribute, i128::from(ready));
+            }
+        }
+        for row in &self.rows {
+            match row.kind {
+                RowKind::Transform(output) => {
+                    // StableGraph visits outgoing neighbours in reverse insertion order.
+                    for &attribute in row.attributes.iter().rev() {
+                        if attribute != output {
+                            graph.drop_edge(row.node, attribute);
+                        }
+                    }
+                }
+                RowKind::Child => {
+                    graph.drop_node(row.node);
+                    for &attribute in &row.attributes {
+                        if !known[attribute] {
+                            graph.insert_child(row.node, attribute);
+                        }
+                    }
+                }
+                RowKind::Equation => {}
+            }
+        }
+        for &id in supplied {
+            graph.drop_node(id);
+        }
+        graph
     }
 
     fn scope(&self, supplied: &[usize], targets: &[usize]) -> Scope {
@@ -200,6 +254,41 @@ impl NativeIncidence {
         self.topology.edges()
     }
 
+    fn decompose(&self, supplied: Vec<usize>) -> PyResult<(Vec<usize>, Vec<usize>, Vec<usize>)> {
+        let attributes = self
+            .topology
+            .attribute_rows
+            .iter()
+            .enumerate()
+            .filter_map(|(id, rows)| rows.as_ref().map(|_| id))
+            .collect();
+        decompose_incidence(
+            (0..self.topology.attribute_rows.len()).collect(),
+            attributes,
+            self.topology.edges(),
+            supplied,
+        )
+    }
+
+    fn matching_graph(
+        &self,
+        supplied: Vec<usize>,
+        self_reading: Vec<usize>,
+    ) -> PyResult<NativeMatchingGraph> {
+        if !self.topology.contains_attributes(&supplied)
+            || self_reading.iter().any(|&id| {
+                !self
+                    .topology
+                    .rows
+                    .iter()
+                    .any(|row| row.node == id && matches!(row.kind, RowKind::Transform(_)))
+            })
+        {
+            return Err(PyValueError::new_err("Invalid matching boundary IDs."));
+        }
+        Ok(self.topology.candidates(&supplied, &self_reading))
+    }
+
     fn scope(&self, supplied: Vec<usize>, targets: Vec<usize>) -> PyResult<Scope> {
         if !self.topology.contains_attributes(&supplied)
             || !self.topology.contains_attributes(&targets)
@@ -215,6 +304,45 @@ impl NativeIncidence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_candidates_respect_transform_direction_child_ports_and_ready_weights() {
+        let graph = Incidence::new(
+            7,
+            vec![1, 2, 4, 6],
+            vec![
+                (0, vec![1, 2], None, false),
+                (3, vec![2, 4], Some(4), false),
+                (5, vec![4, 6], None, true),
+            ],
+        )
+        .unwrap();
+        let candidate = graph.candidates(&[1], &[]);
+        let weights = candidate.weighted_edges();
+        assert!(weights.contains(&(0, 2, 1)));
+        assert!(weights.contains(&(3, 4, 0)));
+        assert!(!weights.iter().any(|&(a, b, _)| a == 3 && b == 2));
+        let ports: Vec<_> = candidate
+            .payloads()
+            .into_iter()
+            .filter(|&(_, source, _)| source == 5)
+            .collect();
+        assert_eq!(
+            ports
+                .iter()
+                .map(|&(_, _, output)| output.unwrap())
+                .collect::<Vec<_>>(),
+            vec![4, 6]
+        );
+        let ready = graph.candidates(&[2, 6], &[]);
+        assert!(ready.weighted_edges().contains(&(3, 4, 1)));
+        let self_reading = graph.candidates(&[2, 6], &[3]);
+        assert!(self_reading.weighted_edges().contains(&(3, 4, 0)));
+        assert_eq!(
+            graph.edges(),
+            vec![(0, 1), (0, 2), (3, 2), (3, 4), (5, 4), (5, 6)]
+        );
+    }
 
     #[test]
     fn scope_respects_direction_children_and_supplied_boundary() {

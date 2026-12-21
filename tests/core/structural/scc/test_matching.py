@@ -1,19 +1,54 @@
-import pytest
-import rustworkx as rx
+"""The native matcher retains route choices and original Python source identities."""
+
+import random
+from typing import TYPE_CHECKING
+
+from candidate_matching_reference import reference_matching, reference_matching_graph
+
+if TYPE_CHECKING:
+    from incidence_scope_reference import Row
 
 from bilt import Implementation, Interface, equation, field, system, transform
-from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
-    FullIncidenceGraph,
-)
-from bilt.core._structural_analysis._causalization_block_solver._matching import (
-    build_matching_graph,
-    find_matching,
-)
+from bilt._native import NativeIncidence
+from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+from bilt.core._structural_analysis._causalization_block_solver._matching import build_matching_graph, find_matching
 from bilt.core._sub_system import SubSystemConstituent
 
 
-@pytest.fixture
-def child() -> SubSystemConstituent:
+def test_native_candidates_match_legacy_weighted_routes_and_retries() -> None:
+    rng = random.Random(766)  # noqa: S311 - deterministic differential test
+    for _ in range(300):
+        attribute_count, row_count = rng.randrange(1, 20), rng.randrange(1, 20)
+        ids = list(range(attribute_count + row_count))
+        rng.shuffle(ids)
+        attributes = ids[:attribute_count]
+        rows: list[Row] = []
+        self_reading = []
+        for node in ids[attribute_count:]:
+            connected = rng.sample(attributes, rng.randrange(min(attribute_count, 5) + 1))
+            child = rng.randrange(4) == 0
+            output = rng.choice(connected) if connected and not child and rng.randrange(2) else None
+            rows.append((node, connected, output, child))
+            if output is not None and rng.randrange(4) == 0:
+                self_reading.append(node)
+        topology = NativeIncidence(len(ids), attributes, rows)
+        supplied = rng.sample(attributes, rng.randrange(attribute_count + 1))
+        native = topology.matching_graph(supplied, self_reading)
+        legacy = reference_matching_graph(len(ids), rows, supplied, self_reading)
+        assert native.payloads() == [(node, *legacy[node]) for node in legacy.node_indices()]
+        assert native.weighted_edges() == list(legacy.weighted_edge_list())
+        for _ in range(4):
+            assert {(min(a, b), max(a, b)) for a, b in native.matching()} == reference_matching(legacy)
+            edges = native.edges()
+            if not edges:
+                break
+            edge = rng.choice(edges)
+            native = native.copy()
+            native.remove_edges([edge])
+            legacy.remove_edge(*edge)
+
+
+def test_matching_preserves_child_and_parent_source_identity() -> None:
     @system
     class Child(metaclass=Interface):
         a: float = field()
@@ -28,85 +63,13 @@ def child() -> SubSystemConstituent:
     def c(a: float) -> float:
         return a + 1
 
-    return SubSystemConstituent(
-        name="child",
-        implementation=Implementation(Child, [b, c]),
-    )
-
-
-def test_matching_assigns_multiple_subsystem_outputs(
-    child: SubSystemConstituent,
-) -> None:
-    incidence = FullIncidenceGraph([child])
-
-    graph = build_matching_graph(incidence, {"child.a"})
-    assignments = find_matching(graph)
-
-    assert set(assignments) == {"child.b", "child.c"}
-    assert assignments["child.b"] is child
-    assert assignments["child.c"] is child
-
-
-def test_matching_excludes_supplied_subsystem_ports(
-    child: SubSystemConstituent,
-) -> None:
-    incidence = FullIncidenceGraph([child])
-
-    graph = build_matching_graph(incidence, {"child.a", "child.b"})
-    assignments = find_matching(graph)
-
-    assert set(assignments) == {"child.c"}
-    assert assignments["child.c"] is child
-
-
-def test_subsystem_matching_preserves_full_incidence(
-    child: SubSystemConstituent,
-) -> None:
-    incidence = FullIncidenceGraph([child])
-    original_nodes = list(incidence.graph.nodes())
-    original_edges = set(incidence.graph.edge_list())
-
-    build_matching_graph(incidence, {"child.a"})
-
-    assert list(incidence.graph.nodes()) == original_nodes
-    assert set(incidence.graph.edge_list()) == original_edges
-
-
-def test_matching_prefers_ready_parent_producer_without_removing_child_alternative() -> None:
-    @system
-    class Child(metaclass=Interface):
-        a: float = field()
-        b: float = field()
-
-    child = SubSystemConstituent("child", Implementation(Child, []))
+    child = SubSystemConstituent("child", Implementation(Child, [b, c]))
 
     @equation
     def supply(source: float, child: Child) -> bool:
         return child.a == source
 
     incidence = FullIncidenceGraph([child, supply])
-    graph = build_matching_graph(incidence, {"source"})
-    assert find_matching(graph)["child.a"] is supply
-    graph.remove_node(next(node for node in graph.node_indices() if graph[node] is supply))
-    assert find_matching(graph)["child.a"] is child
-
-
-def test_matching_priority_never_reduces_cardinality() -> None:
-    @equation
-    def relation(x: float, y: float) -> bool:
-        return x == y + 1
-
-    @transform
-    def x(a: float) -> float:
-        return a + 1
-
-    graph = rx.PyGraph(multigraph=False)
-    x_node = graph.add_node("x")
-    y_node = graph.add_node("y")
-    relation_node = graph.add_node(relation)
-    transform_node = graph.add_node(x)
-    graph.add_edge(relation_node, x_node, 1)
-    graph.add_edge(relation_node, y_node, 0)
-    graph.add_edge(transform_node, x_node, 0)
-    assignments = find_matching(graph)
-    assert assignments == {"x": x, "y": relation}
+    assignments = find_matching(build_matching_graph(incidence, {"source"}))
+    assert assignments == {"child.a": supply, "child.b": child, "child.c": child}
+    assert find_matching(build_matching_graph(incidence, {"child.a", "child.b"}))["child.c"] is child

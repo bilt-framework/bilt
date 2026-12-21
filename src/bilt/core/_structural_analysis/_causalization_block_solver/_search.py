@@ -10,13 +10,12 @@ from bilt.core._structural_analysis._plan import PlanStep
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    import rustworkx as rx
-
     from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._realize import RealizationFailure
 
 
-def _edge_step(graph: rx.PyGraph, first: int, second: int) -> PlanStep:
+def _edge_step(graph: MatchingGraph, first: int, second: int) -> PlanStep:
     """Identify the computation represented by a matching edge."""
     if isinstance(graph[first], str):
         attribute_node, constituent_node = first, second
@@ -34,7 +33,7 @@ def _edge_step(graph: rx.PyGraph, first: int, second: int) -> PlanStep:
 
 
 def _target_matching_edges(
-    graph: rx.PyGraph,
+    graph: MatchingGraph,
     edges: list[tuple[int, int]],
     assignments: collections.abc.Mapping[str, BiltModelConstituent],
     output: str,
@@ -79,11 +78,11 @@ def _target_matching_edges(
 
 
 def _alternatives(
-    graph: rx.PyGraph,
+    graph: MatchingGraph,
     edges: list[tuple[int, int]],
     assignments: collections.abc.Mapping[str, BiltModelConstituent],
     output: str | None,
-) -> collections.abc.Iterator[rx.PyGraph]:
+) -> collections.abc.Iterator[MatchingGraph]:
     relevant = _target_matching_edges(graph, edges, assignments, output) if output is not None else None
     for first, second in edges:
         if relevant is not None and (first, second) not in relevant:
@@ -97,7 +96,7 @@ def _alternatives(
 
 
 def candidate_assignments(
-    graph: rx.PyGraph,
+    graph: MatchingGraph,
     failures: collections.abc.Mapping[PlanStep, RealizationFailure],
     *,
     output: str | None,
@@ -122,9 +121,14 @@ def candidate_assignments(
     while pending:
         candidate_graph = pending.pop()
 
-        for first, second in list(candidate_graph.edge_list()):
-            if _edge_step(candidate_graph, first, second) in failures:
-                candidate_graph.remove_edge(first, second)
+        if failures:
+            candidate_graph.remove_edges(
+                [
+                    (first, second)
+                    for first, second in candidate_graph.edge_list()
+                    if _edge_step(candidate_graph, first, second) in failures
+                ]
+            )
 
         # Descendants only remove edges, so a lost target producer cannot
         # reappear. A matching that merely omits the target is still retried.

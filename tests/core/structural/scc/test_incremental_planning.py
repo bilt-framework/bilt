@@ -15,9 +15,8 @@ from bilt.symbolic._domains import Domain
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    import rustworkx as rx
-
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
 
 
 @transform
@@ -49,7 +48,7 @@ def test_second_output_reuses_prior_matching_without_graph_build(monkeypatch: py
     original = solver.build_matching_graph
     builds: list[object] = []
 
-    def counted(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> rx.PyGraph:
+    def counted(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> MatchingGraph:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available)
 
@@ -65,7 +64,7 @@ def test_seed_failure_falls_back_to_current_target_search(monkeypatch: pytest.Mo
     original = solver.build_matching_graph
     builds: list[object] = []
 
-    def counted(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> rx.PyGraph:
+    def counted(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> MatchingGraph:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available)
 
@@ -86,7 +85,7 @@ def test_changed_supplied_boundary_does_not_reuse_matching(monkeypatch: pytest.M
     original = solver.build_matching_graph
     builds: list[object] = []
 
-    def counted(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> rx.PyGraph:
+    def counted(incidence: FullIncidenceGraph, available: collections.abc.Set[str]) -> MatchingGraph:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available)
 

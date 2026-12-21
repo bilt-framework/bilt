@@ -13,6 +13,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hello_from_rust, m)?)?;
     m.add_class::<symbolic::NativeDag>()?;
     m.add_class::<structural::NativeIncidence>()?;
+    m.add_class::<structural::NativeMatchingGraph>()?;
     m.add_function(wrap_pyfunction!(structural::plan_dependencies, m)?)?;
     m.add_function(wrap_pyfunction!(structural::decompose_incidence, m)?)?;
     Ok(())

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 import rustworkx as rx
 from benchmark_trials import benchmark_trials
+from candidate_matching_reference import reference_matching, reference_matching_graph
 from coupled_group_planning import CoupledGroupTrial
 from dependency_planning_reference import reference_dependency_plan
 from dm_reference import reference_partition
@@ -171,5 +172,63 @@ def test_native_dm_decomposition(
         strategy="reference" if reference else "native",
         size=size,
         layout=layout,
+    )
+    benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))
+
+
+@pytest.mark.parametrize(("size", "retries"), ((4, 1), (32, 1), (128, 4)))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_native_candidate_matching(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, retries: int, *, reference: bool
+) -> None:
+    """Measure weighted candidate construction and repeated edge-removal matching."""
+
+    def prepare() -> _StructuralTrial:
+        attributes = list(range(size + 1))
+        rows: list[Row] = [
+            (
+                size + 1 + index,
+                [index, index + 1],
+                index + 1 if index % 4 == 0 else None,
+                (index + 1) % 4 == 0,
+            )
+            for index in range(size)
+        ]
+        node_count = len(attributes) + len(rows)
+        supplied = [0]
+
+        def previous() -> object:
+            graph = reference_matching_graph(node_count, rows, supplied, [])
+            results = []
+            for _ in range(retries):
+                matched = reference_matching(graph)
+                results.append(matched)
+                if matched:
+                    graph.remove_edge(*min(matched))
+            return results
+
+        expected = previous()
+
+        def operation() -> object:
+            if reference:
+                return previous()
+            topology = NativeIncidence(node_count, attributes, rows)
+            graph = topology.matching_graph(supplied, [])
+            results = []
+            for _ in range(retries):
+                matched = {(min(a, b), max(a, b)) for a, b in graph.matching()}
+                results.append(matched)
+                if matched:
+                    graph.remove_edges([min(matched)])
+            return results
+
+        return _StructuralTrial(operation, expected)
+
+    benchmark.group = "candidate-matching"
+    benchmark.extra_info.update(
+        timing_scope="incidence import, weighted candidate construction and matching retries",
+        strategy="reference" if reference else "native",
+        size=size,
+        retries=retries,
     )
     benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))

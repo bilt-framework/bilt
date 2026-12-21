@@ -878,3 +878,12 @@ regions checked on every round. Cases cover a singleton, sparse chains and
 a rectangular deficient graph. The paired base/head workflow continues
 to compare existing nested/coupled end-to-end analysis; the new isolated
 case runs on the head only. No weighted execution matching is changed.
+
+
+PR 17 adds `test_native_candidate_matching` for weighted execution
+candidate graph construction and repeated edge-removal matches. The
+independent legacy Python rustworkx graph is compared to the same
+rustworkx-core matcher called inside the native compiler, including
+incidence import and result transfer. Every round checks exact selected
+edge sets. The paired CI workflow retains its existing end-to-end cases;
+the new isolated comparison runs on the head only.

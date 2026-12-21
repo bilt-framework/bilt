@@ -52,12 +52,11 @@ from bilt.core._sub_system import SubSystemConstituent
 from bilt.symbolic._compiler_session import symbolic_compiler_scope
 
 if typing.TYPE_CHECKING:
-    import rustworkx as rx
-
     from bilt._backend import Backend, BackendCase
     from bilt.core._evaluation_request import EvaluationRequest
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpansionSnapshot
+    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
     from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.symbolic._domains import Domain
@@ -435,7 +434,7 @@ class CausalizationStructuralAnalyzer:
 
     def _prefer_child_producers(
         self,
-        graph: rx.PyGraph,
+        graph: MatchingGraph,
         available: set[str],
         output: str,
         structure: ExpansionSnapshot | None = None,

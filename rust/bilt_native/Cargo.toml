@@ -10,3 +10,4 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 pyo3 = { version = "0.30.0", features = ["abi3-py315"] }
+rustworkx-core = "=0.18.1"

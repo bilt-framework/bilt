@@ -2,8 +2,6 @@
 
 import typing
 
-import rustworkx as rx
-
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._causalization_block_solver import _expanded_planning as planning
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
@@ -16,16 +14,17 @@ if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCase
     from bilt.core._evaluation_request import EvaluationRequest
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpansionSnapshot
+    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._realize_qualified import QualifiedFailureKey
 
 
-def find_matching(graph: rx.PyGraph) -> set[tuple[int, int]]:
+def find_matching(graph: MatchingGraph) -> set[tuple[int, int]]:
     """Find a maximum primitive assignment, independently instrumentable from structural proofs."""
-    return rx.max_weight_matching(graph, max_cardinality=True)
+    return set(graph.matching())
 
 
 def candidate_assignments(
-    graph: rx.PyGraph, failures: set[QualifiedStep], output: str
+    graph: MatchingGraph, failures: set[QualifiedStep], output: str
 ) -> collections.abc.Iterator[dict[str, QualifiedStep]]:
     """Branch selected matching edges; exclude only failed primitive directions."""
     target = next((node for node in graph.node_indices() if graph[node] == output), None)
@@ -35,9 +34,14 @@ def candidate_assignments(
     visited = set()
     while pending:
         candidate = pending.pop()
-        for first, second in list(candidate.edge_list()):
-            if planning.matching_step(candidate, first, second) in failures:
-                candidate.remove_edge(first, second)
+        if failures:
+            candidate.remove_edges(
+                [
+                    (first, second)
+                    for first, second in candidate.edge_list()
+                    if planning.matching_step(candidate, first, second) in failures
+                ]
+            )
         if candidate.degree(target) == 0:
             continue
         edges = list(candidate.edge_list())

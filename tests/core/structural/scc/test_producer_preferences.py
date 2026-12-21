@@ -26,10 +26,9 @@ from bilt.symbolic._domains import Domain
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    import rustworkx as rx
-
     from bilt._backend import Backend, BackendCallable
     from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
     from bilt.core._structural_analysis._realize import RealizationFailure
@@ -144,7 +143,7 @@ def test_nested_series_uses_first_candidates_in_each_query(
     original = search.candidate_assignments
 
     def first_only(
-        graph: rx.PyGraph,
+        graph: MatchingGraph,
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
         *,
         output: str | None,

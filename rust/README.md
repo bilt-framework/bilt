@@ -20,6 +20,7 @@ consolidates scalar isolation into one raw-relation query. PR 14 introduces
 a shared native dependency planner for settled local and qualified assignments.
 PR 15 introduces shared native local incidence ownership and scope queries.
 PR 16 retires Python structural decomposition and its graph-copy preflight.
+PR 17 moves weighted execution candidate graphs and matching into Rust.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -320,17 +321,12 @@ expanded by this pass. Absent names remain visible at the Python boundary.
 Multiple references to a primitive source are deduplicated when constructing
 the Python scope, not by merging distinct graph rows.
 
-The old Python structural walk is retired. Native scope queries do not
-materialise rustworkx graphs. The remaining matcher and structural
-validation callers can request a lazy transitional rustworkx view,
-reconstructed in exactly the previous interleaved node and edge insertion
-order and treated as read-only (mutable candidate graphs are copies).
-This preserves matching tie behaviour without replacing the matching
-algorithm. Request-local scope-result caches are unchanged; no route
-or numerical data enters the persistent topology. Expanded incidence,
-matching/search orchestration and settled dependency row transfer remain
-separate work. The cached legacy view duplicates topology after it is
-first needed, so this is not yet end-to-end single-representation ownership.
+The old Python structural walk is retired. PR 15 originally retained a
+lazy rustworkx matching view with exact interleaved allocation order.
+PR 17 replaces it with a request-local native candidate graph. Request-local
+scope-result caches are unchanged; no route or numerical data enters the
+persistent topology. Expanded search orchestration and settled dependency
+row transfer remain separate work.
 
 ## Native structural decomposition
 
@@ -355,12 +351,44 @@ reference remains for differential parity on sparse, rectangular and
 supplied-input graphs. Python tests retain boundary conversion, diagnostics,
 non-mutation, and model/solver integration checks.
 
-This matcher **does not** select execution routes. Weighted maximum-cardinality
-matching in local and expanded execution planning retains the existing
-rustworkx algorithm and tie behaviour. Coordinate execution matching also
-remains unchanged. Child expansion and the mapping of qualified source
+This matcher **does not** select execution routes. PR 17 instead uses the
+existing weighted rustworkx algorithm directly in Rust for local and expanded
+execution matching. Coordinate execution matching remains unchanged. Child expansion and the mapping of qualified source
 rows to query IDs remain Python orchestration; no change to mathematical
 realisability, the numerical backends or public APIs is introduced.
+
+## Native execution candidate matching
+
+The immutable local incidence owner creates a request-local stable graph in
+Rust. Transforms retain only their output edge; opaque children create one
+candidate per unknown port. Ready primitives receive weight one, unresolved
+children and other primitive directions weight zero. A transform that reads
+its own output is not treated as ready. Python still selects producer hints
+using source and qualified path identity, then applies preferred weight two
+in one native call. The full structural incidence and its sidecar remain
+immutable. ODE instantaneous validation also uses the local incidence owner
+directly, retiring the last legacy local rustworkx view.
+
+Both local and expanded search use the pinned `rustworkx-core` 0.18.1
+weighted maximum-cardinality algorithm on its stable graph representation.
+The allocation sequence (including reused child node and edge indices)
+matches the previous Python rustworkx 0.18.1 graph. No Python weight callback
+or graph copy is required by the matcher. The Python sidecar maps the
+candidate indices back to the original source objects; branch copies share
+that sidecar. Qualified rows transfer an indexed candidate table once. Pure
+graph construction, weight and copy tests live in Rust, with one generated
+Python parity test comparing IDs, weighted edges and exact chosen matchings
+before and after pruning. Public model and retry tests continue to exercise
+the real compiler interface.
+
+The new crate dependency reuses the proven matcher rather than introducing
+a different weighted algorithm or tie policy. Its extra transitive build
+dependencies and wheel size are trade-offs to monitor in CI. The Python
+rustworkx dependency remains for other graph consumers, notably coordinate
+planning and coupling analysis. Candidate retry orchestration, target-edge
+pruning, producer inference, child-route settlement and qualified row
+construction remain Python-owned; move them incrementally rather than
+introducing a second execution planner.
 
 ## Incremental acceptance
 
