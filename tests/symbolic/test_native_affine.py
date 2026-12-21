@@ -5,17 +5,16 @@ import pytest
 
 from bilt import axis
 from bilt._native import NativeDag
-from bilt.core._structural_analysis._linear_block import _native_affine_error
 from bilt.core._structural_analysis._linear_operator import validate_linear_operators
 from bilt.symbolic import _atoms as ops
-from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, subtract_affine
+from bilt.symbolic._algebra._affine import AffineAnalysisError, as_affine, native_affine_error, subtract_affine
 from bilt.symbolic._algebra._expr_ops import negate, zero
-from bilt.symbolic._native_ir import AffineFailure, AffineRows, NativeBlockForest, NativeExpressionGraph
+from bilt.symbolic._native_ir import AffineFailure, AffineRows, NativeEquationForest, NativeExpressionGraph
 from bilt.symbolic._tree import Tree, coordinate_tree, equality_tree, float_tree, int_tree, named_axis_tree, symbol_tree
 
 
 def _extract_affine_rows(equations: tuple[Tree, ...], unknowns: tuple[str, ...]) -> AffineRows | None:
-    result = NativeBlockForest.from_equations(equations).classify(unknowns)
+    result = NativeEquationForest.from_equations(equations).classify(unknowns)
     return result.affine if result is not None else None
 
 
@@ -108,7 +107,7 @@ def test_generated_small_expressions_match_python_or_request_replay() -> None:
 
     for _ in range(2_000):
         equation = equality_tree(generate(4), generate(4))
-        result = NativeBlockForest.from_equations((equation,)).classify(names)
+        result = NativeEquationForest.from_equations((equation,)).classify(names)
         assert result is not None
         actual = result.affine
         try:
@@ -117,7 +116,7 @@ def test_generated_small_expressions_match_python_or_request_replay() -> None:
             assert actual is None, equation
             failure = result.affine_failures[0]
             assert failure is not None
-            assert str(_native_affine_error(failure, names)) == str(reference)  # noqa: PT017 - differential check
+            assert str(native_affine_error(failure, names)) == str(reference)  # noqa: PT017 - differential check
         else:
             expected = ((tuple(form.coefficients.get(name, zero()) for name in names),), (negate(form.constant),))
             assert actual == expected, equation
@@ -176,7 +175,7 @@ def test_tensor_classification_matches_reference_for_generated_expressions() -> 
         *(generate(3) for _ in range(500)),
     )
     equations = tuple(equality_tree(expr, expressions[-index - 1]) for index, expr in enumerate(expressions))
-    result = NativeBlockForest.from_equations(equations).classify(("x", "y"))
+    result = NativeEquationForest.from_equations(equations).classify(("x", "y"))
     assert result is not None
     assert result.affine is None
     for equation, failure, error in zip(equations, result.affine_failures, result.operator_errors, strict=True):
@@ -189,7 +188,7 @@ def _check_classification(
     if failure is not None:
         with pytest.raises(AffineAnalysisError) as reference:
             subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
-        assert str(_native_affine_error(failure, tuple(symbols))) == str(reference.value)
+        assert str(native_affine_error(failure, tuple(symbols))) == str(reference.value)
     else:
         subtract_affine(as_affine(equation.left, symbols), as_affine(equation.right, symbols))
 
@@ -221,7 +220,7 @@ def test_indeterminate_affine_row_is_not_reported_as_unsupported() -> None:
     # the tensor rejection must not take precedence when replay is needed.
     first = equality_tree(Tree(ops.NEG, (x, int_tree(0))), int_tree(1))
     second = equality_tree(Tree(ops.SUM, (x, named_axis_tree(axis("fallback_axis")))), int_tree(2))
-    result = NativeBlockForest.from_equations((first, second)).classify(("x",))
+    result = NativeEquationForest.from_equations((first, second)).classify(("x",))
     assert result is not None
     assert result.affine is None
     assert result.affine_failures == (("fallback", first), ("unsupported", second.left))
@@ -291,7 +290,7 @@ def test_standalone_tensor_validation_preserves_opaque_symbol_and_integer_types(
     with pytest.raises(AffineAnalysisError, match="Unsupported unknown-dependent linear operator"):
         validate_linear_operators((product,), symbols)
     # Affine coefficient construction still requests replay for opaque payloads.
-    forest = NativeBlockForest.from_equations((equality_tree(selection, int_tree(0)),))
+    forest = NativeEquationForest.from_equations((equality_tree(selection, int_tree(0)),))
     assert forest.classify(tuple(symbols)) is None
     assert forest.operator_errors(tuple(symbols)) == (None,)
 

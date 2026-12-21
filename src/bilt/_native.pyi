@@ -33,3 +33,6 @@ class NativeDag:
         ]
         | None
     ): ...
+    def isolate_affine(
+        self, columns: list[int | None]
+    ) -> tuple[tuple[list[tuple[int, list[int]]], int] | None, tuple[str, int] | None] | None: ...

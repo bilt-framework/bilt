@@ -8,7 +8,7 @@ from collections import OrderedDict
 if typing.TYPE_CHECKING:
     from collections.abc import Generator
 
-    from bilt.symbolic._native_ir import AffineRows, NativeBlockClassification, NativeBlockForest, OperatorFailure
+    from bilt.symbolic._native_ir import AffineRows, NativeBlockClassification, NativeEquationForest, OperatorFailure
     from bilt.symbolic._tree import Tree
 
 _MAX_FORESTS = 16
@@ -26,11 +26,11 @@ class _CachedBlockForest:
     """
 
     def __init__(self, equations: tuple[Tree, ...]) -> None:
-        from bilt.symbolic._native_ir import NativeBlockForest  # noqa: PLC0415 - lazy native compiler import
+        from bilt.symbolic._native_ir import NativeEquationForest  # noqa: PLC0415 - lazy native compiler import
 
         self.roots = tuple(dict.fromkeys(equations))
         self.indices = {root: index for index, root in enumerate(self.roots)}
-        self.compiler: NativeBlockForest = NativeBlockForest.from_equations(self.roots)
+        self.compiler: NativeEquationForest = NativeEquationForest.from_equations(self.roots)
         self.classifications: OrderedDict[tuple[str, ...], NativeBlockClassification | None] = OrderedDict()
         self.operator_verdicts: OrderedDict[tuple[str, ...], tuple[OperatorFailure | None, ...]] = OrderedDict()
 
