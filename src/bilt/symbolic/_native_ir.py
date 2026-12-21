@@ -1,0 +1,141 @@
+"""Transfer existing symbolic expressions to native compiler-owned storage.
+
+The Python model remains the source of symbolic identities during migration.
+The sidecar retains exact source atoms and trees for provenance and for
+payloads not yet interpreted by the native compiler.
+"""
+
+import dataclasses
+import struct
+import typing
+
+from bilt._native import NativeDag
+from bilt.symbolic import _atoms as ops
+from bilt.symbolic._differential import AT, DEFERRED_GRAD
+from bilt.symbolic._errors import BiltSymbolicError
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from bilt.symbolic._tree import Tree
+
+
+# Recognise operators by identity, just as the existing symbolic passes do.
+# An arbitrary AtomType or an atom with the same printed name is not an op.
+_OPERATORS = frozenset(
+    (
+        ops.ADD,
+        ops.MUL,
+        ops.POW,
+        ops.NEG,
+        ops.INV,
+        ops.CONDITIONAL,
+        ops.WHERE,
+        ops.MASK_AND,
+        ops.MASK_OR,
+        ops.MASK_NOT,
+        ops.MEAN,
+        ops.SUM,
+        ops.GROUP_SUM,
+        ops.MIN,
+        ops.MAX,
+        ops.PROD,
+        ops.ISEL,
+        ops.SEL,
+        ops.EQUALS,
+        ops.NOT_EQUALS,
+        ops.LESS_THAN,
+        ops.LESS_THAN_OR_EQUALS,
+        ops.GREATER_THAN,
+        ops.GREATER_THAN_OR_EQUALS,
+        AT,
+        DEFERRED_GRAD,
+    )
+)
+
+
+def _atom_specification(atom: ops.Atom) -> tuple[str, str]:  # noqa: PLR0911 - explicit atom dispatch
+    if atom in _OPERATORS:
+        return "operator", str(atom.value)
+
+    value = atom.value
+    # Exact built-in types avoid coercing arbitrary hashable Python objects
+    # (including custom numeric subclasses) into a different value.
+    if atom.atom_type is ops.SymbolType and type(value) is str:
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            # A Python string may contain lone surrogates; preserve it in
+            # the sidecar rather than changing it or passing invalid UTF-8.
+            return "opaque", ""
+        return "symbol", value
+    if atom.atom_type is ops.IntType and type(value) is int:
+        return "integer", hex(value)
+    if atom.atom_type is ops.FloatType and type(value) is float:
+        return "float", struct.pack(">d", value).hex()
+    if atom.atom_type is ops.AxisType and type(value) is int:
+        return "axis_index", hex(value)
+    if atom.atom_type is ops.NamedAxisType:
+        return "named_axis", ""
+    if atom.atom_type is ops.CoordinateType:
+        return "coordinate", ""
+    if atom.atom_type is ops.QuantityType:
+        return "quantity", ""
+    return "opaque", ""
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class NativeExpressionGraph:
+    """Native graph and exact source identity tables, scoped to one import.
+
+    IDs are graph-local indices, never Python memory addresses or persistent
+    identifiers. Use the native graph for operations, not per-node Python
+    callbacks. The source tables are only for translation back to Python and
+    metadata/provenance.
+    """
+
+    dag: NativeDag
+    atoms: tuple[ops.Atom, ...]
+    trees: tuple[Tree, ...]
+
+    @classmethod
+    def from_trees(cls, roots: Iterable[Tree]) -> typing.Self:
+        """Import a forest in one FFI call with a shared, postorder node table."""
+        requested = tuple(roots)
+        atom_ids: dict[ops.Atom, int] = {}
+        node_ids: dict[Tree, int] = {}
+        atoms: list[ops.Atom] = []
+        trees: list[Tree] = []
+        rows: list[tuple[int, list[int]]] = []
+        pending = [(root, False) for root in reversed(requested)]
+        visiting: set[Tree] = set()
+
+        # Iterative postorder supports deep shared DAGs without recursion or
+        # repeatedly exporting a common subtree for different parents/roots.
+        while pending:
+            tree, expanded = pending.pop()
+            if tree in node_ids:
+                continue
+            if not expanded:
+                if tree in visiting:
+                    message = "Cyclic expression cannot be imported into the native symbolic DAG."
+                    raise BiltSymbolicError(message)
+                visiting.add(tree)
+                pending.append((tree, True))
+                pending.extend((child, False) for child in reversed(tree.args))
+                continue
+
+            visiting.remove(tree)
+            if tree.head not in atom_ids:
+                atom_ids[tree.head] = len(atoms)
+                atoms.append(tree.head)
+            node_ids[tree] = len(trees)
+            trees.append(tree)
+            rows.append((atom_ids[tree.head], [node_ids[child] for child in tree.args]))
+
+        dag = NativeDag(
+            [_atom_specification(atom) for atom in atoms],
+            rows,
+            [node_ids[root] for root in requested],
+        )
+        return cls(dag, tuple(atoms), tuple(trees))

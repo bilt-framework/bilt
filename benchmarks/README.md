@@ -672,6 +672,7 @@ not public modelling or numerical execution. They measure separate scopes:
 | Affine extraction | 16, 128 unknowns | Extract coefficients and a constant from an existing expression |
 | Isolation | 16, 128 known terms | Isolate one target from an existing equality |
 | Differentiation | 16, 128 terms | Generate the symbolic directional derivative |
+| Native DAG import (PR 2 onwards) | 16, 128, 1024 distinct products | Extract an existing shared DAG and validate/copy it through PyO3 |
 
 These cases reuse the checked-trial runner: input preparation and
 mathematical/structural assertions are outside the timer, and every
@@ -679,6 +680,12 @@ measured round is checked. The interpreter is shared. Weak interners
 are not cleared globally (which would invalidate retained model
 expressions); the construction case deliberately does not retain its
 output into the next round. It is not a fresh-process cold-start test.
+
+The native import case measures the complete boundary transfer, including
+Python traversal, identity-table construction, payload encoding, FFI and
+native graph validation. It is not expected to beat the Python traversal
+case by itself; future native passes should reuse an imported graph and
+include transfer costs in their end-to-end comparisons.
 
 ### Collecting a baseline
 
