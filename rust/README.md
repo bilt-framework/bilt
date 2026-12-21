@@ -4,8 +4,10 @@ This is the contributor-facing migration contract, not a description of a
 new public API. The tracking issue is [#63](https://github.com/bilt-framework/bilt/issues/63);
 symbolic atoms are tracked by [#96](https://github.com/bilt-framework/bilt/issues/96).
 PR 2 introduces the native immutable symbolic DAG and an explicit bulk
-import boundary. There is not yet a native mathematical transformation
-or change to the normal Python model construction/evaluation path.
+import boundary; PR 3 implements its first native operations: identity-based
+traversal, occurrence counts and batched syntactic symbol dependencies.
+There is not yet a native mathematical transformation or change to the
+normal Python model construction/evaluation path.
 
 ## Compiler boundary
 
@@ -102,6 +104,34 @@ for transformed expressions as required and measuring the whole
 transfer-plus-operation cost before switching callers. Avoid adding
 a Rust handle to every Python expression constructor just to maintain
 a duplicate graph that the current Python passes do not yet use.
+
+## Native symbolic analysis
+
+The private graph interface now supports unique reachable subtrees and
+identity-based containment for any imported expression ID, and batched
+symbol dependencies and occurrence counts in original root order. Symbol
+dependencies are syntactic: they include symbols anywhere in an expression
+(including predicates), not coordinate-specific incidence, numerical
+sensitivity or proof of mathematical dependence. Native symbol identities
+are distinct from symbol names. The Python sidecar translates the IDs to
+the original names, including symbol payloads that cannot be encoded as
+Rust strings (marked as opaque symbols rather than general opaque atoms).
+
+Occurrence counts use child-before-parent dynamic programming across the
+forest, preserving repeated edges. They use checked 64-bit arithmetic;
+an overflowing result is explicitly absent, not rounded or saturated.
+The Python bridge recomputes exact counts using the retained source
+topology in that rare case. It does not expand the expression tree or
+perform per-node FFI calls. A target absent from the imported forest has
+zero occurrences in every root.
+
+The new operations are available on request-owned imported graphs.
+Existing Python callers remain authoritative until the compiler can
+reuse a forest across multiple passes and the full transfer-inclusive
+comparison supports switching the caller. Do not import a fresh graph
+inside each individual invocation of the existing Python traversal
+helpers. The checked benchmarks compare the Python path, native queries
+on an existing forest and the same native queries including the import.
 
 ## Incremental acceptance
 

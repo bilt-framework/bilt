@@ -54,6 +54,18 @@ _OPERATORS = frozenset(
 )
 
 
+def _symbol_specification(value: object) -> tuple[str, str]:
+    if type(value) is not str:
+        return "opaque_symbol", ""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        # A Python string may contain lone surrogates; preserve it in
+        # the sidecar rather than changing it or passing invalid UTF-8.
+        return "opaque_symbol", ""
+    return "symbol", value
+
+
 def _atom_specification(atom: ops.Atom) -> tuple[str, str]:  # noqa: PLR0911 - explicit atom dispatch
     if atom in _OPERATORS:
         return "operator", str(atom.value)
@@ -61,14 +73,8 @@ def _atom_specification(atom: ops.Atom) -> tuple[str, str]:  # noqa: PLR0911 - e
     value = atom.value
     # Exact built-in types avoid coercing arbitrary hashable Python objects
     # (including custom numeric subclasses) into a different value.
-    if atom.atom_type is ops.SymbolType and type(value) is str:
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            # A Python string may contain lone surrogates; preserve it in
-            # the sidecar rather than changing it or passing invalid UTF-8.
-            return "opaque", ""
-        return "symbol", value
+    if atom.atom_type is ops.SymbolType:
+        return _symbol_specification(value)
     if atom.atom_type is ops.IntType and type(value) is int:
         return "integer", hex(value)
     if atom.atom_type is ops.FloatType and type(value) is float:
@@ -139,3 +145,32 @@ class NativeExpressionGraph:
             [node_ids[root] for root in requested],
         )
         return cls(dag, tuple(atoms), tuple(trees))
+
+    def symbol_dependencies(self) -> tuple[frozenset[str], ...]:
+        """Return syntactic symbol names per root in the original request order.
+
+        Return the original values, including opaque symbol payloads, rather
+        than conflating atom identity with name equality inside the native DAG.
+        """
+        return tuple(
+            frozenset(typing.cast("str", self.atoms[index].value) for index in indices)
+            for indices in self.dag.root_symbol_atoms()
+        )
+
+    def occurrence_counts(self, target: Tree) -> tuple[int, ...]:
+        """Count occurrences of the exact target in each root, without truncation."""
+        try:
+            target_id = self.trees.index(target)
+        except ValueError:
+            return (0,) * len(self.dag.roots)
+
+        native_counts = self.dag.occurrence_counts(target_id)
+        if None not in native_counts:
+            return tuple(typing.cast("list[int]", native_counts))
+
+        # Rare overflow: retain Python's arbitrary precision without expanding
+        # the DAG into an exponentially large tree or crossing FFI per node.
+        exact: dict[Tree, int] = {}
+        for tree in self.trees:
+            exact[tree] = 1 if tree is target else sum(exact[child] for child in tree.args)
+        return tuple(exact[self.trees[root]] for root in self.dag.roots)

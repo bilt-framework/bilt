@@ -673,6 +673,9 @@ not public modelling or numerical execution. They measure separate scopes:
 | Isolation | 16, 128 known terms | Isolate one target from an existing equality |
 | Differentiation | 16, 128 terms | Generate the symbolic directional derivative |
 | Native DAG import (PR 2 onwards) | 16, 128, 1024 distinct products | Extract an existing shared DAG and validate/copy it through PyO3 |
+| Native distinct subtrees (PR 3 onwards) | 16, 128, 1024 distinct products | Same result as the Python distinct-subtrees benchmark, with native reuse or import |
+| Forest symbol dependencies (PR 3 onwards) | 16, 128, 1024 common symbols; 16 roots | Return exact name sets for every root |
+| Forest occurrence counts (PR 3 onwards) | 16, 128, 1024 common products; 16 roots | Return exact target occurrence counts for every root, retaining sharing and repeated edges |
 
 These cases reuse the checked-trial runner: input preparation and
 mathematical/structural assertions are outside the timer, and every
@@ -686,6 +689,18 @@ Python traversal, identity-table construction, payload encoding, FFI and
 native graph validation. It is not expected to beat the Python traversal
 case by itself; future native passes should reuse an imported graph and
 include transfer costs in their end-to-end comparisons.
+
+The native distinct-subtree cases extend the existing Python traversal
+case with the same shared expression and result. The two forest cases
+compare three modes on identical input and output:
+`python` uses the existing Python operations; `native-reused` prepares
+the native graph outside the timer; `native-import` includes the full
+graph import and the query in the timer. Both native cases include
+translation of the result back to Python. The workload deliberately
+shares a large common subexpression across 16 roots. Compare all three
+modes at the same size; these are not a general claim about cold model
+compilation performance. The benchmark groups and parameter IDs identify
+the operation and mode.
 
 ### Collecting a baseline
 

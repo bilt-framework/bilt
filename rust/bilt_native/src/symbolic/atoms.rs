@@ -102,6 +102,7 @@ impl Operator {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum AtomPayload {
     Symbol(String),
+    OpaqueSymbol,
     Integer(String),
     Float(u64),
     AxisIndex(String),
@@ -116,6 +117,7 @@ impl AtomPayload {
     pub(crate) fn from_spec(kind: &str, value: String) -> Result<Self, String> {
         match kind {
             "symbol" => Ok(Self::Symbol(value)),
+            "opaque_symbol" if value.is_empty() => Ok(Self::OpaqueSymbol),
             "integer" if is_canonical_integer(&value) => Ok(Self::Integer(value)),
             "axis_index" if is_canonical_integer(&value) => Ok(Self::AxisIndex(value)),
             "float" if value.len() == 16 => u64::from_str_radix(&value, 16)
@@ -136,6 +138,7 @@ impl AtomPayload {
     pub(crate) fn specification(&self) -> (&'static str, String) {
         match self {
             Self::Symbol(value) => ("symbol", value.clone()),
+            Self::OpaqueSymbol => ("opaque_symbol", String::new()),
             Self::Integer(value) => ("integer", value.clone()),
             Self::AxisIndex(value) => ("axis_index", value.clone()),
             Self::Float(bits) => ("float", format!("{bits:016x}")),
