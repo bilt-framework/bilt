@@ -14,7 +14,10 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltUnderconstrainedError,
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
-from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
+    FullIncidenceGraph,
+    IncidenceScope,
+)
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import route_cache_scope
 from bilt.core._structural_analysis._causalization_block_solver._structural_cache import (
     get_structural_cache,
@@ -49,9 +52,7 @@ def walks(monkeypatch: pytest.MonkeyPatch) -> list[Query]:
     original = scope_module._scope_nodes  # noqa: SLF001
     queries: list[Query] = []
 
-    def walk(
-        incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]
-    ) -> tuple[set[int], dict[int, set[str]], set[str]]:
+    def walk(incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]) -> IncidenceScope:
         queries.append((incidence, supplied, targets))
         return original(incidence, supplied, targets)
 
@@ -162,7 +163,7 @@ def test_shared_child_query_reuse_preserves_distinct_instance_rows(walks: list[Q
     rows = [row for row in expansion.snapshot().constraints if row.operation is relation]
     assert {row.path for row in rows} == {("left",), ("right",)}
     assert {row.attributes for row in rows} == {frozenset({"left.a", "left.b"}), frozenset({"right.a", "right.b"})}
-    child_incidence = child.structural_analysis()._incidence  # noqa: SLF001
+    child_incidence = child.structural_analysis().incidence
     assert sum(owner is child_incidence for owner, _, _ in walks) == 1
 
 
@@ -172,7 +173,7 @@ def test_nested_requests_share_queries_and_next_request_starts_fresh(
 ) -> None:
     monkeypatch.setattr(implementation_module, "CausalizationStructuralAnalyzer", CausalizationStructuralAnalyzer)
     parent, child = _shared_parent()
-    child_incidence = child.structural_analysis()._incidence  # noqa: SLF001
+    child_incidence = child.structural_analysis().incidence
     request = EvaluationRequest(output="answer", input_domains=dict.fromkeys(("left.a", "right.a"), Domain.scalar()))
     previous: set[Query] | None = None
     with EvaluationContext():

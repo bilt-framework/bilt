@@ -817,6 +817,18 @@ cold coupled-group, nested coupled-plan, subsystem-boundary and recycle
 settlement cases, so a faster isolated query is not taken as evidence
 of faster complete planning.
 
+### Native incidence and structural scopes
+
+`test_native_incidence_scope` in `test_coupled_group_planning.py` measures
+a single import of indexed incidence rows and one or sixteen distinct
+scope queries on the same owner. The Python/rustworkx reference uses the
+same row data, supplied attributes and requested outputs. The fixtures
+include directed transforms, child boundaries and sparse closures, and
+every trial verifies complete selected rows, child ports and visible
+attributes. Python model-to-ID preparation is outside this microbenchmark;
+the paired cold nested/coupled analysis and evaluation cases cover that
+cost, graph-view materialisation and the rest of the compiler.
+
 ### Collecting a baseline
 
 Use the first revision containing this harness (before any compiler

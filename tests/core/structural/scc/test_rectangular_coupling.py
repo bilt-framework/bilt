@@ -291,7 +291,7 @@ def test_missing_core_dependency_cannot_prove_coupling() -> None:
 
 def test_shared_children_preserve_distinct_primitive_rows() -> None:
     implementation = _nested(1, siblings=True)
-    validated = validate_request_structure(implementation.structural_analysis()._incidence, {"a", "b"}, "x")  # noqa: SLF001
+    validated = validate_request_structure(implementation.structural_analysis().incidence, {"a", "b"}, "x")
     assert validated is not None
     rows = [row for row in validated.well_determined.constraints if row.operation is total]
     assert {row.path for row in rows} == {("left",), ("right",)}

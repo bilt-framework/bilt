@@ -118,7 +118,7 @@ def _nested(depth: int, *, reverse: bool = False) -> Implementation:
 
 @pytest.mark.parametrize("reverse", (False, True))
 def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reverse: bool) -> None:
-    incidence = _nested(1, reverse=reverse).structural_analysis()._incidence  # noqa: SLF001
+    incidence = _nested(1, reverse=reverse).structural_analysis().incidence
     available = {"inlet", "heat", "flow", "capacity"}
     graph = matching.build_matching_graph(incidence, available)
     original = list(graph.edge_list())
@@ -168,7 +168,7 @@ def test_nested_series_uses_first_candidates_in_each_query(
 
 
 def test_unresolved_expansion_does_not_supply_hints() -> None:
-    incidence = _nested(1).structural_analysis()._incidence  # noqa: SLF001
+    incidence = _nested(1).structural_analysis().incidence
     graph = matching.build_matching_graph(incidence, {"inlet"})
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, {"inlet"}, "outlet")
@@ -270,7 +270,7 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
     from bilt.core._structural_analysis._plan import PlanStep  # noqa: PLC0415
     from bilt.core._structural_analysis._realize import RealizationFailure  # noqa: PLC0415
 
-    incidence = _nested(1).structural_analysis()._incidence  # noqa: SLF001
+    incidence = _nested(1).structural_analysis().incidence
     available = {"inlet", "heat", "flow", "capacity"}
     graph = matching.build_matching_graph(incidence, available)
     expansion = StructuralExpansion(incidence, available, "outlet")

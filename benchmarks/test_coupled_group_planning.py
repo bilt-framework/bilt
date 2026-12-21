@@ -1,4 +1,4 @@
-"""End-to-end coupled linear planning for three and four unknowns."""
+"""End-to-end coupled planning and isolated structural compiler boundaries."""
 
 import dataclasses
 from typing import TYPE_CHECKING
@@ -7,8 +7,10 @@ import pytest
 from benchmark_trials import benchmark_trials
 from coupled_group_planning import CoupledGroupTrial
 from dependency_planning_reference import reference_dependency_plan
+from incidence_scope_reference import ReferenceIncidence, Row
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 
+from bilt._native import NativeIncidence
 from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 
 if TYPE_CHECKING:
@@ -26,7 +28,7 @@ def test_coupled_group_planning(benchmark: BenchmarkFixture, request: pytest.Fix
 
 
 @dataclasses.dataclass
-class _DependencyTrial:
+class _StructuralTrial:
     operation: Callable[[], object]
     expected: object
     result: object = None
@@ -53,7 +55,7 @@ def test_native_dependency_planning(
 ) -> None:
     """Compare closure, graph assembly, SCC ordering and transfer end to end."""
 
-    def prepare() -> _DependencyTrial:
+    def prepare() -> _StructuralTrial:
         names = tuple(f"v{index:04d}" for index in range(size))
         rows: dict[str, tuple[str, ...]] = {
             name: (names[index - 1] if index else "input",) for index, name in enumerate(names)
@@ -71,7 +73,7 @@ def test_native_dependency_planning(
                 return reference_dependency_plan(rows, available, targets)
             return dependency_blocks(steps, available, targets, rows.__getitem__)
 
-        return _DependencyTrial(operation, expected)
+        return _StructuralTrial(operation, expected)
 
     benchmark.group = "settled-dependency-planning"
     benchmark.extra_info.update(
@@ -79,5 +81,49 @@ def test_native_dependency_planning(
         strategy="reference" if reference else "native",
         size=size,
         layout=layout,
+    )
+    benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))
+
+
+@pytest.mark.parametrize(("size", "queries"), ((16, 1), (128, 1), (128, 16), (1024, 16)))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_native_incidence_scope(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, queries: int, *, reference: bool
+) -> None:
+    """Time a single topology import and distinct request-scoped structural walks."""
+
+    def prepare() -> _StructuralTrial:
+        attributes = list(range(size + 1))
+        child_interval = 16
+        rows: list[Row] = [
+            (
+                size + 1 + index,
+                [index, index + 1],
+                index + 1 if index % 4 == 0 else None,
+                (index + 1) % child_interval == 0,
+            )
+            for index in range(size)
+        ]
+        node_count = len(attributes) + len(rows)
+        requests = [([max(0, size - index * 2 - 17)], [size - index * 2]) for index in range(queries)]
+        oracle = ReferenceIncidence(node_count, attributes, rows)
+        expected = [oracle.scope(supplied, targets) for supplied, targets in requests]
+
+        def operation() -> object:
+            topology = (
+                ReferenceIncidence(node_count, attributes, rows)
+                if reference
+                else NativeIncidence(node_count, attributes, rows)
+            )
+            return [topology.scope(supplied, targets) for supplied, targets in requests]
+
+        return _StructuralTrial(operation, expected)
+
+    benchmark.group = "incidence-scope"
+    benchmark.extra_info.update(
+        timing_scope="topology import and request scope queries, including result translation",
+        strategy="reference" if reference else "native",
+        size=size,
+        queries=queries,
     )
     benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))

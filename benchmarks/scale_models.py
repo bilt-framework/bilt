@@ -86,7 +86,7 @@ class ScaleTrial(SearchTrial):
             msg = f"Expected {self.expected}, received {value}."
             raise AssertionError(msg)
         expansion = StructuralExpansion(
-            self.implementation.structural_analysis()._incidence,  # noqa: SLF001
+            self.implementation.structural_analysis().incidence,
             set(self.request.input_domains),
             self.request.output,
         )

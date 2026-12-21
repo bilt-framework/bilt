@@ -113,7 +113,7 @@ class SearchTrial:
         return details
 
     def _check_rectangular_shape(self) -> dict[str, int]:
-        incidence = self.implementation.structural_analysis()._incidence  # noqa: SLF001
+        incidence = self.implementation.structural_analysis().incidence
         graph, attributes = StructuralExpansion(
             incidence, set(self.request.input_domains), self.request.output
         ).collect()

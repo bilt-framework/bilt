@@ -36,6 +36,7 @@ from bilt.core._structural_analysis._causalization_block_solver._settle_assignme
     is_child_boundary_probe,
 )
 from bilt.core._structural_analysis._causalization_block_solver._structural_cache import structural_cache_scope
+from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralAnalysis
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import (
     validate_request_structure,
 )
@@ -74,7 +75,9 @@ class CausalizationStructuralAnalyzer:
     ) -> None:
         self.backend = backend
         self.allow_nonlinear = allow_nonlinear
-        self.full_incidence_graph = FullIncidenceGraph(constituents)
+        self.full_incidence_graph = (
+            constituents.incidence if isinstance(constituents, StructuralAnalysis) else FullIncidenceGraph(constituents)
+        )
         self._failures: dict[PlanStep, RealizationFailure] = {}
         # A successful matching is only a starting point for later targets.
         # Structural validation and realisation still run for every request.
@@ -413,8 +416,7 @@ class CausalizationStructuralAnalyzer:
 
     def _expanded_required_inputs(self, available: set[str], output: str) -> frozenset[str] | None:
         if not any(
-            isinstance(self.full_incidence_graph.graph[node], SubSystemConstituent)
-            for node in self.full_incidence_graph.constituent_nodes
+            isinstance(constituent, SubSystemConstituent) for constituent in self.full_incidence_graph.constituents
         ):
             return None
         try:
@@ -442,8 +444,7 @@ class CausalizationStructuralAnalyzer:
         if output in available:
             return
         child_count = sum(
-            isinstance(self.full_incidence_graph.graph[node], SubSystemConstituent)
-            for node in self.full_incidence_graph.constituent_nodes
+            isinstance(constituent, SubSystemConstituent) for constituent in self.full_incidence_graph.constituents
         )
         if child_count == 0:
             return
