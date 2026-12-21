@@ -22,6 +22,14 @@ The optional [bilt-development skill](.agents/skills/bilt-development/SKILL.md) 
 
 See the [native compiler conventions](rust/README.md) and [benchmark baseline procedure](benchmarks/README.md#native-compiler-migration-baseline) before migrating compiler components to Rust.
 
+The editable build cache tracks Rust sources, Cargo manifests and lockfile, and the Rust toolchain file. After pulling changes or switching branches, use `uv sync` or `uv run` to rebuild the native extension when those inputs change. Unchanged builds remain cached; ordinary edits to Python source do not require a native rebuild.
+
+If a checkout already has a stale native extension or you change build settings outside those tracked inputs, force a rebuild with:
+
+```sh
+uv sync --locked --all-extras --all-groups --reinstall-package bilt --refresh-package bilt
+```
+
 ## README figures
 
 The README figures are generated from [`scripts/readme_figures.json`](scripts/readme_figures.json) with [`scripts/generate_readme_svgs.py`](scripts/generate_readme_svgs.py). Run `python scripts/generate_readme_svgs.py --check` to verify them.
