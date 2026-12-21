@@ -71,7 +71,11 @@ jobs:
                 benchmarks/test_coupled_linear_analysis.py \
                 benchmarks/test_coupled_linear_evaluation.py \
                 benchmarks/test_symbolic_compiler.py \
-                -k '((test_coupled_linear_analysis or test_coupled_linear_evaluation) and inferred and python and not test_native_block_compilation) or test_affine_block_boundary or test_tensor_block_boundary or test_symbolic_isolation or test_scalar_inverse_compilation or test_scalar_affine_compilation or test_native_affine_isolation or test_native_inverse_isolation' \
+                benchmarks/test_coupled_group_planning.py \
+                benchmarks/test_nested_coupled_plan_search.py \
+                benchmarks/test_subsystem_boundary_search.py \
+                benchmarks/test_recycle_settlement.py \
+                -k '((test_coupled_linear_analysis or test_coupled_linear_evaluation) and inferred and python and not test_native_block_compilation) or test_affine_block_boundary or test_tensor_block_boundary or test_symbolic_isolation or test_scalar_inverse_compilation or test_scalar_affine_compilation or test_native_affine_isolation or test_native_inverse_isolation or (test_coupled_group_planning and not test_native_dependency_planning) or test_nested_coupled_plan_search or test_subsystem_boundary_search or test_recycle_settlement' \
                 --search-extended --benchmark-only --search-rounds=10 --timeout=30 \
                 --benchmark-save-data --benchmark-json="$GITHUB_WORKSPACE/results/$trial.json"
             )

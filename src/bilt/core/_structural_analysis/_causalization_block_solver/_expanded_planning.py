@@ -6,7 +6,7 @@ import rustworkx as rx
 
 from bilt.core._equation import BasicEquation
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
-from bilt.core._structural_analysis._causalization_block_solver._blocks import ordered_scc_blocks
+from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation, QualifiedStep
@@ -53,28 +53,11 @@ def plan_blocks(
     allow_nonlinear: bool = False,
 ) -> tuple[QualifiedStep | QualifiedBlock, ...]:
     """Select the target closure and retain ordered supported coupled equation SCCs."""
-    selected = {}
-    pending = [output]
-    while pending:
-        name = pending.pop()
-        if name in available or name in selected:
-            continue
-        if name not in assignments:
-            message = f"No expanded primitive producer for {name!r}."
-            raise BiltExecutionPlanError(message)
-        step = assignments[name]
-        selected[name] = step
-        pending.extend(step.inputs)
-    graph = rx.PyDiGraph(multigraph=False)
-    nodes = {name: graph.add_node(step) for name, step in sorted(selected.items())}
-    for name, step in selected.items():
-        for dependency in step.inputs - available:
-            graph.add_edge(nodes[dependency], nodes[name], None)
-
-    def make_block(steps: tuple[QualifiedStep, ...], cyclic: bool) -> QualifiedStep | QualifiedBlock:  # noqa: FBT001
-        return _make_block(steps, cyclic=cyclic, allow_nonlinear=allow_nonlinear)
-
-    return ordered_scc_blocks(graph, make_block)
+    result = dependency_blocks(assignments, available, (output,), lambda step: step.inputs)
+    if isinstance(result, str):
+        message = f"No expanded primitive producer for {result!r}."
+        raise BiltExecutionPlanError(message)
+    return tuple(_make_block(steps, cyclic=cyclic, allow_nonlinear=allow_nonlinear) for steps, cyclic in result)
 
 
 def _make_block(

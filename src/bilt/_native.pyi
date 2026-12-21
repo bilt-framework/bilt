@@ -1,4 +1,7 @@
 def hello_from_rust() -> str: ...
+def plan_dependencies(
+    rows: list[list[int] | None], available: list[int], targets: list[int]
+) -> tuple[list[tuple[list[int], bool]], int | None]: ...
 
 class NativeDag:
     def __init__(

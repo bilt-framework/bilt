@@ -5,14 +5,14 @@ __all__ = ["plan_blocks", "plan_blocks_many"]
 import typing
 
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
-from bilt.core._structural_analysis._causalization_block_solver._blocks import ordered_blocks
-from bilt.core._structural_analysis._causalization_block_solver._dependency_graph import build_dependency_graph
+from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import (
     settle_assignments,
     settle_assignments_many,
 )
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
+from bilt.core._structural_analysis._plan import PlanBlock
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -20,7 +20,7 @@ if typing.TYPE_CHECKING:
     from bilt._backend import Backend
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
-    from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
+    from bilt.core._structural_analysis._plan import PlanStep
 
 
 def plan_blocks(  # noqa: PLR0913
@@ -77,27 +77,13 @@ def _plan_settled_blocks(
 ) -> tuple[PlanBlock, ...]:
     """Select the dependency closure and validate its ordered execution blocks."""
     by_output = {step.output: step for step in settled}
-    selected: dict[str, PlanStep] = {}
-    pending = list(targets)
-    while pending:
-        attribute = pending.pop()
-        if attribute in available or attribute in selected:
-            continue
-        step = by_output.get(attribute)
-        if step is None:
-            route = "joint execution" if joint else "execution"
-            msg = f"No supported {route} route for {attribute!r}."
-            raise BiltExecutionPlanError(msg)
-        selected[attribute] = step
-        pending.extend(step.consumed)
-
-    graph, unresolved = build_dependency_graph(tuple(selected.values()), available)
-    if unresolved:
-        kind = "multi-output execution" if joint else "execution"
-        msg = f"Unresolved {kind} dependencies: {unresolved}."
+    result = dependency_blocks(by_output, available, targets, lambda step: step.consumed)
+    if isinstance(result, str):
+        route = "joint execution" if joint else "execution"
+        msg = f"No supported {route} route for {result!r}."
         raise BiltExecutionPlanError(msg)
 
-    blocks = ordered_blocks(graph)
+    blocks = tuple(PlanBlock(steps=steps, is_cyclic=cyclic) for steps, cyclic in result)
     for block in blocks:
         if not block.is_cyclic:
             continue
