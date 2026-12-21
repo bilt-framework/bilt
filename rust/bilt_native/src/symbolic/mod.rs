@@ -1,8 +1,9 @@
+mod analysis;
 mod atoms;
 mod dag;
 
 use atoms::AtomPayload;
-use dag::ExpressionDag;
+use dag::{ExprId, ExpressionDag};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 
@@ -11,6 +12,16 @@ use pyo3::prelude::*;
 #[pyclass(frozen, module = "bilt._native")]
 pub(crate) struct NativeDag {
     graph: ExpressionDag,
+}
+
+impl NativeDag {
+    fn expression_id(&self, index: usize) -> PyResult<ExprId> {
+        self.graph
+            .nodes()
+            .get(index)
+            .map(|_| ExprId(index))
+            .ok_or_else(|| PyIndexError::new_err("Expression index outside native DAG."))
+    }
 }
 
 #[pymethods]
@@ -65,5 +76,28 @@ impl NativeDag {
             node.head.0,
             node.children.iter().map(|child| child.0).collect(),
         ))
+    }
+
+    fn subtrees(&self, root: usize) -> PyResult<Vec<usize>> {
+        let root = self.expression_id(root)?;
+        Ok(self.graph.walk_unique(root).map(|id| id.0).collect())
+    }
+
+    fn contains(&self, root: usize, target: usize) -> PyResult<bool> {
+        Ok(self
+            .graph
+            .contains(self.expression_id(root)?, self.expression_id(target)?))
+    }
+
+    fn root_symbol_atoms(&self) -> Vec<Vec<usize>> {
+        self.graph
+            .root_symbol_atoms()
+            .into_iter()
+            .map(|atoms| atoms.into_iter().map(|id| id.0).collect())
+            .collect()
+    }
+
+    fn occurrence_counts(&self, target: usize) -> PyResult<Vec<Option<u64>>> {
+        Ok(self.graph.occurrence_counts(self.expression_id(target)?))
     }
 }

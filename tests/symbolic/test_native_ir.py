@@ -6,11 +6,13 @@ import weakref
 import pytest
 
 from bilt._native import NativeDag
+from bilt.core._symbolic_boundary import symbol_names
 from bilt.symbolic import _atoms as ops
 from bilt.symbolic import _tree as trees
 from bilt.symbolic._axes import axis
 from bilt.symbolic._differential import AT, DEFERRED_GRAD
 from bilt.symbolic._native_ir import NativeExpressionGraph
+from bilt.symbolic._walk import contains, count_occurrences, subtrees
 from bilt.units.dimensions import LENGTH
 
 
@@ -118,7 +120,7 @@ def test_payloads_are_lossless_or_explicitly_opaque(monkeypatch: pytest.MonkeyPa
         ("named_axis", ""),
         ("coordinate", ""),
         ("quantity", ""),
-        ("opaque", ""),
+        ("opaque_symbol", ""),
         ("operator", "at"),
         ("operator", "deferred_grad"),
         ("opaque", ""),
@@ -194,3 +196,83 @@ def test_native_inspection_bounds_and_immutability() -> None:
     roots = dag.roots
     roots.clear()
     assert dag.roots == [0]
+
+
+def test_native_queries_match_python_on_shared_forest() -> None:
+    # Include an isolated root, repeated children and roots, a non-leaf
+    # symbol (the Python symbol query recognises heads, not only leaves),
+    # and a custom atom that happens to have the name Symbol.
+    x = trees.symbol_tree("native_query_x")
+    y = trees.symbol_tree("native_query_y")
+    custom = trees.Tree(ops.AtomType("Symbol")("native_query_custom"))
+    opaque = trees.symbol_tree("\ud800")
+    nodes = [x, y, custom, opaque, trees.Tree(x.head, (y,))]
+    for index in range(10):
+        nodes.append(trees.Tree(ops.ADD, (nodes[index], nodes[-1], nodes[index])))
+    roots = (nodes[-1], custom, nodes[7], nodes[-1], opaque)
+    graph = NativeExpressionGraph.from_trees(roots)
+
+    assert graph.symbol_dependencies() == tuple(frozenset(symbol_names(root)) for root in roots)
+    for root_id, root in zip(graph.dag.roots, roots, strict=True):
+        assert {graph.trees[index] for index in graph.dag.subtrees(root_id)} == subtrees(root)
+        for target_id, target in enumerate(graph.trees):
+            assert graph.dag.contains(root_id, target_id) == contains(root, target)
+    for target in (*graph.trees, trees.symbol_tree("native_query_absent")):
+        assert graph.occurrence_counts(target) == tuple(count_occurrences(root, target) for root in roots)
+
+
+def test_native_queries_preserve_distinct_equal_payload_identities(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = trees.symbol_tree("native_query_equal")
+    monkeypatch.setattr(ops, "_atom_cache", weakref.WeakValueDictionary())
+    second = trees.symbol_tree("native_query_equal")
+    root = trees.Tree(ops.ADD, (first, first, second))
+    graph = NativeExpressionGraph.from_trees((root, first, second))
+    first_id = graph.trees.index(first)
+    second_id = graph.trees.index(second)
+
+    assert graph.occurrence_counts(first) == (2, 1, 0)
+    assert graph.occurrence_counts(second) == (1, 0, 1)
+    assert not graph.dag.contains(first_id, second_id)
+    expected_atoms = 2
+    assert len(graph.dag.root_symbol_atoms()[0]) == expected_atoms
+    assert graph.symbol_dependencies() == tuple(frozenset(symbol_names(node)) for node in (root, first, second))
+
+
+def test_native_dependency_preserves_nonstandard_symbol_payload() -> None:
+    class Label(str):
+        __slots__ = ()
+
+    root = trees.Tree(ops.Atom(ops.SymbolType, Label("native_label")))
+    graph = NativeExpressionGraph.from_trees((root,))
+    assert graph.dag.atom(0) == ("opaque_symbol", "")
+    assert graph.dag.root_symbol_atoms() == [[0]]
+    assert graph.symbol_dependencies() == (frozenset(symbol_names(root)),)
+    assert next(iter(graph.symbol_dependencies()[0])) is root.head.value
+
+
+def test_occurrence_count_overflow_is_exact_without_expanding_dag() -> None:
+    target = trees.symbol_tree("native_overflow")
+    root = target
+    depth = 100
+    for _ in range(depth):
+        root = trees.Tree(ops.ADD, (root, root))
+    other = trees.symbol_tree("native_overflow_other")
+    graph = NativeExpressionGraph.from_trees((root, other, target))
+    assert graph.dag.occurrence_counts(graph.trees.index(target)) == [None, 0, 1]
+    assert graph.occurrence_counts(target) == (2**depth, 0, 1)
+    assert graph.occurrence_counts(other) == (0, 1, 0)
+
+
+def test_native_empty_queries_and_invalid_ids() -> None:
+    graph = NativeExpressionGraph.from_trees(())
+    assert graph.symbol_dependencies() == ()
+    assert graph.occurrence_counts(trees.symbol_tree("native_empty")) == ()
+    dag = NativeDag([("symbol", "x")], [(0, [])], [0])
+    with pytest.raises(IndexError, match="Expression index"):
+        dag.subtrees(1)
+    with pytest.raises(IndexError, match="Expression index"):
+        dag.contains(0, 1)
+    with pytest.raises(IndexError, match="Expression index"):
+        dag.contains(1, 0)
+    with pytest.raises(IndexError, match="Expression index"):
+        dag.occurrence_counts(1)

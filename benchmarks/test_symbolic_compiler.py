@@ -7,6 +7,7 @@ import pytest
 from benchmark_trials import benchmark_trials
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime fixture resolution
 
+from bilt.core._symbolic_boundary import symbol_names
 from bilt.symbolic._algebra._affine import as_affine
 from bilt.symbolic._atoms import ADD, MUL, NEG
 from bilt.symbolic._differentiation import jvp_tree
@@ -212,4 +213,99 @@ def test_native_dag_import(benchmark: BenchmarkFixture, request: pytest.FixtureR
         operation="native-dag-import",
         size=size,
         scope="bulk import of an existing shared DAG, including Python extraction and FFI",
+    )
+
+
+@pytest.mark.parametrize("size", (16, 128, 1024))
+@pytest.mark.parametrize("mode", ("python", "native-reused", "native-import"))
+def test_forest_dependencies(benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, mode: str) -> None:
+    def prepare() -> _SymbolicTrial[tuple[frozenset[str], ...]]:
+        names = _names(size)
+        common = Tree(ADD, tuple(symbol_tree(name) for name in names))
+        extra = tuple(f"_native_benchmark_root_{index}" for index in range(16))
+        roots = tuple(Tree(MUL, (common, symbol_tree(name))) for name in extra)
+        retained = NativeExpressionGraph.from_trees(roots) if mode == "native-reused" else None
+        expected = tuple(frozenset((*names, name)) for name in extra)
+
+        def run() -> tuple[frozenset[str], ...]:
+            if mode == "python":
+                return tuple(frozenset(symbol_names(root)) for root in roots)
+            graph = retained if retained is not None else NativeExpressionGraph.from_trees(roots)
+            return graph.symbol_dependencies()
+
+        def verify(result: tuple[frozenset[str], ...]) -> None:
+            assert result == expected
+
+        return _SymbolicTrial(run, verify)
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="forest-dependencies",
+        size=size,
+        scope=f"{mode}: 16 roots sharing a common symbolic sum, including name translation",
+    )
+
+
+@pytest.mark.parametrize("size", (16, 128, 1024))
+@pytest.mark.parametrize("mode", ("python", "native-reused", "native-import"))
+def test_forest_occurrences(benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, mode: str) -> None:
+    def prepare() -> _SymbolicTrial[tuple[int, ...]]:
+        target = symbol_tree("_native_benchmark_target")
+        common = Tree(ADD, tuple(Tree(MUL, (target, symbol_tree(name))) for name in _names(size)))
+        roots = tuple(Tree(ADD, (common,) * count) for count in range(1, 17))
+        retained = NativeExpressionGraph.from_trees(roots) if mode == "native-reused" else None
+        expected = tuple(size * count for count in range(1, 17))
+
+        def run() -> tuple[int, ...]:
+            if mode == "python":
+                return tuple(count_occurrences(root, target) for root in roots)
+            graph = retained if retained is not None else NativeExpressionGraph.from_trees(roots)
+            return graph.occurrence_counts(target)
+
+        def verify(result: tuple[int, ...]) -> None:
+            assert result == expected
+
+        return _SymbolicTrial(run, verify)
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="forest-occurrences",
+        size=size,
+        scope=f"{mode}: 16 roots with repeated references to a common symbolic expression",
+    )
+
+
+@pytest.mark.parametrize("size", (16, 128, 1024))
+@pytest.mark.parametrize("mode", ("native-reused", "native-import"))
+def test_native_unique_traversal(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, mode: str
+) -> None:
+    # Same shared DAG and result as the existing Python subtrees benchmark.
+    def prepare() -> _SymbolicTrial[int]:
+        target = symbol_tree("_native_benchmark_target")
+        terms = tuple(Tree(MUL, (target, symbol_tree(name))) for name in _names(size))
+        root = Tree(ADD, terms + terms)
+        retained = NativeExpressionGraph.from_trees((root,)) if mode == "native-reused" else None
+        expected = 2 * size + 2
+
+        def run() -> int:
+            graph = retained if retained is not None else NativeExpressionGraph.from_trees((root,))
+            return len(graph.dag.subtrees(graph.dag.roots[0]))
+
+        def verify(result: int) -> None:
+            assert result == expected
+
+        return _SymbolicTrial(run, verify)
+
+    _measure(
+        benchmark,
+        request,
+        prepare,
+        operation="subtrees",
+        size=size,
+        scope=f"{mode}: unique traversal of the existing shared DAG, returning the number of distinct nodes",
     )
