@@ -135,7 +135,7 @@ def test_rectangular_nested_coupling_uses_child_capability(
     if not supported:
         for owner, name in (
             (search, "candidate_assignments"),
-            (planning, "settle_assignments"),
+            (planning, "settled_blocks"),
             (solver, "realize_plan"),
         ):
             monkeypatch.setattr(owner, name, _unexpected)

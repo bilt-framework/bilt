@@ -19,6 +19,13 @@ pub(crate) struct NativeMatchingGraph {
 }
 
 impl NativeMatchingGraph {
+    pub(super) fn payload(&self, node: usize) -> Option<Payload> {
+        if node >= self.graph.node_bound() {
+            return None;
+        }
+        self.graph.node_weight(NodeIndex::new(node)).copied()
+    }
+
     pub(super) fn empty(node_count: usize) -> Self {
         let mut graph = StableUnGraph::with_capacity(node_count, 0);
         for id in 0..node_count {

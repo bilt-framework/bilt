@@ -172,7 +172,7 @@ def test_counter_trial_checks_answer_and_restores_patches(solver: str) -> None:
     original_factory = implementation_module.CausalizationStructuralAnalyzer
     original_matching = search.scc_search.next_matching
     original_plan = search.scc_planning.plan_blocks
-    original_settlement = search.scc_planning.settle_assignments
+    original_settlement = search.scc_planning.settled_blocks
     details = search.count_search(
         search.SearchCase(solver=solver, layout="links", coupled=False, depth=1, rectangular=True)
     )
@@ -187,7 +187,7 @@ def test_counter_trial_checks_answer_and_restores_patches(solver: str) -> None:
     assert implementation_module.CausalizationStructuralAnalyzer is original_factory
     assert search.scc_search.next_matching is original_matching
     assert search.scc_planning.plan_blocks is original_plan
-    assert search.scc_planning.settle_assignments is original_settlement
+    assert search.scc_planning.settled_blocks is original_settlement
     with pytest.raises(BiltNoActiveEvaluationError):
         current_evaluation()
 
@@ -196,14 +196,14 @@ def test_counter_failure_restores_patches(monkeypatch: pytest.MonkeyPatch) -> No
     original_factory = implementation_module.CausalizationStructuralAnalyzer
     original_matching = search.scc_search.next_matching
     original_plan = search.scc_planning.plan_blocks
-    original_settlement = search.scc_planning.settle_assignments
+    original_settlement = search.scc_planning.settled_blocks
     monkeypatch.setattr(search, "expected_value", lambda **_: -1.0)
     with pytest.raises(AssertionError, match="Expected -1"):
         search.count_search(search.SearchCase(solver="scc", layout="links", coupled=False, depth=0, rectangular=False))
     assert implementation_module.CausalizationStructuralAnalyzer is original_factory
     assert search.scc_search.next_matching is original_matching
     assert search.scc_planning.plan_blocks is original_plan
-    assert search.scc_planning.settle_assignments is original_settlement
+    assert search.scc_planning.settled_blocks is original_settlement
     with pytest.raises(BiltNoActiveEvaluationError):
         current_evaluation()
 

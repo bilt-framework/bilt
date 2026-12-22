@@ -6,7 +6,7 @@ __all__ = [
     "child_boundary_probe",
     "is_child_boundary_probe",
     "settle_assignments",
-    "settle_assignments_many",
+    "settled_blocks",
 ]
 
 import typing
@@ -15,6 +15,7 @@ from contextvars import ContextVar
 
 from bilt._native import NativeTargetSettlement
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltOverconstrainedError
+from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import (
     validate_request_structure,
 )
@@ -29,6 +30,7 @@ if typing.TYPE_CHECKING:
 
 
 type PreferredChildBoundaries = collections.abc.Mapping[str, frozenset[str]] | None
+type PlannedBlocks = tuple[tuple[tuple[PlanStep, ...], bool], ...]
 
 _child_boundary_probe: ContextVar[bool] = ContextVar("_child_boundary_probe", default=False)
 _resolution_budget: ContextVar[int | None] = ContextVar("_resolution_budget", default=None)
@@ -72,41 +74,78 @@ def settle_assignments(
     preferred_boundaries: PreferredChildBoundaries = None,
 ) -> tuple[tuple[PlanStep, ...], frozenset[str]]:
     """Settle one target using the native request-local dependency state machine."""
-    return _settle(assignments, available, backend, (target,), preferred_boundaries)
+    engine, names, operation_at = _run_settlement(assignments, available, backend, (target,), preferred_boundaries)
+    settled, rejected = engine.results()
+    steps = tuple(
+        _plan_step(output, operation, child_inputs, names, operation_at)
+        for output, operation, _, child_inputs in settled
+    )
+    return steps, frozenset(names[index] for index in rejected)
 
 
-def settle_assignments_many(
+def settled_blocks(
     assignments: collections.abc.Mapping[str, BiltModelConstituent],
     available: collections.abc.Set[str],
     backend: Backend,
     *,
     targets: tuple[str, ...],
-) -> tuple[tuple[PlanStep, ...], frozenset[str]]:
-    """Settle several targets against one matching and native state machine."""
-    return _settle(assignments, available, backend, targets)
+    preferred_boundaries: PreferredChildBoundaries = None,
+) -> PlannedBlocks | str:
+    """Run settlement and order its dependency blocks before decoding the steps."""
+    engine, names, operation_at = _run_settlement(assignments, available, backend, targets, preferred_boundaries)
+    blocks, missing = engine.ordered_blocks()
+    if missing is not None:
+        return names[missing]
+    return tuple(
+        (
+            tuple(
+                _plan_step(output, operation, child_inputs, names, operation_at)
+                for output, operation, child_inputs in steps
+            ),
+            cyclic,
+        )
+        for steps, cyclic in blocks
+    )
 
 
-def _settle(
+def _run_settlement(
     assignments: collections.abc.Mapping[str, BiltModelConstituent],
     available: collections.abc.Set[str],
     backend: Backend,
     targets: tuple[str, ...],
-    preferred_boundaries: PreferredChildBoundaries = None,
-) -> tuple[tuple[PlanStep, ...], frozenset[str]]:
-    ordered_names, ids, operations, rows, preferred = _build_settlement_table(
-        assignments,
-        available,
-        targets,
-        preferred_boundaries,
-    )
-    engine = NativeTargetSettlement(
-        rows,
-        [ids[name] for name in available],
-        [ids[name] for name in targets],
-        preferred,
-        defer_child_boundary=is_child_boundary_probe(),
-        resolution_budget=_resolution_budget.get(),
-    )
+    preferred_boundaries: PreferredChildBoundaries,
+) -> tuple[
+    NativeTargetSettlement, collections.abc.Sequence[str], collections.abc.Callable[[int], BiltModelConstituent]
+]:
+    probe, budget = is_child_boundary_probe(), _resolution_budget.get()
+    if isinstance(assignments, LocalCandidate):
+        incidence = assignments.incidence
+        ordered_names = incidence.planning_names
+        ids = incidence.planning_ids
+        operation_at = incidence.constituent
+        # Names absent from the topology cannot provide a candidate. A
+        # proposed boundary containing one is ineligible in its entirety.
+        preferred = [
+            (ids[output], [ids[name] for name in boundary])
+            for output, boundary in (preferred_boundaries or {}).items()
+            if output in ids and boundary <= ids.keys()
+        ]
+        engine = incidence.native.settle_matching(
+            assignments.pairs(),
+            [ids[name] for name in available if name in ids],
+            [ids[name] for name in targets if name in ids],
+            preferred,
+            incidence.self_reading_transforms,
+            (probe, budget),
+        )
+    else:
+        ordered_names, ids, operations, rows, preferred = _build_settlement_table(
+            assignments, available, targets, preferred_boundaries
+        )
+        operation_at = operations.__getitem__
+        engine = NativeTargetSettlement(
+            rows, [ids[name] for name in available], [ids[name] for name in targets], preferred, probe, budget
+        )
     while action := engine.next_action():
         kind, output_id, boundary_ids, policy = action
         if kind == "deferred":
@@ -138,16 +177,22 @@ def _settle(
         )
         engine.resume_child_route(inputs)
 
-    settled, rejected = engine.results()
-    steps = tuple(
-        PlanStep(
-            operation=operations[operation_id],
-            output=ordered_names[output_id],
-            child_inputs=(_child_inputs(operations[operation_id], child_input_ids, ordered_names)),
-        )
-        for output_id, operation_id, _, child_input_ids in settled
+    return engine, ordered_names, operation_at
+
+
+def _plan_step(
+    output: int,
+    operation: int,
+    inputs: list[int] | None,
+    names: collections.abc.Sequence[str],
+    operation_at: collections.abc.Callable[[int], BiltModelConstituent],
+) -> PlanStep:
+    source = operation_at(operation)
+    return PlanStep(
+        operation=source,
+        output=names[output],
+        child_inputs=_child_inputs(source, inputs, names),
     )
-    return steps, frozenset(ordered_names[index] for index in rejected)
 
 
 def _build_settlement_table(
@@ -257,7 +302,7 @@ def _established_child_step(  # noqa: PLR0913
 def _child_inputs(
     operation: BiltModelConstituent,
     input_ids: list[int] | None,
-    names: list[str],
+    names: collections.abc.Sequence[str],
 ) -> frozenset[str] | None:
     if input_ids is None:
         return None

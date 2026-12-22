@@ -51,7 +51,11 @@ class FullIncidenceGraph:
             rows.append((node, connected, output, isinstance(constituent, SubSystemConstituent)))
         self.attribute_nodes = MappingProxyType(attribute_nodes)
         self._payloads = tuple(payloads)
-        self.native = NativeIncidence(len(payloads), list(attribute_nodes.values()), rows)
+        # Matching keeps interleaved model IDs. Settlement and block ordering
+        # use dense ranks in the same qualified-name order as the planner.
+        self.planning_names = tuple(sorted(attribute_nodes))
+        self.planning_ids = MappingProxyType({name: rank for rank, name in enumerate(self.planning_names)})
+        self.native = NativeIncidence(len(payloads), [attribute_nodes[name] for name in self.planning_names], rows)
 
     def payload(self, node: int) -> str | BiltModelConstituent:
         return self._payloads[node]

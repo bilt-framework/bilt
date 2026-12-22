@@ -22,6 +22,7 @@ from bilt.core._structural_analysis._causalization_block_solver._full_incidence_
     FullIncidenceGraph,
 )
 from bilt.core._structural_analysis._causalization_block_solver._matching import (
+    LocalCandidate,
     build_matching_graph,
     prefer_producers,
 )
@@ -83,7 +84,9 @@ class CausalizationStructuralAnalyzer:
         self._failures: dict[PlanStep, RealizationFailure] = {}
         # A successful matching is only a starting point for later targets.
         # Structural validation and realisation still run for every request.
-        self._last_matching: tuple[frozenset[tuple[str, Domain]], dict[str, BiltModelConstituent]] | None = None
+        self._last_matching: tuple[frozenset[tuple[str, Domain]], typing.Mapping[str, BiltModelConstituent]] | None = (
+            None
+        )
 
     def analyse(self, request: EvaluationRequest) -> BackendCase:
         """Find and realise a plan, sharing request caches across nested analysis."""
@@ -113,7 +116,7 @@ class CausalizationStructuralAnalyzer:
         self,
         request: EvaluationRequest,
         structure: ValidatedStructure,
-        candidates: typing.Iterator[dict[str, BiltModelConstituent]],
+        candidates: typing.Iterator[typing.Mapping[str, BiltModelConstituent]],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase:
         """Defer a provisional boundary until the preferred route gets a chance."""
@@ -145,7 +148,7 @@ class CausalizationStructuralAnalyzer:
     def _analyse_local(
         self,
         request: EvaluationRequest,
-        candidates: typing.Iterator[dict[str, BiltModelConstituent]],
+        candidates: typing.Iterator[typing.Mapping[str, BiltModelConstituent]],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
         *,
         initial_blocks: tuple[PlanBlock, ...] | None = None,
@@ -225,7 +228,7 @@ class CausalizationStructuralAnalyzer:
     def _realize_candidate(
         self,
         request: EvaluationRequest,
-        assignments: dict[str, BiltModelConstituent],
+        assignments: typing.Mapping[str, BiltModelConstituent],
         blocks: tuple[PlanBlock, ...],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
@@ -240,7 +243,8 @@ class CausalizationStructuralAnalyzer:
             # Invalidate dependent parent answers before the next route query.
             invalidate_route_cache()
         else:
-            self._last_matching = frozenset(request.input_domains.items()), assignments.copy()
+            seed = assignments if isinstance(assignments, LocalCandidate) else dict(assignments)
+            self._last_matching = frozenset(request.input_domains.items()), seed
         return result
 
     def _matching_candidates(
@@ -249,7 +253,7 @@ class CausalizationStructuralAnalyzer:
         available: set[str],
         structure: ValidatedStructure | None,
         signature: frozenset[tuple[str, Domain]],
-    ) -> typing.Iterator[dict[str, BiltModelConstituent]]:
+    ) -> typing.Iterator[typing.Mapping[str, BiltModelConstituent]]:
         """Try the last matching before rebuilding the graph for this target.
 
         Reusing an assignment never bypasses structural validation or plan
