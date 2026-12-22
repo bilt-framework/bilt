@@ -13,9 +13,9 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_cach
 if typing.TYPE_CHECKING:
     import collections.abc
 
+    from bilt._native import NativeLocalScope
     from bilt.core._equation import BasicEquation
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import IncidenceScope
     from bilt.core._sub_system import SubSystemConstituent
     from bilt.core._transform import BasicTransform
 
@@ -106,41 +106,71 @@ def inspect_structure(
     their declared output. No matching, isolation or backend operation is used;
     cycles and competing constraints are preserved. Unknown names remain visible.
     """
+    return _inspect_cached_scope(incidence, available, required).view
+
+
+def inspect_indexed_structure(
+    incidence: FullIncidenceGraph,
+    available: collections.abc.Set[str],
+    required: collections.abc.Set[str],
+) -> NativeLocalScope:
+    """Return the cached native evidence without reconstructing model objects."""
+    return _inspect_cached_scope(incidence, available, required).native
+
+
+@dataclasses.dataclass(frozen=True)
+class CachedScope:
+    incidence: FullIncidenceGraph
+    supplied: frozenset[str]
+    targets: frozenset[str]
+    native: NativeLocalScope
+
+    @cached_property
+    def view(self) -> StructuralScope:
+        """Decode source objects only for callers requesting an inspection view."""
+        incidence = self.incidence
+        selected, child_ports, attributes = self.native.snapshot()
+        constraints: dict[int, BasicEquation | BasicTransform] = {}
+        for node in selected:
+            constituent = typing.cast("BasicEquation | BasicTransform", incidence.constituent(node))
+            constraints[id(constituent)] = constituent
+        boundaries: list[StructuralBoundary] = []
+        for node, available_ports, required_ports in child_ports:
+            child = typing.cast("SubSystemConstituent", incidence.constituent(node))
+            boundaries.append(
+                StructuralBoundary(
+                    operation=child,
+                    available=frozenset(child.child_port(incidence.attribute(port)) for port in available_ports),
+                    required=frozenset(child.child_port(incidence.attribute(port)) for port in required_ports),
+                )
+            )
+
+        return StructuralScope(
+            constraints=tuple(constraints.values()),
+            boundaries=tuple(boundaries),
+            attributes=self.targets | frozenset(incidence.attribute(node) for node in attributes),
+            available=self.supplied,
+            required=self.targets,
+        )
+
+
+def _inspect_cached_scope(
+    incidence: FullIncidenceGraph,
+    available: collections.abc.Set[str],
+    required: collections.abc.Set[str],
+) -> CachedScope:
     supplied = frozenset(available)
     targets = frozenset(required)
     cache = get_structural_cache()
     key = incidence, supplied, targets
     if cache is not None and key in cache:
         return cache[key]
-    selected, child_ports, attributes = _scope_nodes(incidence, supplied, targets)
-
-    constraints: dict[int, BasicEquation | BasicTransform] = {}
-    for node in selected:
-        constituent = typing.cast("BasicEquation | BasicTransform", incidence.constituent(node))
-        constraints[id(constituent)] = constituent
-    boundaries: list[StructuralBoundary] = []
-    for node, available_ports, required_ports in child_ports:
-        child = typing.cast("SubSystemConstituent", incidence.constituent(node))
-        boundaries.append(
-            StructuralBoundary(
-                operation=child,
-                available=frozenset(child.child_port(incidence.attribute(port)) for port in available_ports),
-                required=frozenset(child.child_port(incidence.attribute(port)) for port in required_ports),
-            )
-        )
-
-    scope = StructuralScope(
-        constraints=tuple(constraints.values()),
-        boundaries=tuple(boundaries),
-        attributes=targets | frozenset(incidence.attribute(node) for node in attributes),
-        available=supplied,
-        required=targets,
-    )
+    scope = CachedScope(incidence, supplied, targets, _scope_nodes(incidence, supplied, targets))
     if cache is not None:
         cache[key] = scope
     return scope
 
 
-def _scope_nodes(incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]) -> IncidenceScope:
+def _scope_nodes(incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]) -> NativeLocalScope:
     """Query the shared native topology without materialising the matching graph."""
     return incidence.scope_nodes(supplied, targets)

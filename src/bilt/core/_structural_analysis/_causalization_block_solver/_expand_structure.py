@@ -3,16 +3,14 @@
 __all__ = ["ExpansionSnapshot", "StructuralExpansion"]
 
 import dataclasses
-import functools
 import typing
 
 from bilt._native import NativeStructuralExpansion
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._causalization_block_solver._structural_scope import (
     StructuralBoundary,
-    inspect_structure,
+    inspect_indexed_structure,
 )
-from bilt.core._transform import BasicTransform
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -20,8 +18,8 @@ if typing.TYPE_CHECKING:
     from bilt._native import NativeExpandedIncidence
     from bilt.core._equation import BasicEquation
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-    from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralScope
     from bilt.core._sub_system import SubSystemConstituent
+    from bilt.core._transform import BasicTransform
 
 
 @dataclasses.dataclass(frozen=True)
@@ -67,15 +65,6 @@ class ExpansionSnapshot:
         return not self.unresolved
 
 
-@dataclasses.dataclass(frozen=True)
-class _Context:
-    query: collections.abc.Callable[
-        [collections.abc.Set[str], collections.abc.Set[str]],
-        StructuralScope,
-    ]
-    sources: dict[int, object]
-
-
 class StructuralExpansion:
     """Resume structural discovery by explicitly selecting unresolved child paths.
 
@@ -85,10 +74,8 @@ class StructuralExpansion:
     """
 
     def __init__(self, incidence: FullIncidenceGraph, available: collections.abc.Set[str], output: str) -> None:
-        self.contexts: dict[tuple[str, ...], _Context] = {
-            (): _Context(functools.partial(inspect_structure, incidence), _source_map(incidence.constituents))
-        }
-        self._native = NativeStructuralExpansion(sorted(incidence.attribute_nodes), sorted(available), output)
+        self.contexts: dict[tuple[str, ...], FullIncidenceGraph] = {(): incidence}
+        self._native = NativeStructuralExpansion(list(incidence.planning_names), sorted(available), output)
         self._drain()
 
     def snapshot(self) -> ExpansionSnapshot:
@@ -98,7 +85,7 @@ class StructuralExpansion:
             constraints=tuple(
                 ExpandedConstraint(
                     tuple(path),
-                    typing.cast("BasicEquation | BasicTransform", self.contexts[tuple(path)].sources[source_id]),
+                    typing.cast("BasicEquation | BasicTransform", self.contexts[tuple(path)].constituent(source_id)),
                     frozenset(attributes),
                 )
                 for path, source_id, attributes in rows
@@ -112,7 +99,7 @@ class StructuralExpansion:
                     tuple(path),
                     StructuralBoundary(
                         operation=typing.cast(
-                            "SubSystemConstituent", self.contexts[tuple(path[:-1])].sources[source_id]
+                            "SubSystemConstituent", self.contexts[tuple(path[:-1])].constituent(source_id)
                         ),
                         available=frozenset(available),
                         required=frozenset(required),
@@ -137,15 +124,15 @@ class StructuralExpansion:
             return
         source_id = self._native.boundary_source_id(native_path)
         parent = self.contexts[path[:-1]]
-        operation = typing.cast("SubSystemConstituent", parent.sources[source_id])
+        operation = typing.cast("SubSystemConstituent", parent.constituent(source_id))
         implementation = operation.implementation
         try:
             self._native.check_expand(native_path, id(implementation))
         except ValueError as error:
             raise BiltAnalysisError(str(error)) from error
-        analysis = implementation.structural_analysis()
-        self._native.open_context(native_path, id(implementation), sorted(analysis.attribute_names))
-        self.contexts[path] = _Context(analysis.inspect, _source_map(analysis.incidence.constituents))
+        incidence = implementation.structural_analysis().incidence
+        self._native.open_context(native_path, id(implementation), list(incidence.planning_names))
+        self.contexts[path] = incidence
         self._drain()
 
     def finish(self) -> ExpansionSnapshot:
@@ -164,30 +151,9 @@ class StructuralExpansion:
     def _drain(self) -> None:
         while query := self._native.next_query():
             namespace, supplied, required = query
-            path = tuple(namespace)
-            scope = self.contexts[path].query(set(supplied), set(required))
-            rows = []
-            for constraint in scope.constraints:
-                connected = set(constraint.__bilt_parameters__)
-                output = constraint.__bilt_name__ if isinstance(constraint, BasicTransform) else None
-                if output is not None:
-                    connected.add(output)
-                rows.append((id(constraint), sorted(connected), output))
-            boundaries = [
-                (
-                    id(boundary.operation),
-                    boundary.operation.__bilt_name__,
-                    sorted(boundary.available),
-                    sorted(boundary.required),
-                )
-                for boundary in scope.boundaries
-            ]
-            self._native.merge_scope(namespace, rows, boundaries, sorted(scope.attributes))
+            scope = inspect_indexed_structure(self.contexts[tuple(namespace)], frozenset(supplied), frozenset(required))
+            self._native.merge_indexed_scope(namespace, scope)
 
 
 def _prefix(namespace: tuple[str, ...]) -> str:
     return ".".join((*namespace, "")) if namespace else ""
-
-
-def _source_map(constituents: typing.Iterable[object]) -> dict[int, object]:
-    return {id(constituent): constituent for constituent in constituents}

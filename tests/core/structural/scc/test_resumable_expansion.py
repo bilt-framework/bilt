@@ -3,6 +3,7 @@ import typing
 import pytest
 
 from bilt import Implementation, Interface, equation, field, system
+from bilt._native import NativeLocalScope
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._causalization_block_solver import _expand_structure, _structural_scope
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
@@ -16,8 +17,6 @@ from bilt.core._sub_system import SubSystemConstituent
 
 if typing.TYPE_CHECKING:
     import collections.abc
-
-    from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralScope
 
 
 @system
@@ -67,6 +66,19 @@ def test_expansion_preserves_source_identity_and_prior_snapshot() -> None:
     assert expansion.expand(("child",)) == after
     with pytest.raises(KeyError):
         expansion.expand(("unknown",))
+
+
+def test_expansion_merges_native_scope_without_decoding_duplicate_sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_: object) -> typing.Never:
+        pytest.fail("Expansion must consume native scope evidence directly.")
+
+    monkeypatch.setattr(NativeLocalScope, "snapshot", forbidden)
+    expansion = StructuralExpansion(FullIncidenceGraph([relation, relation]), {"a"}, "b")
+    snapshot = expansion.finish()
+    (row,) = snapshot.constraints
+    assert row.operation is relation
+    assert row.attributes == frozenset({"a", "b"})
+    validate_snapshot(snapshot, expansion.incidence(), required="b")
 
 
 def test_nested_child_remains_unresolved_after_opening_its_parent() -> None:
@@ -158,20 +170,19 @@ def test_absent_target_is_preserved_without_querying_local_graph(output: str) ->
 
 
 def test_nested_queries_only_visit_graphs_containing_the_attribute(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = _structural_scope.inspect_structure
+    original = _structural_scope.inspect_indexed_structure
     queried: list[frozenset[str]] = []
 
     def inspect_present(
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         required: collections.abc.Set[str],
-    ) -> StructuralScope:
+    ) -> NativeLocalScope:
         assert required <= incidence.attribute_nodes.keys()
         queried.append(frozenset(required))
         return original(incidence, available, required)
 
-    monkeypatch.setattr(_expand_structure, "inspect_structure", inspect_present)
-    monkeypatch.setattr(_structural_scope, "inspect_structure", inspect_present)
+    monkeypatch.setattr(_expand_structure, "inspect_indexed_structure", inspect_present)
 
     @equation
     def connection(b: float, inner: Ports) -> bool:

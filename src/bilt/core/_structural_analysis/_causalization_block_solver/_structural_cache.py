@@ -11,10 +11,10 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-    from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralScope
+    from bilt.core._structural_analysis._causalization_block_solver._structural_scope import CachedScope
 
 
-type StructuralCache = dict[tuple[FullIncidenceGraph, frozenset[str], frozenset[str]], StructuralScope]
+type StructuralCache = dict[tuple[FullIncidenceGraph, frozenset[str], frozenset[str]], CachedScope]
 
 
 @dataclasses.dataclass(slots=True)

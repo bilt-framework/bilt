@@ -8,10 +8,12 @@ use super::settlement::{NativeTargetSettlement, Row as SettlementRow};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 type RowSpec = (usize, Vec<usize>, Option<usize>, bool);
 type ChildBoundary = (usize, Vec<usize>, Vec<usize>);
-type Scope = (Vec<usize>, Vec<ChildBoundary>, Vec<usize>);
+pub(super) type Scope = (Vec<usize>, Vec<ChildBoundary>, Vec<usize>);
+type NamedNodes = Vec<(String, usize)>;
 
 enum RowKind {
     Equation,
@@ -19,14 +21,23 @@ enum RowKind {
     Child,
 }
 
-struct Row {
+pub(super) struct Row {
     node: usize,
-    attributes: Vec<usize>,
+    pub(super) attributes: Vec<usize>,
     planning_attributes: Vec<usize>,
     kind: RowKind,
 }
 
-struct Incidence {
+impl Row {
+    pub(super) fn transform_output(&self) -> Option<usize> {
+        match self.kind {
+            RowKind::Transform(output) => Some(output),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct Incidence {
     rows: Vec<Row>,
     // Indexed by the original interleaved node IDs. None identifies a row,
     // Some contains the row indices incident to the attribute.
@@ -34,6 +45,7 @@ struct Incidence {
     attribute_ranks: Vec<Option<usize>>,
     row_indices: Vec<Option<usize>>,
     attribute_count: usize,
+    named_nodes: Option<NamedNodes>,
 }
 
 impl Incidence {
@@ -105,7 +117,37 @@ impl Incidence {
             attribute_ranks,
             row_indices,
             attribute_count,
+            named_nodes: None,
         })
+    }
+
+    fn set_named_nodes(&mut self, nodes: NamedNodes) -> Result<(), &'static str> {
+        if nodes.len() != self.row_indices.len() {
+            return Err("Incidence names must match the node table.");
+        }
+        for row in &self.rows {
+            let (name, source) = &nodes[row.node];
+            if !self.row_indices.get(*source).is_some_and(Option::is_some) {
+                return Err("Incidence source identity must reference a row.");
+            }
+            if matches!(row.kind, RowKind::Child)
+                && row.attributes.iter().any(|&port| {
+                    nodes[port]
+                        .0
+                        .strip_prefix(name)
+                        .and_then(|suffix| suffix.strip_prefix('.'))
+                        .is_none()
+                })
+            {
+                return Err("Incidence child ports must be qualified by their instance name.");
+            }
+        }
+        self.named_nodes = Some(nodes);
+        Ok(())
+    }
+
+    pub(super) fn row(&self, node: usize) -> &Row {
+        &self.rows[self.row_indices[node].expect("scope contains only known rows")]
     }
 
     fn rank_pair(
@@ -312,18 +354,55 @@ impl Incidence {
     }
 }
 
+/// Immutable, reusable scope evidence whose IDs belong to the retained model.
+#[pyclass(frozen, module = "bilt._native")]
+pub(crate) struct NativeLocalScope {
+    topology: Arc<Incidence>,
+    scope: Scope,
+}
+
+#[pymethods]
+impl NativeLocalScope {
+    fn snapshot(&self) -> Scope {
+        self.scope.clone()
+    }
+}
+
+impl NativeLocalScope {
+    pub(super) fn named_parts(&self) -> Option<(&Incidence, &NamedNodes, &Scope)> {
+        Some((
+            &self.topology,
+            self.topology.named_nodes.as_ref()?,
+            &self.scope,
+        ))
+    }
+}
+
 #[pyclass(frozen, module = "bilt._native")]
 pub(crate) struct NativeIncidence {
-    topology: Incidence,
+    topology: Arc<Incidence>,
 }
 
 #[pymethods]
 impl NativeIncidence {
     #[new]
-    fn new(node_count: usize, attributes: Vec<usize>, rows: Vec<RowSpec>) -> PyResult<Self> {
-        let topology =
+    #[pyo3(signature = (node_count, attributes, rows, named_nodes=None))]
+    fn new(
+        node_count: usize,
+        attributes: Vec<usize>,
+        rows: Vec<RowSpec>,
+        named_nodes: Option<NamedNodes>,
+    ) -> PyResult<Self> {
+        let mut topology =
             Incidence::new(node_count, attributes, rows).map_err(PyValueError::new_err)?;
-        Ok(Self { topology })
+        if let Some(nodes) = named_nodes {
+            topology
+                .set_named_nodes(nodes)
+                .map_err(PyValueError::new_err)?;
+        }
+        Ok(Self {
+            topology: Arc::new(topology),
+        })
     }
 
     fn edges(&self) -> Vec<(usize, usize)> {
@@ -399,14 +478,35 @@ impl NativeIncidence {
     }
 
     fn scope(&self, supplied: Vec<usize>, targets: Vec<usize>) -> PyResult<Scope> {
-        if !self.topology.contains_attributes(&supplied)
-            || !self.topology.contains_attributes(&targets)
+        self.query_scope(&supplied, &targets)
+    }
+
+    fn indexed_scope(
+        &self,
+        supplied: Vec<usize>,
+        targets: Vec<usize>,
+    ) -> PyResult<NativeLocalScope> {
+        let mut scope = self.query_scope(&supplied, &targets)?;
+        scope
+            .2
+            .sort_unstable_by_key(|&id| self.topology.attribute_ranks[id]);
+        Ok(NativeLocalScope {
+            topology: Arc::clone(&self.topology),
+            scope,
+        })
+    }
+}
+
+impl NativeIncidence {
+    fn query_scope(&self, supplied: &[usize], targets: &[usize]) -> PyResult<Scope> {
+        if !self.topology.contains_attributes(supplied)
+            || !self.topology.contains_attributes(targets)
         {
             return Err(PyValueError::new_err(
                 "Incidence scope references a non-attribute ID.",
             ));
         }
-        Ok(self.topology.scope(&supplied, &targets))
+        Ok(self.topology.scope(supplied, targets))
     }
 }
 

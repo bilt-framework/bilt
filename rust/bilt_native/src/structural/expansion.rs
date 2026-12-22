@@ -3,13 +3,16 @@
 //! owns the qualified frontier, deduplication, and unresolved boundaries.
 
 use super::expanded_incidence::{ExpandedIncidenceRow, NativeExpandedIncidence, RowDirection};
+use super::NativeLocalScope;
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 type Path = Vec<String>;
 type Query = (Path, Vec<String>, Vec<String>);
+#[cfg(test)]
 type ScopeRow = (usize, Vec<String>, Option<String>);
+#[cfg(test)]
 type ScopeBoundary = (usize, String, Vec<String>, Vec<String>);
 type SnapshotRow = (Path, usize, Vec<String>);
 type SnapshotBoundary = (Path, usize, Vec<String>, Vec<String>);
@@ -29,7 +32,7 @@ struct Context {
 }
 
 struct ExpandedRow {
-    path: Path,
+    context: usize,
     source_id: usize,
     attributes: BTreeSet<String>,
     output: Option<String>,
@@ -65,7 +68,7 @@ pub(crate) struct NativeStructuralExpansion {
     contexts: Vec<Context>,
     context_indices: HashMap<Path, usize>,
     rows: Vec<ExpandedRow>,
-    row_indices: HashMap<(Path, usize), usize>,
+    row_indices: HashMap<(usize, usize), usize>,
     boundaries: BTreeMap<Path, Boundary>,
     pending: Vec<(usize, String)>,
     scheduled: HashSet<(usize, String)>,
@@ -125,59 +128,52 @@ impl NativeStructuralExpansion {
         ))
     }
 
-    /// Merge one Python-inspected scope and schedule newly exposed attributes.
-    fn merge_scope(
-        &mut self,
-        path: Vec<String>,
-        rows: Vec<ScopeRow>,
-        boundaries: Vec<ScopeBoundary>,
-        attributes: Vec<String>,
-    ) -> PyResult<()> {
-        if !self.context_indices.contains_key(&path) {
-            return Err(PyKeyError::new_err(path.join(".")));
-        }
+    /// Merge cached local incidence directly and schedule newly exposed names.
+    fn merge_indexed_scope(&mut self, path: Vec<String>, local: &NativeLocalScope) -> PyResult<()> {
+        let context = *self
+            .context_indices
+            .get(&path)
+            .ok_or_else(|| PyKeyError::new_err(path.join(".")))?;
+        let (incidence, nodes, (rows, boundaries, attributes)) = local
+            .named_parts()
+            .ok_or_else(|| PyValueError::new_err("Local structural scope lacks model names."))?;
         let namespace = prefix(&path);
-        let qualified_attributes = attributes
-            .into_iter()
-            .map(|attribute| format!("{namespace}{attribute}"))
-            .collect::<Vec<_>>();
-        self.add_attributes(qualified_attributes);
+        let qualify = |id: usize| format!("{namespace}{}", nodes[id].0);
+        self.add_attributes(attributes.iter().copied().map(qualify));
 
-        for (source_id, attributes, output) in rows {
-            let key = (path.clone(), source_id);
-            let qualified = attributes
-                .into_iter()
-                .map(|attribute| format!("{namespace}{attribute}"))
-                .collect::<BTreeSet<_>>();
-            if let Some(&index) = self.row_indices.get(&key) {
-                self.rows[index].attributes.extend(qualified);
-            } else {
-                self.row_indices.insert(key, self.rows.len());
-                self.rows.push(ExpandedRow {
-                    path: path.clone(),
-                    source_id,
-                    attributes: qualified,
-                    output: output.map(|output| format!("{namespace}{output}")),
-                });
-            }
-        }
-
-        for (source_id, child_name, available, required) in boundaries {
-            let mut child_path = path.clone();
-            child_path.push(child_name);
-            if self.context_indices.contains_key(&child_path) {
+        for &node in rows {
+            let source_id = nodes[node].1;
+            if self.row_indices.contains_key(&(context, source_id)) {
                 continue;
             }
-            let available = available.into_iter().collect();
-            let required = required.into_iter().collect::<BTreeSet<_>>();
-            self.boundaries
-                .entry(child_path)
-                .and_modify(|previous| previous.required.extend(required.iter().cloned()))
-                .or_insert(Boundary {
-                    source_id,
-                    available,
-                    required,
-                });
+            let row = incidence.row(node);
+            self.row_indices
+                .insert((context, source_id), self.rows.len());
+            self.rows.push(ExpandedRow {
+                context,
+                source_id,
+                attributes: row.attributes.iter().copied().map(qualify).collect(),
+                output: row.transform_output().map(qualify),
+            });
+        }
+
+        for (node, available, required) in boundaries {
+            let (name, source_id) = &nodes[*node];
+            let local_port = |id: &usize| {
+                nodes[*id]
+                    .0
+                    .strip_prefix(name)
+                    .and_then(|suffix| suffix.strip_prefix('.'))
+                    .expect("child ports are validated when indexing the model")
+                    .to_owned()
+            };
+            self.merge_boundary(
+                &path,
+                name,
+                *source_id,
+                available.iter().map(local_port),
+                required.iter().map(local_port),
+            );
         }
         self.query_count += 1;
         Ok(())
@@ -284,7 +280,7 @@ impl NativeStructuralExpansion {
                 .iter()
                 .map(|row| {
                     (
-                        row.path.clone(),
+                        self.contexts[row.context].path.clone(),
                         row.source_id,
                         row.attributes.iter().cloned().collect(),
                     )
@@ -312,6 +308,78 @@ impl NativeStructuralExpansion {
 }
 
 impl NativeStructuralExpansion {
+    fn merge_boundary(
+        &mut self,
+        path: &[String],
+        child_name: &str,
+        source_id: usize,
+        available: impl IntoIterator<Item = String>,
+        required: impl IntoIterator<Item = String>,
+    ) {
+        let mut child_path = path.to_vec();
+        child_path.push(child_name.to_owned());
+        if self.context_indices.contains_key(&child_path) {
+            return;
+        }
+        match self.boundaries.entry(child_path) {
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                entry.get_mut().required.extend(required);
+            }
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(Boundary {
+                    source_id,
+                    available: available.into_iter().collect(),
+                    required: required.into_iter().collect(),
+                });
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn merge_scope(
+        &mut self,
+        path: Vec<String>,
+        rows: Vec<ScopeRow>,
+        boundaries: Vec<ScopeBoundary>,
+        attributes: Vec<String>,
+    ) -> PyResult<()> {
+        let context = *self
+            .context_indices
+            .get(&path)
+            .ok_or_else(|| PyKeyError::new_err(path.join(".")))?;
+        let namespace = prefix(&path);
+        let qualified_attributes = attributes
+            .into_iter()
+            .map(|attribute| format!("{namespace}{attribute}"))
+            .collect::<Vec<_>>();
+        self.add_attributes(qualified_attributes);
+
+        for (source_id, attributes, output) in rows {
+            let key = (context, source_id);
+            let qualified = attributes
+                .into_iter()
+                .map(|attribute| format!("{namespace}{attribute}"))
+                .collect::<BTreeSet<_>>();
+            if let Some(&index) = self.row_indices.get(&key) {
+                self.rows[index].attributes.extend(qualified);
+            } else {
+                self.row_indices.insert(key, self.rows.len());
+                self.rows.push(ExpandedRow {
+                    context,
+                    source_id,
+                    attributes: qualified,
+                    output: output.map(|output| format!("{namespace}{output}")),
+                });
+            }
+        }
+
+        for (source_id, child_name, available, required) in boundaries {
+            self.merge_boundary(&path, &child_name, source_id, available, required);
+        }
+        self.query_count += 1;
+        Ok(())
+    }
+
     fn validate_expand(
         &self,
         path: &[String],

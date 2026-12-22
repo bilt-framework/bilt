@@ -15,19 +15,22 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltUnderconstrainedError,
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
-from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
-    FullIncidenceGraph,
-    IncidenceScope,
-)
+from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import route_cache_scope
 from bilt.core._structural_analysis._causalization_block_solver._structural_cache import (
     get_structural_cache,
     structural_cache_scope,
 )
-from bilt.core._structural_analysis._causalization_block_solver._structural_scope import inspect_structure
+from bilt.core._structural_analysis._causalization_block_solver._structural_scope import (
+    inspect_indexed_structure,
+    inspect_structure,
+)
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
+
+if typing.TYPE_CHECKING:
+    from bilt._native import NativeLocalScope
 
 type Query = tuple[FullIncidenceGraph, frozenset[str], frozenset[str]]
 
@@ -53,12 +56,21 @@ def walks(monkeypatch: pytest.MonkeyPatch) -> list[Query]:
     original = scope_module._scope_nodes  # noqa: SLF001
     queries: list[Query] = []
 
-    def walk(incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]) -> IncidenceScope:
+    def walk(incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]) -> NativeLocalScope:
         queries.append((incidence, supplied, targets))
         return original(incidence, supplied, targets)
 
     monkeypatch.setattr(scope_module, "_scope_nodes", walk)
     return queries
+
+
+def test_indexed_scope_and_inspection_share_one_cached_walk(walks: list[Query]) -> None:
+    incidence = FullIncidenceGraph([relation])
+    with evaluation_batch():
+        native = inspect_indexed_structure(incidence, {"a"}, {"b"})
+        assert inspect_structure(incidence, {"a"}, {"b"}).constraints == (relation,)
+        assert inspect_indexed_structure(incidence, {"a"}, {"b"}) is native
+    assert len(walks) == 1
 
 
 @pytest.mark.parametrize("target", ("b", "missing", "a"))

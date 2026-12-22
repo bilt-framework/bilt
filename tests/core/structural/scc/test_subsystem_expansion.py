@@ -8,6 +8,7 @@ from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
+from bilt.core._structural_analysis._causalization_block_solver import _expand_structure
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltOverconstrainedError,
@@ -15,7 +16,6 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralAnalysis
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.symbolic._domains import Domain
@@ -23,7 +23,7 @@ from bilt.symbolic._domains import Domain
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralScope
+    from bilt._native import NativeLocalScope
 
 
 @system
@@ -243,16 +243,18 @@ def test_each_child_attribute_is_queried_once_per_expansion(monkeypatch: pytest.
 
     implementation = Implementation(Ports, [relation, next_value])
     child = SubSystemConstituent("child", implementation)
-    original = StructuralAnalysis.inspect
+    child_incidence = implementation.structural_analysis().incidence
+    original = _expand_structure.inspect_indexed_structure
     requests: list[frozenset[str]] = []
 
     def inspect(
-        self: StructuralAnalysis, available: collections.abc.Set[str], required: collections.abc.Set[str]
-    ) -> StructuralScope:
-        requests.append(frozenset(required))
-        return original(self, available, required)
+        incidence: FullIncidenceGraph, available: collections.abc.Set[str], required: collections.abc.Set[str]
+    ) -> NativeLocalScope:
+        if incidence is child_incidence:
+            requests.append(frozenset(required))
+        return original(incidence, available, required)
 
-    monkeypatch.setattr(StructuralAnalysis, "inspect", inspect)
+    monkeypatch.setattr(_expand_structure, "inspect_indexed_structure", inspect)
     validate_request_structure(FullIncidenceGraph([child]), {"child.a"}, "child.c")
     assert len(requests) == len(set(requests))
     assert {"b", "c"} <= set().union(*requests)
