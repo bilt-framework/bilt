@@ -423,8 +423,18 @@ tests mathematical support, stopping at the first accepted hint. The
 candidate SCC traversal is deterministic and consumer-first; the order of
 independent components may differ from the former Python graph library.
 These are weights, not structural proofs or restrictions on execution.
-Forward propagation, owner grouping and child-boundary projection remain
-Python orchestration.
+Forward propagation now keeps an indexed request-local state in Rust:
+ordered sweeps preserve source priority, supplied values are never
+reassigned, and directed transforms require every declared input.
+When propagation stalls, Python selects owner groups and classifies the
+native coupled candidates as before. Accepted outputs resume the same
+forward state without re-importing the rows.
+
+Child-boundary projection uses a second indexed query over the chosen
+producer assignments. Rust follows dependencies, stops at child ports,
+and rejects missing, foreign-owner or cyclic-to-output internal routes.
+Python retains qualified names, source rows and the mathematical
+classification policy.
 
 ## Incremental acceptance
 
