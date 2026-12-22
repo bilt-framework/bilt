@@ -41,6 +41,11 @@ def is_child_boundary_probe() -> bool:
     return _child_boundary_probe.get()
 
 
+def settlement_route_policy() -> tuple[bool, int | None]:
+    """Return the traversal controls that can change the outcome of a route query."""
+    return is_child_boundary_probe(), _resolution_budget.get()
+
+
 @contextmanager
 def child_boundary_probe() -> collections.abc.Generator[None]:
     """Defer speculative child search until preference hints have been tried."""
@@ -117,7 +122,7 @@ def _run_settlement(
 ) -> tuple[
     NativeTargetSettlement, collections.abc.Sequence[str], collections.abc.Callable[[int], BiltModelConstituent]
 ]:
-    probe, budget = is_child_boundary_probe(), _resolution_budget.get()
+    probe, budget = settlement_route_policy()
     if isinstance(assignments, LocalCandidate):
         incidence = assignments.incidence
         ordered_names = incidence.planning_names

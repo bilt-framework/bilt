@@ -76,10 +76,12 @@ planning uses the original constructor-supplied inputs, so calculated ports
 cannot turn a well-constrained model into an overconstrained one.
 
 Use `with evaluation_batch():` from `bilt` around a group of related
-evaluations to reuse structural inspections across output requests and model
-instances. The Python backend can also reuse compiled code for the same
-lowered equation within the batch. Each callable gets its own runtime
-bindings. The outermost batch releases both caches on exit.
+evaluations to reuse structural inspections and child route queries across
+output requests and model instances. A rejected formulation expires cached
+route answers so later requests can search again. The Python backend can
+also reuse compiled code for the same lowered equation within the batch.
+Each callable gets its own runtime bindings. The outermost batch releases
+its caches on exit.
 
 SCC validates simultaneous constraints in the relevant scope. Two equations
 that independently determine the same unknown from supplied values can therefore

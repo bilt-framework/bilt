@@ -38,6 +38,7 @@ from bilt.core._structural_analysis._causalization_block_solver._settle_assignme
     DeferredChildBoundaryError,
     child_boundary_probe,
     is_child_boundary_probe,
+    settlement_route_policy,
 )
 from bilt.core._structural_analysis._causalization_block_solver._structural_cache import structural_cache_scope
 from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralAnalysis
@@ -361,6 +362,7 @@ class CausalizationStructuralAnalyzer:
             # before abandoning this assignment.
             return True
         self._failures[step] = failure
+        invalidate_route_cache()
         return False
 
     def required_inputs_for_target(
@@ -368,9 +370,9 @@ class CausalizationStructuralAnalyzer:
         available: set[str],
         output: str,
     ) -> frozenset[str] | None:
-        """Reuse an execution-route query within the current nested analysis."""
+        """Reuse a route query under the current supplied inputs and traversal policy."""
         with symbolic_compiler_scope(), structural_cache_scope(), route_cache_scope() as cache:
-            key = self, frozenset(available), output
+            key = self, frozenset(available), output, settlement_route_policy()
             if key not in cache:
                 cache[key] = self._required_inputs_for_target(available, output)
             return cache[key]

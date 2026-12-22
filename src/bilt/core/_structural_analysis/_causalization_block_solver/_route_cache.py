@@ -1,42 +1,54 @@
-"""Reuse execution-route queries within one nested analysis call."""
+"""Reuse child-route queries within an analysis or evaluation batch."""
 
 __all__ = ["invalidate_route_cache", "route_cache_scope"]
 
 import contextlib
 import contextvars
+import dataclasses
 import typing
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
 
-type RouteCache = dict[tuple[object, frozenset[str], str], frozenset[str] | None]
+type RouteCache = dict[tuple[object, frozenset[str], str, tuple[bool, int | None]], frozenset[str] | None]
 
-_cache: contextvars.ContextVar[RouteCache | None] = contextvars.ContextVar("bilt_route_cache", default=None)
+
+@dataclasses.dataclass(slots=True)
+class _Scope:
+    cache: RouteCache | None
+    generation: object
+
+
+_generation = object()
+_scope: contextvars.ContextVar[_Scope | None] = contextvars.ContextVar("bilt_route_cache", default=None)
 
 
 @contextlib.contextmanager
 def route_cache_scope() -> collections.abc.Generator[RouteCache]:
-    """Share a cache with nested calls and discard it after the outermost call.
-
-    Standalone route queries also establish a temporary scope. No entries survive
-    into a later top-level analysis, even within the same EvaluationContext.
-    """
-    existing = _cache.get()
-    if existing is not None:
-        yield existing
+    """Share route answers until the outermost route scope exits."""
+    generation = _generation
+    scope = _scope.get()
+    if scope is not None and scope.cache is not None:
+        if scope.generation is not generation:
+            # An in-flight query can finish writing to the old dictionary.
+            # A query in the new generation will only consult the new one.
+            scope.cache = {}
+            scope.generation = generation
+        yield scope.cache
         return
 
     cache: RouteCache = {}
-    token = _cache.set(cache)
+    scope = _Scope(cache, generation)
+    token = _scope.set(scope)
     try:
         yield cache
     finally:
-        _cache.reset(token)
+        scope.cache = None
+        _scope.reset(token)
 
 
 def invalidate_route_cache() -> None:
-    """Discard every route answer when realisation may change failure knowledge."""
-    cache = _cache.get()
-    if cache is not None:
-        cache.clear()
+    """Expire routes in every scope that may depend on a rejected formulation."""
+    global _generation  # noqa: PLW0603 - analysers can outlive individual contexts
+    _generation = object()
