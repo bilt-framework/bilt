@@ -75,6 +75,12 @@ only the ports required by a structurally valid execution plan. Structural
 planning uses the original constructor-supplied inputs, so calculated ports
 cannot turn a well-constrained model into an overconstrained one.
 
+Use `with evaluation_batch():` from `bilt` around a group of related
+evaluations to reuse structural inspections across output requests and model
+instances. Each inspection is keyed by model incidence, supplied inputs and
+requested ports. The outermost batch releases its inspection cache on exit.
+Each evaluation uses its own inputs, tensor domains and backend selection.
+
 SCC validates simultaneous constraints in the relevant scope. Two equations
 that independently determine the same unknown from supplied values can therefore
 be rejected as overconstrained rather than treated as alternative routes. A

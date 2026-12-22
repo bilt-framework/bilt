@@ -1,8 +1,9 @@
 import typing
+from contextvars import copy_context
 
 import pytest
 
-from bilt import Implementation, Interface, equation, field, system, transform
+from bilt import Implementation, Interface, equation, evaluation_batch, field, system, transform
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
@@ -141,6 +142,53 @@ def test_inspection_exception_is_not_cached(monkeypatch: pytest.MonkeyPatch, wal
         first = inspect_structure(incidence, {"a"}, {"b"})
         assert inspect_structure(incidence, {"a"}, {"b"}) is first
     assert len(walks) == 1
+
+
+def test_batch_reuses_child_inspections_across_public_evaluations(walks: list[Query]) -> None:
+    @system
+    class Parent(metaclass=Interface):
+        child: Ports = field()
+        first: float = field()
+        second: float = field()
+
+    @equation
+    def first(first: float, child: Ports) -> bool:
+        return first == child.b
+
+    @equation
+    def second(second: float, child: Ports) -> bool:
+        return second == child.b + 1.0
+
+    child = Implementation(Ports, [relation])
+    parent = Implementation(Parent, [first, second], internal_implementations={"child": child})
+    child_incidence = child.structural_analysis().incidence
+    expected_first, expected_second = 6.0, 9.0
+    with evaluation_batch():
+        assert parent.evaluate({"child.a": 3.0}, "first", PYTHON_BACKEND) == expected_first
+        first_walks = {query for query in walks if query[0] is child_incidence}
+        assert first_walks
+        walks.clear()
+        with evaluation_batch():
+            assert parent.evaluate({"child.a": 4.0}, "second", PYTHON_BACKEND) == expected_second
+        assert first_walks.isdisjoint(walks)
+    assert get_structural_cache() is None
+
+
+def test_batch_releases_cache_on_error_even_in_copied_context() -> None:
+    inherited = copy_context()
+
+    def abort() -> typing.Never:
+        nonlocal inherited
+        with evaluation_batch():
+            inherited = copy_context()
+            assert inherited.run(get_structural_cache) is not None
+            message = "batch failed"
+            raise RuntimeError(message)
+
+    with pytest.raises(RuntimeError, match="batch failed"):
+        abort()
+    assert get_structural_cache() is None
+    assert inherited.run(get_structural_cache) is None
 
 
 def _shared_parent() -> tuple[CausalizationStructuralAnalyzer, Implementation]:
