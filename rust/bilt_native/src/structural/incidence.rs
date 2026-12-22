@@ -4,6 +4,7 @@
 
 use super::candidates::NativeMatchingGraph;
 use super::matching::decompose_incidence;
+use super::settlement::{NativeTargetSettlement, Row as SettlementRow};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
@@ -21,6 +22,7 @@ enum RowKind {
 struct Row {
     node: usize,
     attributes: Vec<usize>,
+    planning_attributes: Vec<usize>,
     kind: RowKind,
 }
 
@@ -29,6 +31,9 @@ struct Incidence {
     // Indexed by the original interleaved node IDs. None identifies a row,
     // Some contains the row indices incident to the attribute.
     attribute_rows: Vec<Option<Vec<usize>>>,
+    attribute_ranks: Vec<Option<usize>>,
+    row_indices: Vec<Option<usize>>,
+    attribute_count: usize,
 }
 
 impl Incidence {
@@ -40,20 +45,24 @@ impl Incidence {
         if attributes.len().checked_add(specs.len()) != Some(node_count) {
             return Err("Incidence node count does not match attribute and row tables.");
         }
+        let attribute_count = attributes.len();
         let mut attribute_rows = vec![None; node_count];
-        for id in attributes {
+        let mut attribute_ranks = vec![None; node_count];
+        for (rank, id) in attributes.into_iter().enumerate() {
             let entry = attribute_rows
                 .get_mut(id)
                 .ok_or("Invalid incidence attribute ID.")?;
             if entry.replace(Vec::new()).is_some() {
                 return Err("Duplicate incidence attribute ID.");
             }
+            attribute_ranks[id] = Some(rank);
         }
         let mut occupied = attribute_rows
             .iter()
             .map(Option::is_some)
             .collect::<Vec<_>>();
         let mut seen_on_row = vec![usize::MAX; node_count];
+        let mut row_indices = vec![None; node_count];
         let mut rows = Vec::with_capacity(specs.len());
         for (node, attributes, output, child) in specs {
             let flag = occupied.get_mut(node).ok_or("Invalid incidence row ID.")?;
@@ -77,16 +86,83 @@ impl Incidence {
                 }
                 incident.push(index);
             }
+            let mut planning_attributes: Vec<_> = attributes
+                .iter()
+                .map(|&attribute| attribute_ranks[attribute].expect("validated attribute ID"))
+                .collect();
+            planning_attributes.sort_unstable();
+            row_indices[node] = Some(index);
             rows.push(Row {
                 node,
                 attributes,
+                planning_attributes,
                 kind,
             });
         }
         Ok(Self {
             rows,
             attribute_rows,
+            attribute_ranks,
+            row_indices,
+            attribute_count,
         })
+    }
+
+    fn rank_pair(
+        &self,
+        graph: &NativeMatchingGraph,
+        first: usize,
+        second: usize,
+    ) -> Option<(usize, usize)> {
+        let first = graph.payload(first)?.0;
+        let second = graph.payload(second)?.0;
+        let rank = |node| self.attribute_ranks.get(node).copied().flatten();
+        let is_row = |node| self.row_indices.get(node).is_some_and(Option::is_some);
+        match (rank(first), rank(second)) {
+            (Some(attribute), None) if is_row(second) => Some((attribute, second)),
+            (None, Some(attribute)) if is_row(first) => Some((attribute, first)),
+            _ => None,
+        }
+    }
+
+    fn settlement_rows(
+        &self,
+        assignments: Vec<(usize, usize)>,
+        self_reading: &[usize],
+    ) -> Result<Vec<Option<SettlementRow>>, &'static str> {
+        let mut rows = vec![None; self.attribute_count];
+        for (output, source) in assignments {
+            let index = self
+                .row_indices
+                .get(source)
+                .copied()
+                .flatten()
+                .ok_or("Settlement candidate references an unknown source row.")?;
+            let row = &self.rows[index];
+            if row.planning_attributes.binary_search(&output).is_err()
+                || matches!(row.kind, RowKind::Transform(id) if self.attribute_ranks[id] != Some(output))
+            {
+                return Err("Settlement candidate has an invalid output for its source row.");
+            }
+            let spec = match row.kind {
+                RowKind::Child => (source, Vec::new(), row.planning_attributes.clone(), true),
+                _ => {
+                    let include_output =
+                        matches!(row.kind, RowKind::Transform(_)) && self_reading.contains(&source);
+                    let dependencies = row
+                        .planning_attributes
+                        .iter()
+                        .copied()
+                        .filter(|&id| include_output || id != output)
+                        .collect();
+                    (source, dependencies, Vec::new(), false)
+                }
+            };
+            if rows[output].replace(spec).is_some() {
+                return Err("Settlement candidate has duplicate outputs.");
+            }
+        }
+        Ok(rows)
     }
 
     fn contains_attributes(&self, ids: &[usize]) -> bool {
@@ -289,6 +365,39 @@ impl NativeIncidence {
         Ok(self.topology.candidates(&supplied, &self_reading))
     }
 
+    fn rank_matching(
+        &self,
+        graph: &NativeMatchingGraph,
+        pairs: Vec<(usize, usize)>,
+    ) -> PyResult<Vec<(usize, usize)>> {
+        pairs
+            .into_iter()
+            .map(|(first, second)| {
+                self.topology
+                    .rank_pair(graph, first, second)
+                    .ok_or_else(|| {
+                        PyValueError::new_err("Matching candidate has invalid local endpoints.")
+                    })
+            })
+            .collect()
+    }
+
+    fn settle_matching(
+        &self,
+        assignments: Vec<(usize, usize)>,
+        available: Vec<usize>,
+        targets: Vec<usize>,
+        preferred: Vec<(usize, Vec<usize>)>,
+        self_reading: Vec<usize>,
+        options: (bool, Option<usize>),
+    ) -> PyResult<NativeTargetSettlement> {
+        let rows = self
+            .topology
+            .settlement_rows(assignments, &self_reading)
+            .map_err(PyValueError::new_err)?;
+        NativeTargetSettlement::new(rows, available, targets, preferred, options.0, options.1)
+    }
+
     fn scope(&self, supplied: Vec<usize>, targets: Vec<usize>) -> PyResult<Scope> {
         if !self.topology.contains_attributes(&supplied)
             || !self.topology.contains_attributes(&targets)
@@ -304,6 +413,41 @@ impl NativeIncidence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranks_matching_rows_for_settlement_without_changing_graph_ids() {
+        let incidence = Incidence::new(
+            6,
+            vec![5, 2, 1, 4],
+            vec![
+                (0, vec![2, 1], Some(1), false),
+                (3, vec![1, 4, 5], None, true),
+            ],
+        )
+        .unwrap();
+        let graph = incidence.candidates(&[], &[0]);
+        let child_candidate = graph
+            .payloads()
+            .into_iter()
+            .find(|&(_, source, output)| source == 3 && output == Some(4))
+            .unwrap()
+            .0;
+        let transform = incidence.rank_pair(&graph, 1, 0).unwrap();
+        let child = incidence.rank_pair(&graph, child_candidate, 4).unwrap();
+        assert_eq!((transform, child), ((2, 0), (3, 3)));
+        let rows = incidence
+            .settlement_rows(vec![transform, child], &[0])
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                None,
+                None,
+                Some((0, vec![1, 2], vec![], false)),
+                Some((3, vec![], vec![0, 2, 3], true))
+            ],
+        );
+    }
 
     #[test]
     fn local_candidates_respect_transform_direction_child_ports_and_ready_weights() {

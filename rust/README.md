@@ -29,6 +29,8 @@ PR 24 shares the finalized qualified incidence between structural validation
 and expanded execution matching.
 PR 25 proves target coupling from that same finalized incidence and reuses
 each proof for local and qualified support checks.
+PR 28 carries ordinary matching candidates through settlement and block
+ordering using the native model's attribute and source-row IDs.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -278,11 +280,11 @@ implementations.
 Candidate matching and retry policy remain Python orchestration around native
 matching. The native settlement state machine owns request-local dependency
 traversal and child-boundary policy; Python resolves recursive child routes and
-validates mathematical structure through resumable requests. Once a candidate
-has settled its producer assignments, both local and expanded planners pass a
-single indexed row table, supplied attributes, and requested targets into the native planner.
-The Python sidecar retains the exact step and name objects; producer IDs
-follow lexical name order while non-producers are interned on demand.
+validates mathematical structure through resumable requests. Local matching
+converts graph endpoints to immutable model source IDs and dense attribute
+ranks once per candidate. The ranks follow lexical name order and are reused
+by settlement and block planning. The expanded planner passes an indexed
+table into the same block-planning algorithm.
 
 Rust selects the dependency closure, terminating at supplied attributes
 even if a candidate producer exists for them. It returns the first missing
@@ -302,12 +304,11 @@ coupled blocks in the same producer-first order; if multiple expanded
 blocks are unsupported, the first reported rejection may therefore differ
 from the former SCC-discovery order. Candidate acceptability is unchanged.
 
-This is not yet native incidence ownership or native matching/search:
-the entire settled row table is marshalled for each plan, including
-unselected candidates. Measure the transfer and end-to-end nested search,
-particularly small graphs and sparse target closures, before widening the
-boundary. The next migration should reuse the structural representation
-across candidate queries rather than port a second matching algorithm.
+Local block planning consumes the settlement engine's dependency IDs directly
+and returns ordered source identifiers. Python decodes only the requested
+blocks and maps missing producers back to their names. A successful local
+candidate can seed a later target with the same supplied inputs using its
+small assignment table.
 
 ## Native incidence ownership
 
@@ -338,8 +339,7 @@ PR 17 replaces it with a request-local native candidate graph. Request-local
 scope-result caches are unchanged; no route or numerical data enters the
 persistent topology. Qualified expansion state is request-local native state;
 Python still orchestrates candidate queries, opens child implementations, and
-maps source identities. Dependency row transfer remains a separate native
-planning boundary.
+maps source identities.
 
 ## Native structural decomposition
 

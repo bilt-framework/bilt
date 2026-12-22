@@ -1,12 +1,14 @@
 //! Request-local producer dependency settlement.
 
+use super::dependency_plan;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet};
 
-type Row = (usize, Vec<usize>, Vec<usize>, bool);
+pub(super) type Row = (usize, Vec<usize>, Vec<usize>, bool);
 type RouteRequest = (String, usize, Vec<usize>, String);
 type SettledStep = (usize, usize, Vec<usize>, Option<Vec<usize>>);
+type PlannedBlock = (Vec<(usize, usize, Option<Vec<usize>>)>, bool);
 
 #[derive(Clone)]
 enum ChildPhase {
@@ -71,7 +73,7 @@ pub(crate) struct NativeTargetSettlement {
 impl NativeTargetSettlement {
     #[new]
     #[pyo3(signature = (rows, available, targets, preferred, defer_child_boundary=false, resolution_budget=None))]
-    fn new(
+    pub(super) fn new(
         rows: Vec<Option<Row>>,
         available: Vec<usize>,
         targets: Vec<usize>,
@@ -441,6 +443,29 @@ impl NativeTargetSettlement {
             .collect();
         rejected.sort_unstable();
         (steps, rejected)
+    }
+
+    fn ordered_blocks(&self) -> (Vec<PlannedBlock>, Option<usize>) {
+        let mut dependencies = vec![None; self.rows.len()];
+        for (&output, (_, _, consumed, _)) in &self.steps {
+            dependencies[output] = Some(consumed.clone());
+        }
+        let supplied: Vec<_> = self.available.iter().copied().collect();
+        let (blocks, missing) = dependency_plan(&dependencies, &supplied, &self.targets);
+        let blocks = blocks
+            .into_iter()
+            .map(|(members, cyclic)| {
+                let steps = members
+                    .into_iter()
+                    .map(|output| {
+                        let (_, operation, _, child_inputs) = &self.steps[&output];
+                        (output, *operation, child_inputs.clone())
+                    })
+                    .collect();
+                (steps, cyclic)
+            })
+            .collect();
+        (blocks, missing)
     }
 
     fn resolution_entries(&self) -> usize {

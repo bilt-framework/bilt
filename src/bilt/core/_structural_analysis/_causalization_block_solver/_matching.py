@@ -3,6 +3,7 @@
 __all__ = ["MatchingGraph", "build_matching_graph", "find_matching", "prefer_producers"]
 
 import typing
+from collections.abc import Mapping
 
 from bilt._native import NativeMatchingGraph
 from bilt.core._structural_analysis._plan import PlanStep
@@ -17,12 +18,38 @@ if typing.TYPE_CHECKING:
 type Payload = str | BiltModelConstituent | PlanStep | ExpandedConstraint
 
 
+class LocalCandidate(Mapping[str, "BiltModelConstituent"]):
+    """Selected model row IDs keyed by the native planner's attribute ranks."""
+
+    def __init__(self, incidence: FullIncidenceGraph, pairs: list[tuple[int, int]]) -> None:
+        self.incidence = incidence
+        self._rows = dict(pairs)
+
+    def __getitem__(self, name: str) -> BiltModelConstituent:
+        return self.incidence.constituent(self._rows[self.incidence.planning_ids[name]])
+
+    def __iter__(self) -> collections.abc.Iterator[str]:
+        return (self.incidence.planning_names[rank] for rank in self._rows)
+
+    def __len__(self) -> int:
+        return len(self._rows)
+
+    def pairs(self) -> list[tuple[int, int]]:
+        return list(self._rows.items())
+
+
 class MatchingGraph:
     """Request-local Rust candidate topology; immutable Python source lookup."""
 
-    def __init__(self, native: NativeMatchingGraph, payloads: dict[int, Payload]) -> None:
+    def __init__(
+        self,
+        native: NativeMatchingGraph,
+        payloads: dict[int, Payload],
+        incidence: FullIncidenceGraph | None = None,
+    ) -> None:
         self.native = native
         self._payloads = payloads
+        self.incidence = incidence
 
     @classmethod
     def from_table(cls, payloads: list[Payload], edges: list[tuple[int, int, int]]) -> MatchingGraph:
@@ -47,7 +74,7 @@ class MatchingGraph:
         return self.native.degree(node)
 
     def copy(self) -> MatchingGraph:
-        return MatchingGraph(self.native.copy(), self._payloads)
+        return MatchingGraph(self.native.copy(), self._payloads, self.incidence)
 
     def remove_edge(self, first: int, second: int) -> None:
         self.native.remove_edges([(first, second)])
@@ -75,7 +102,7 @@ def build_matching_graph(
             if output is None
             else PlanStep(operation=incidence.constituent(source), output=incidence.attribute(output))
         )
-    return MatchingGraph(native, payloads)
+    return MatchingGraph(native, payloads, incidence)
 
 
 def prefer_producers(graph: MatchingGraph, producers: dict[str, ExpandedConstraint]) -> None:

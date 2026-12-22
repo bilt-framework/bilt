@@ -5,11 +5,9 @@ __all__ = ["plan_blocks", "plan_blocks_many"]
 import typing
 
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
-from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import (
-    settle_assignments,
-    settle_assignments_many,
+    settled_blocks,
 )
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._plan import PlanBlock
@@ -19,8 +17,10 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend import Backend
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
-    from bilt.core._structural_analysis._plan import PlanStep
+    from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import (
+        PlannedBlocks,
+        PreferredChildBoundaries,
+    )
 
 
 def plan_blocks(  # noqa: PLR0913
@@ -40,14 +40,14 @@ def plan_blocks(  # noqa: PLR0913
         msg = f"No candidate producer for {output!r}."
         raise BiltExecutionPlanError(msg)
 
-    settled, _ = settle_assignments(
+    result = settled_blocks(
         assignments,
         available,
         backend,
-        target=output,
+        targets=(output,),
         preferred_boundaries=preferred_boundaries,
     )
-    return _plan_settled_blocks(settled, available, (output,), joint=False, allow_nonlinear=allow_nonlinear)
+    return _plan_settled_blocks(result, joint=False, allow_nonlinear=allow_nonlinear)
 
 
 def plan_blocks_many(
@@ -63,21 +63,17 @@ def plan_blocks_many(
         msg = f"No candidate producer for multi-output targets {targets!r}."
         raise BiltExecutionPlanError(msg)
 
-    settled, _ = settle_assignments_many(assignments, available, backend, targets=targets)
-    return _plan_settled_blocks(settled, available, targets, joint=True)
+    result = settled_blocks(assignments, available, backend, targets=targets)
+    return _plan_settled_blocks(result, joint=True)
 
 
 def _plan_settled_blocks(
-    settled: tuple[PlanStep, ...],
-    available: set[str],
-    targets: tuple[str, ...],
+    result: PlannedBlocks | str,
     *,
     joint: bool,
     allow_nonlinear: bool = False,
 ) -> tuple[PlanBlock, ...]:
-    """Select the dependency closure and validate its ordered execution blocks."""
-    by_output = {step.output: step for step in settled}
-    result = dependency_blocks(by_output, available, targets, lambda step: step.consumed)
+    """Validate the ordered execution blocks returned by native planning."""
     if isinstance(result, str):
         route = "joint execution" if joint else "execution"
         msg = f"No supported {route} route for {result!r}."

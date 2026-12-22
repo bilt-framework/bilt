@@ -259,7 +259,7 @@ def instrument(
     if solver == "scc":
         stack.enter_context(scc_settlement.native_resolution_budget(resolution_budget))
         for owner, name, label in (
-            (scc_planning, "settle_assignments", "settlement_calls"),
+            (scc_planning, "settled_blocks", "settlement_calls"),
             (scc, "realize_plan", "realisation_attempts"),
             (scc_expanded_search, "realize_qualified_plan", "realisation_attempts"),
             (scc, "validate_request_structure", "structural_validation_calls"),

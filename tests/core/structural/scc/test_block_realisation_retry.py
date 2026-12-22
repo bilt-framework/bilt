@@ -211,7 +211,7 @@ def test_surplus_assignments_do_not_recompile_the_same_rejected_block(monkeypatc
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
         *,
         output: str | None,
-    ) -> collections.abc.Iterator[dict[str, BiltModelConstituent]]:
+    ) -> collections.abc.Iterator[collections.abc.Mapping[str, BiltModelConstituent]]:
         for candidate in original(graph, failures, output=output):
             candidates.append(candidate)
             yield candidate

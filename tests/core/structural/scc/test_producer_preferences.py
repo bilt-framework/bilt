@@ -147,7 +147,7 @@ def test_nested_series_uses_first_candidates_in_each_query(
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
         *,
         output: str | None,
-    ) -> collections.abc.Iterator[dict[str, BiltModelConstituent]]:
+    ) -> collections.abc.Iterator[collections.abc.Mapping[str, BiltModelConstituent]]:
         candidates = original(graph, failures, output=output)
         first = next(candidates, None)
         if first is not None:
