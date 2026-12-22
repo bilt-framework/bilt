@@ -18,7 +18,7 @@ pub(crate) use coupling::coupled_components;
 pub(crate) use expanded_incidence::NativeExpandedIncidence;
 pub(crate) use expansion::NativeStructuralExpansion;
 pub(crate) use forward_producers::{project_child_boundaries, NativeForwardProducers};
-pub(crate) use incidence::{NativeIncidence, NativeLocalScope};
+pub(crate) use incidence::{NativeIncidence, NativeLocalScope, NativeScopeCache};
 pub(crate) use matching::decompose_incidence;
 pub(crate) use producer_hints::NativeProducerHints;
 pub(crate) use settlement::NativeTargetSettlement;

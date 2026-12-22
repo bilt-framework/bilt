@@ -11,7 +11,7 @@ from bilt.core._transform import BasicTransform
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativeLocalScope
+    from bilt._native import NativeLocalScope, NativeScopeCache
     from bilt.core._model_constituent import BiltModelConstituent
 
 
@@ -73,9 +73,12 @@ class FullIncidenceGraph:
     def attribute(self, node: int) -> str:
         return typing.cast("str", self._payloads[node])
 
-    def scope_nodes(self, supplied: frozenset[str], targets: frozenset[str]) -> NativeLocalScope:
+    def scope_nodes(
+        self, supplied: frozenset[str], targets: frozenset[str], cache: NativeScopeCache | None
+    ) -> NativeLocalScope:
         """One native query; unknown external names remain in the caller's boundary."""
         return self.native.indexed_scope(
             [self.attribute_nodes[name] for name in supplied if name in self.attribute_nodes],
             [self.attribute_nodes[name] for name in targets if name in self.attribute_nodes],
+            cache,
         )
