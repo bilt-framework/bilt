@@ -21,6 +21,7 @@ from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
+from bilt.core._structural_analysis._causalization_block_solver import _coupling as coupling
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.errors import BiltLinearSolveError
@@ -31,6 +32,7 @@ if typing.TYPE_CHECKING:
     import ast
 
     from bilt._backend import Backend, BackendCallable
+    from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
 
 Length = typing.Annotated[Quantity, LENGTH]
 
@@ -77,9 +79,18 @@ def test_parent_feedback_and_child_balance_form_one_scalar_solve(
         msg = "Cross-boundary coupling must use the qualified planner."
         raise AssertionError(msg)
 
+    proof = coupling.coupled_ancestors
+    targets = []
+
+    def counted_proof(structure: ValidatedStructure, target: str) -> tuple[coupling.CoupledAssignment, ...]:
+        targets.append(target)
+        return proof(structure, target)
+
+    monkeypatch.setattr(coupling, "coupled_ancestors", counted_proof)
     monkeypatch.setattr(solver, "preferred_child_boundaries", unexpected_local_search)
     result = _crossing(reverse=reverse).evaluate({"inner.p": 10.0, "q": 2.0}, output, backend)
     assert result == pytest.approx(expected)
+    assert targets == [output]
 
 
 def test_parent_transform_can_supply_a_block_input_and_consume_its_result(backend: Backend) -> None:

@@ -1,9 +1,11 @@
 //! The definitive topology of a completed qualified expansion.
 
+use super::coupling::{coupling, Component};
 use super::matching::{decompose_dense, Partition};
 use super::NativeMatchingGraph;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use std::borrow::Cow;
 
 pub(super) struct ExpandedIncidenceRow {
     pub(super) attributes: Vec<usize>,
@@ -34,6 +36,55 @@ impl NativeExpandedIncidence {
             partition,
         }
     }
+
+    fn well_determined(&self) -> (&[usize], &[usize]) {
+        let well = &self.partition.1;
+        well.split_at(well.partition_point(|&id| id < self.attributes.len()))
+    }
+
+    /// Project the complete closed square region with all transform inputs
+    /// intact. Map the proof back to full incidence IDs for the caller.
+    fn prove_coupling(&self, target: usize) -> Option<Vec<Component>> {
+        let (attributes, rows) = self.well_determined();
+        if attributes.len() < 2 || attributes.len() != rows.len() {
+            return None;
+        }
+        let dense = attributes.len() == self.attributes.len();
+        let compact = |id| {
+            if dense {
+                Some(id)
+            } else {
+                attributes.binary_search(&id).ok()
+            }
+        };
+        let target = compact(target)?;
+        let mut region = Vec::with_capacity(rows.len());
+        for &row in rows {
+            let row = &self.rows[row - self.attributes.len()];
+            let direction = match row.direction {
+                RowDirection::Equation => None,
+                RowDirection::Transform(output) => Some(compact(output?)?),
+            };
+            let dependencies = if dense {
+                Cow::Borrowed(row.attributes.as_slice())
+            } else {
+                Cow::Owned(
+                    row.attributes
+                        .iter()
+                        .map(|&id| compact(id))
+                        .collect::<Option<Vec<_>>>()?,
+                )
+            };
+            region.push((dependencies, direction));
+        }
+
+        let mut blocks = coupling(&region, target);
+        for (attribute, row) in blocks.iter_mut().flatten() {
+            *attribute = attributes[*attribute];
+            *row = rows[*row] - self.attributes.len();
+        }
+        Some(blocks)
+    }
 }
 
 #[pymethods]
@@ -46,28 +97,45 @@ impl NativeExpandedIncidence {
         self.partition.clone()
     }
 
+    /// Return target ancestors with their qualified names and source-row
+    /// offsets in the full expansion snapshot.
+    fn coupled_ancestors(&self, target: &str) -> Vec<Vec<(String, usize)>> {
+        self.attributes
+            .binary_search_by(|name| name.as_str().cmp(target))
+            .ok()
+            .and_then(|target| self.prove_coupling(target))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|block| {
+                block
+                    .into_iter()
+                    .map(|(attribute, row)| (self.attributes[attribute].clone(), row))
+                    .collect()
+            })
+            .collect()
+    }
+
     /// Compact the well-determined region, preserving attribute and source
     /// order and the previous candidate edge insertion order.
     pub(super) fn matching_graph(&self) -> PyResult<(NativeMatchingGraph, Vec<String>)> {
-        let well = &self.partition.1;
-        if well.len() >= u32::MAX as usize {
+        let (attributes, rows) = self.well_determined();
+        let well_count = attributes.len() + rows.len();
+        if well_count >= u32::MAX as usize {
             return Err(PyValueError::new_err(
                 "Matching node count exceeds index capacity.",
             ));
         }
         let attribute_count = self.attributes.len();
-        let split = well.partition_point(|&id| id < attribute_count);
-        let (attributes, rows) = well.split_at(split);
         let mut candidate_ids = vec![None; attribute_count];
         let mut names = Vec::with_capacity(attributes.len());
         for (candidate, &attribute) in attributes.iter().enumerate() {
             candidate_ids[attribute] = Some(candidate);
             names.push(self.attributes[attribute].clone());
         }
-        let mut graph = NativeMatchingGraph::empty(well.len());
+        let mut graph = NativeMatchingGraph::empty(well_count);
         for (index, &row_id) in rows.iter().enumerate() {
             let row = &self.rows[row_id - attribute_count];
-            let node = split + index;
+            let node = attributes.len() + index;
             let candidates = match &row.direction {
                 RowDirection::Equation => row.attributes.as_slice(),
                 RowDirection::Transform(output) => output.as_slice(),
@@ -79,5 +147,41 @@ impl NativeExpandedIncidence {
             }
         }
         Ok((graph, names))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projects_rectangular_coupling_back_to_original_rows() {
+        let mut incidence = NativeExpandedIncidence::new(
+            ["a", "b", "c", "d"].map(String::from).to_vec(),
+            vec![
+                ExpandedIncidenceRow {
+                    attributes: vec![0, 3],
+                    direction: RowDirection::Equation,
+                },
+                ExpandedIncidenceRow {
+                    attributes: vec![1, 2],
+                    direction: RowDirection::Transform(Some(1)),
+                },
+                ExpandedIncidenceRow {
+                    attributes: vec![1, 2],
+                    direction: RowDirection::Transform(Some(2)),
+                },
+            ],
+        );
+        assert_eq!(
+            incidence.prove_coupling(1),
+            Some(vec![vec![(1, 1), (2, 2)]])
+        );
+        assert!(incidence.prove_coupling(0).is_none());
+
+        // Exercise the defensive check on a projected region with an
+        // external dependency whose producer was omitted.
+        incidence.rows[1].attributes.insert(0, 0);
+        assert!(incidence.prove_coupling(1).is_none());
     }
 }

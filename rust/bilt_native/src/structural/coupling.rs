@@ -6,7 +6,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 type Row = (Vec<usize>, Option<usize>);
-type Component = Vec<(usize, usize)>;
+pub(super) type Component = Vec<(usize, usize)>;
 
 /// Rows list all unknown dependencies and optionally a forced transform
 /// output. Return only multi-variable coupled ancestors of the target,
@@ -33,13 +33,16 @@ fn validate_region(rows: &[Row], target: usize) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn coupling(rows: &[Row], target: usize) -> Vec<Component> {
+pub(super) fn coupling(
+    rows: &[(impl AsRef<[usize]>, Option<usize>)],
+    target: usize,
+) -> Vec<Component> {
     let candidates: Vec<&[usize]> = rows
         .iter()
         .map(|(dependencies, direction)| {
             direction
                 .as_ref()
-                .map_or(dependencies.as_slice(), std::slice::from_ref)
+                .map_or(dependencies.as_ref(), std::slice::from_ref)
         })
         .collect();
     let Some(assigned) = perfect_square_matching(&candidates) else {
@@ -52,6 +55,7 @@ fn coupling(rows: &[Row], target: usize) -> Vec<Component> {
             Some(
                 rows[row]
                     .0
+                    .as_ref()
                     .iter()
                     .copied()
                     .filter(|&consumed| consumed != attribute)

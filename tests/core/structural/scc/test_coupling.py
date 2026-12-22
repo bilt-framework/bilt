@@ -1,4 +1,3 @@
-import dataclasses
 import typing
 
 import pytest
@@ -6,10 +5,11 @@ import pytest
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt._native import coupled_components
+from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
-from bilt.core._structural_analysis._causalization_block_solver._coupling import unavoidable_coupled_outputs
+from bilt.core._structural_analysis._causalization_block_solver._coupling import coupled_ancestors
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
     StructuralExpansion,
 )
@@ -80,7 +80,7 @@ def test_child_owned_linear_coupling_is_deferred_to_child(monkeypatch: pytest.Mo
 def _coupled(operations: list[BiltModelConstituent], available: set[str], output: str) -> frozenset[str]:
     structure = validate_request_structure(FullIncidenceGraph(operations), available, output)
     assert structure is not None
-    return unavoidable_coupled_outputs(structure.well_determined, output)
+    return frozenset(name for block in coupled_ancestors(structure, output) for name in block)
 
 
 def test_boundary_input_breaks_coupling_and_allows_evaluation() -> None:
@@ -151,20 +151,11 @@ def test_incomplete_expansion_is_not_proof_of_coupling() -> None:
     expansion = StructuralExpansion(FullIncidenceGraph([child]), {"inner.a", "inner.b"}, "inner.x")
     snapshot = expansion.snapshot()
     assert not snapshot.complete
-    assert not unavoidable_coupled_outputs(snapshot, "inner.x")
-    complete = expansion.expand(("inner",))
-    assert unavoidable_coupled_outputs(complete, "inner.x") == frozenset({"inner.x", "inner.y"})
-
-
-def test_directionally_unmatchable_square_scope_falls_back() -> None:
-    @transform
-    def x(y: float) -> float:
-        return y + 1
-
-    snapshot = StructuralExpansion(FullIncidenceGraph([x]), set(), "x").snapshot()
-    # Two distinct sources both restricted to x cannot form a perfect assignment.
-    snapshot = dataclasses.replace(snapshot, constraints=(*snapshot.constraints, snapshot.constraints[0]))
-    assert not unavoidable_coupled_outputs(snapshot, "x")
+    with pytest.raises(BiltAnalysisError, match="unresolved"):
+        expansion.incidence()
+    expansion.expand(("inner",))
+    blocks = expansion.incidence().coupled_ancestors("inner.x")
+    assert [{name for name, _ in block} for block in blocks] == [{"inner.x", "inner.y"}]
 
 
 def test_invalid_native_region_raises_value_error() -> None:
