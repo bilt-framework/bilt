@@ -40,23 +40,8 @@ impl NativeCandidateSearch {
     /// including parameters which are not candidate edges (e.g. transforms).
     /// Expanded search leaves this unset and explores all matched directions.
     fn set_local_rows(&mut self, rows: LocalRows) -> PyResult<()> {
-        // The sidecar must identify exactly one operation endpoint per edge.
-        if self
-            .current
-            .iter()
-            .map(|(graph, _)| graph)
-            .chain(&self.pending)
-            .any(|graph| {
-                graph
-                    .edges()
-                    .iter()
-                    .any(|(a, b)| rows.contains_key(a) == rows.contains_key(b))
-            })
-        {
-            return Err(PyValueError::new_err("Invalid local candidate row table."));
-        }
-        self.local_rows = Some(rows);
-        Ok(())
+        self.configure_local_rows(rows)
+            .map_err(PyValueError::new_err)
     }
 
     fn next_candidate(&mut self, failed: Vec<Edge>) -> Option<Vec<Edge>> {
@@ -96,6 +81,27 @@ impl NativeCandidateSearch {
 }
 
 impl NativeCandidateSearch {
+    // Keep validation independent of Python so native tests do not link libpython.
+    fn configure_local_rows(&mut self, rows: LocalRows) -> Result<(), &'static str> {
+        // The sidecar must identify exactly one operation endpoint per edge.
+        if self
+            .current
+            .iter()
+            .map(|(graph, _)| graph)
+            .chain(&self.pending)
+            .any(|graph| {
+                graph
+                    .edges()
+                    .iter()
+                    .any(|(a, b)| rows.contains_key(a) == rows.contains_key(b))
+            })
+        {
+            return Err("Invalid local candidate row table.");
+        }
+        self.local_rows = Some(rows);
+        Ok(())
+    }
+
     fn branch_edges(
         &self,
         graph: &NativeMatchingGraph,
@@ -246,7 +252,7 @@ mod tests {
         let graph = graph(4, vec![(0, 2, 1), (1, 3, 1)]);
         let mut local = NativeCandidateSearch::new(&graph, Some(0));
         local
-            .set_local_rows(HashMap::from([(2, (2, vec![])), (3, (3, vec![]))]))
+            .configure_local_rows(HashMap::from([(2, (2, vec![])), (3, (3, vec![]))]))
             .unwrap();
         assert_eq!(routes(&mut local), vec![vec![(0, 2), (1, 3)]]);
         assert_eq!(
@@ -264,7 +270,7 @@ mod tests {
         let graph = graph(3, vec![(0, 2, 0), (1, 2, 2)]);
         let mut local = NativeCandidateSearch::new(&graph, Some(0));
         local
-            .set_local_rows(HashMap::from([(2, (2, vec![0, 1]))]))
+            .configure_local_rows(HashMap::from([(2, (2, vec![0, 1]))]))
             .unwrap();
         assert_eq!(routes(&mut local), vec![vec![(1, 2)], vec![(0, 2)]]);
     }
@@ -274,7 +280,7 @@ mod tests {
         let graph = graph(5, vec![(0, 2, 1), (1, 3, 2), (1, 4, 1)]);
         let mut local = NativeCandidateSearch::new(&graph, Some(0));
         local
-            .set_local_rows(HashMap::from([
+            .configure_local_rows(HashMap::from([
                 (2, (2, vec![1])),
                 (3, (3, vec![])),
                 (4, (4, vec![])),
@@ -337,7 +343,7 @@ mod tests {
                             .map(|m| target_route(m, &rows))
                             .collect();
                     let mut local = NativeCandidateSearch::new(&graph, Some(0));
-                    local.set_local_rows(rows.clone()).unwrap();
+                    local.configure_local_rows(rows.clone()).unwrap();
                     let actual: HashSet<_> = routes(&mut local)
                         .iter()
                         .map(|m| target_route(m, &rows))
