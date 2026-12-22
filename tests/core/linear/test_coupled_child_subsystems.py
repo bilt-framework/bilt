@@ -248,7 +248,7 @@ def test_unsupported_child_coupling_is_still_rejected_early(
 
     child = Implementation(Pair, [x, y] if directional else [balance, nonlinear])
     parent = Implementation(Pair, [SubSystemConstituent("inner", child)])
-    monkeypatch.setattr(search, "find_matching", _unexpected_search)
+    monkeypatch.setattr(search, "candidate_assignments", _unexpected_search)
     values: dict[str, object] = {} if directional else {"inner.p": 4.0, "inner.q": 2.0}
     with pytest.raises(BiltExecutionPlanError, match=r"Required coupled computations: inner\.x, inner\.y"):
         parent.evaluate(values, "inner.x", PYTHON_BACKEND)

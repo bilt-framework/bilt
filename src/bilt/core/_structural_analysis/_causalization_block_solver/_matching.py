@@ -98,8 +98,13 @@ def prefer_producers(graph: MatchingGraph, producers: dict[str, ExpandedConstrai
 
 def find_matching(graph: MatchingGraph) -> dict[str, BiltModelConstituent]:
     """Decode the native maximum-cardinality, maximum-weight assignment."""
+    return decode_matching(graph, graph.matching())
+
+
+def decode_matching(graph: MatchingGraph, pairs: list[tuple[int, int]]) -> dict[str, BiltModelConstituent]:
+    """Map a native candidate to original operations without constructing plan steps."""
     assignments: dict[str, BiltModelConstituent] = {}
-    for first, second in graph.matching():
+    for first, second in pairs:
         attribute, operation = (first, second) if isinstance(graph[first], str) else (second, first)
         candidate = graph[operation]
         assignments[typing.cast("str", graph[attribute])] = (

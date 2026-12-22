@@ -385,8 +385,7 @@ The new crate dependency reuses the proven matcher rather than introducing
 a different weighted algorithm or tie policy. Its extra transitive build
 dependencies and wheel size are trade-offs to monitor in CI. The Python
 rustworkx dependency remains for other graph consumers, notably coordinate
-planning and coupling analysis. Candidate retry orchestration, target-edge
-pruning, producer inference, child-route settlement and qualified row
+planning and coupling analysis. Child-route settlement and qualified row
 construction remain Python-owned; move them incrementally rather than
 introducing a second execution planner.
 
@@ -435,6 +434,23 @@ producer assignments. Rust follows dependencies, stops at child ports,
 and rejects missing, foreign-owner or cyclic-to-output internal routes.
 Python retains qualified names, source rows and the mathematical
 classification policy.
+
+## Native execution candidate search
+
+Local and expanded searches share a resumable native iterator over the
+existing weighted matching graph. Rust owns pending branches, visited
+edge signatures, failed-direction exclusion and producerless-target pruning.
+Local search supplies source identity and dependency IDs only when a first
+candidate is rejected; it prunes branches to the target route, including
+potential producers matched to a different output. Expanded search retains
+its broader policy of branching every selected primitive direction.
+
+Python retains realisation, the mutable failure collection, mapping of
+failures to original edges, and decoding candidate IDs back to source
+objects. New failures retry the current graph before taking other branches.
+The original graph is not modified. Benchmark instrumentation counts
+yielded native matchings, excluding exhaustion calls; native unit tests
+cover pruning, feedback and exhaustive small-graph target-route equivalence.
 
 ## Incremental acceptance
 

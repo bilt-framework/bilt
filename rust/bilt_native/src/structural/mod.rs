@@ -2,12 +2,14 @@
 //! Names are caller-owned IDs ordered lexicographically for producer rows.
 //! No symbolic expressions, model objects or backend work enter this pass.
 
+mod candidate_search;
 mod candidates;
 mod coupling;
 mod forward_producers;
 mod incidence;
 mod matching;
 mod producer_hints;
+pub(crate) use candidate_search::NativeCandidateSearch;
 pub(crate) use candidates::NativeMatchingGraph;
 pub(crate) use coupling::coupled_components;
 pub(crate) use forward_producers::{project_child_boundaries, NativeForwardProducers};

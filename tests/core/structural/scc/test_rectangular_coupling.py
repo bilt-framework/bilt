@@ -133,7 +133,11 @@ def test_rectangular_nested_coupling_uses_child_capability(
     )
     request = EvaluationRequest(output="x", input_domains=dict.fromkeys({"a", "b"}, Domain.scalar()))
     if not supported:
-        for owner, name in ((search, "find_matching"), (planning, "settle_assignments"), (solver, "realize_plan")):
+        for owner, name in (
+            (search, "candidate_assignments"),
+            (planning, "settle_assignments"),
+            (solver, "realize_plan"),
+        ):
             monkeypatch.setattr(owner, name, _unexpected)
         monkeypatch.setattr(SubSystemConstituent, "required_inputs_for", _unexpected)
         with EvaluationContext(), pytest.raises(BiltExecutionPlanError, match=r"Cannot compute x.*coupled blocks"):
