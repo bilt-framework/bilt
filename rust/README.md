@@ -27,6 +27,8 @@ PR 23 moves qualified structural expansion state into Rust while Python
 continues to inspect child models and map original source identities.
 PR 24 shares the finalized qualified incidence between structural validation
 and expanded execution matching.
+PR 25 proves target coupling from that same finalized incidence and reuses
+each proof for local and qualified support checks.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -401,21 +403,21 @@ planning and coupling analysis.
 
 ## Native unavoidable coupling proof
 
-A complete, closed square primitive scope transfers one ordered indexed row
-table and a target. Equation rows supply undirected candidates; transform
+The finalized qualified incidence projects its well-determined region for
+the requested target. The proof requires a complete, closed square region.
+Equation rows supply undirected candidates, and transform
 rows supply only their declared output, retaining all unknown dependencies.
 Rust reuses the structural Hopcroft–Karp matcher and the settled dependency
 planner to require a perfect assignment and identify multi-variable coupled
 ancestors of the target. An imperfect assignment is not a proof of coupling.
 
-Python retains checks for incomplete or non-closed scopes, the mapping
-back to qualified source rows, and classification of supported local or
-cross-boundary blocks. Components are now examined in producer-first
-order rather than the previous graph-library SCC order. The perfect
-assignment may differ, but the coupled component attribute and row sets
-are invariant; this matching is never used to select an execution route.
-The exhaustive small-graph proof test moves to Rust; model and classification
-integration tests remain in Python. Producer hints use a separate matching contract.
+Rust returns the coupled ancestors in producer-first order with their
+qualified output names and original source-row indices. Python maps the
+rows back to their source objects and checks local and qualified support
+against the same proof. The component attribute and row sets are invariant
+across perfect assignments. Execution search and producer hints use their
+own matching contracts. Rust covers the proof exhaustively on small graphs,
+and Python covers model and classification integration.
 
 ## Native coupled producer hints
 

@@ -1,4 +1,3 @@
-import dataclasses
 import typing
 
 import pytest
@@ -10,7 +9,7 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver import _planning as planning
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
-from bilt.core._structural_analysis._causalization_block_solver._coupling import unavoidable_coupled_outputs
+from bilt.core._structural_analysis._causalization_block_solver._coupling import coupled_ancestors
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
     BiltOverconstrainedError,
@@ -181,7 +180,9 @@ def test_validation_and_execution_matching_share_expanded_incidence(
     assert core.attributes - core.available == {"x", "y"}
     assert {id(row.operation) for row in full.constraints} == {id(total), id(difference), id(surplus)}
     assert {id(row.operation) for row in core.constraints} == {id(total), id(difference)}
-    assert unavoidable_coupled_outputs(core, "x") == frozenset({"x", "y"})
+    (block,) = coupled_ancestors(validated, "x")
+    assert block.keys() == {"x", "y"}
+    assert {id(row.operation) for row in block.values()} == {id(total), id(difference)}
     candidates = matching_graph(validated)
     assert tuple(candidates[node] for node in candidates.node_indices()) == ("x", "y", *core.constraints)
     assert candidates.weighted_edge_list() == [(2, 0, 1), (2, 1, 1), (3, 0, 1), (3, 1, 1)]
@@ -209,8 +210,9 @@ def test_rectangular_downstream_cycle_does_not_reject_target() -> None:
     operations = [explicit, first, second, surplus]
     validated = validate_request_structure(FullIncidenceGraph(operations), {"a", "b"}, "x")
     assert validated is not None
-    assert not unavoidable_coupled_outputs(validated.well_determined, "x")
-    assert unavoidable_coupled_outputs(validated.well_determined, "y") == frozenset({"y", "z"})
+    assert not coupled_ancestors(validated, "x")
+    (block,) = coupled_ancestors(validated, "y")
+    assert block.keys() == {"y", "z"}
     analyser = solver.CausalizationStructuralAnalyzer(operations, PYTHON_BACKEND)
     with EvaluationContext():
         case = analyser.analyse(EvaluationRequest(output="x", input_domains=dict.fromkeys({"a", "b"}, Domain.scalar())))
@@ -223,7 +225,7 @@ def test_competing_constraints_are_not_hidden_by_core_selection(monkeypatch: pyt
     def competing(x: float, a: float) -> bool:
         return x == a
 
-    monkeypatch.setattr(solver, "unavoidable_coupled_outputs", _unexpected)
+    monkeypatch.setattr(solver, "locally_unsupported_blocks", _unexpected)
     analyser = solver.CausalizationStructuralAnalyzer([explicit, competing, surplus], PYTHON_BACKEND)
     request = EvaluationRequest(output="x", input_domains=dict.fromkeys({"a", "b"}, Domain.scalar()))
     with pytest.raises(BiltOverconstrainedError):
@@ -231,7 +233,7 @@ def test_competing_constraints_are_not_hidden_by_core_selection(monkeypatch: pyt
 
 
 def test_underdetermined_target_is_not_a_coupled_execution_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(solver, "unavoidable_coupled_outputs", _unexpected)
+    monkeypatch.setattr(solver, "locally_unsupported_blocks", _unexpected)
     analyser = solver.CausalizationStructuralAnalyzer([surplus], PYTHON_BACKEND)
     with pytest.raises(BiltUnderconstrainedError):
         analyser.analyse(EvaluationRequest(output="x", input_domains={}))
@@ -244,7 +246,7 @@ def test_transform_direction_can_prevent_a_core_proof() -> None:
 
     validated = validate_request_structure(FullIncidenceGraph([x, explicit, surplus]), {"a", "b"}, "x")
     assert validated is not None
-    assert not unavoidable_coupled_outputs(validated.well_determined, "x")
+    assert not coupled_ancestors(validated, "x")
 
     analyser = solver.CausalizationStructuralAnalyzer([x, explicit, surplus], PYTHON_BACKEND)
     with EvaluationContext():
@@ -264,29 +266,8 @@ def test_directional_feedback_is_found_in_a_rectangular_core() -> None:
 
     validated = validate_request_structure(FullIncidenceGraph([x, y, surplus]), set(), "x")
     assert validated is not None
-    assert unavoidable_coupled_outputs(validated.well_determined, "x") == frozenset({"x", "y"})
-
-
-def test_incomplete_rectangular_child_cannot_prove_coupling() -> None:
-    child = SubSystemConstituent("inner", Implementation(Ports, [total, difference, surplus]))
-    expansion = StructuralExpansion(FullIncidenceGraph([child]), {"inner.a", "inner.b"}, "inner.x")
-    snapshot = expansion.snapshot()
-    assert not snapshot.complete
-    assert not unavoidable_coupled_outputs(snapshot, "inner.x")
-
-
-def test_missing_core_dependency_cannot_prove_coupling() -> None:
-    validated = validate_request_structure(FullIncidenceGraph([total, difference, surplus]), {"a", "b"}, "x")
-    assert validated is not None
-    core = validated.well_determined
-    incomplete = dataclasses.replace(
-        core,
-        constraints=(
-            dataclasses.replace(core.constraints[0], attributes=core.constraints[0].attributes | {"missing"}),
-            *core.constraints[1:],
-        ),
-    )
-    assert not unavoidable_coupled_outputs(incomplete, "x")
+    (block,) = coupled_ancestors(validated, "x")
+    assert block.keys() == {"x", "y"}
 
 
 def test_shared_children_preserve_distinct_primitive_rows() -> None:

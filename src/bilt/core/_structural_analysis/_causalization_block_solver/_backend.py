@@ -6,7 +6,10 @@ from itertools import chain
 from bilt.core._errors import BiltAnalysisError, BiltEquationDomainRequirementError
 from bilt.core._structural_analysis._causalization_block_solver import _planning as planning
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
-from bilt.core._structural_analysis._causalization_block_solver._coupling import unavoidable_coupled_outputs
+from bilt.core._structural_analysis._causalization_block_solver._coupling import (
+    locally_unsupported_blocks,
+    supports_qualified_block,
+)
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
 )
@@ -284,9 +287,7 @@ class CausalizationStructuralAnalyzer:
             available = set(request.input_domains)
             for target in targets:
                 structure = validate_request_structure(self.full_incidence_graph, available, target)
-                if structure is None or unavoidable_coupled_outputs(
-                    structure.well_determined, target, allow_local_linear=True
-                ):
+                if structure is None or locally_unsupported_blocks(structure, target):
                     msg = f"Multi-output planning cannot jointly plan the coupled target {target!r}."
                     raise BiltExecutionPlanError(msg)
 
@@ -327,26 +328,16 @@ class CausalizationStructuralAnalyzer:
     def _preflight(self, request: EvaluationRequest, structure: ValidatedStructure | None) -> BackendCase | None:
         """Keep local requests on their existing path; expand execution only for cross-boundary coupling."""
         if structure is None or not (
-            coupled := unavoidable_coupled_outputs(
-                structure.well_determined,
-                request.output,
-                allow_local_linear=True,
-                allow_local_nonlinear=self.allow_nonlinear,
-            )
+            coupled := locally_unsupported_blocks(structure, request.output, allow_nonlinear=self.allow_nonlinear)
         ):
             return None
-        if not unavoidable_coupled_outputs(
-            structure.well_determined,
-            request.output,
-            allow_local_linear=True,
-            allow_cross_boundary_linear=True,
-            allow_local_nonlinear=self.allow_nonlinear,
-        ):
+        if all(supports_qualified_block(block, allow_nonlinear=self.allow_nonlinear) for block in coupled):
             return analyse_expanded(request, structure, self.backend, allow_nonlinear=self.allow_nonlinear)
+        outputs = sorted({name for block in coupled for name in block})
         msg = (
             f"Cannot compute {request.output} from available inputs {sorted(request.input_domains)}. "
             f"Execution of coupled blocks is not yet supported by this analyser. "
-            f"Required coupled computations: {', '.join(sorted(coupled))}."
+            f"Required coupled computations: {', '.join(outputs)}."
         )
         raise BiltExecutionPlanError(msg)
 
@@ -420,13 +411,10 @@ class CausalizationStructuralAnalyzer:
             structure = validate_request_structure(self.full_incidence_graph, available, output)
         except BiltAnalysisError:
             return None
-        if structure is None or not unavoidable_coupled_outputs(
-            structure.well_determined, output, allow_local_linear=True
-        ):
+        if structure is None:
             return None
-        if not unavoidable_coupled_outputs(
-            structure.well_determined, output, allow_local_linear=True, allow_cross_boundary_linear=True
-        ):
+        coupled = locally_unsupported_blocks(structure, output)
+        if coupled and all(supports_qualified_block(block) for block in coupled):
             return required_inputs_expanded(structure, output)
         return None
 
