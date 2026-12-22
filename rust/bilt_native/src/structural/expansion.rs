@@ -4,7 +4,7 @@
 use super::expanded_incidence::{ExpandedIncidenceRow, NativeExpandedIncidence, RowDirection};
 use super::incidence::Incidence;
 use super::{NativeIncidence, NativeLocalScope, NativeScopeCache};
-use pyo3::exceptions::{PyKeyError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -232,20 +232,23 @@ impl NativeStructuralExpansion {
         Ok(NativeExpandedIncidence::new(attributes, rows))
     }
 
+    fn rows(&self, offsets: Vec<usize>) -> PyResult<Vec<SnapshotRow>> {
+        offsets
+            .into_iter()
+            .map(|offset| {
+                self.rows
+                    .get(offset)
+                    .map(|row| self.snapshot_row(row))
+                    .ok_or_else(|| PyIndexError::new_err(offset))
+            })
+            .collect()
+    }
+
     fn snapshot(&self) -> Snapshot {
         (
             self.attributes.iter().cloned().collect(),
             self.available.iter().cloned().collect(),
-            self.rows
-                .iter()
-                .map(|row| {
-                    (
-                        self.contexts[row.context].path.clone(),
-                        row.source_id,
-                        row.attributes.iter().cloned().collect(),
-                    )
-                })
-                .collect(),
+            self.rows.iter().map(|row| self.snapshot_row(row)).collect(),
             self.boundaries
                 .iter()
                 .map(|(path, boundary)| {
@@ -268,6 +271,14 @@ impl NativeStructuralExpansion {
 }
 
 impl NativeStructuralExpansion {
+    fn snapshot_row(&self, row: &ExpandedRow) -> SnapshotRow {
+        (
+            self.contexts[row.context].path.clone(),
+            row.source_id,
+            row.attributes.iter().cloned().collect(),
+        )
+    }
+
     fn next_query(&mut self) -> Option<(usize, Vec<usize>)> {
         let context = self.pending.last()?.0;
         let mut targets = Vec::new();

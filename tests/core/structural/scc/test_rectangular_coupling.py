@@ -149,6 +149,7 @@ def test_rectangular_nested_coupling_uses_child_capability(
     assert PYTHON_BACKEND.chain_case(case).callable(a=4.0, b=2.0) == pytest.approx(expected[siblings, depth])
 
 
+@pytest.mark.parametrize("projected_first", (False, True))
 @pytest.mark.parametrize("reverse", (False, True))
 @pytest.mark.parametrize("same_labels", (False, True))
 def test_validation_and_execution_matching_share_expanded_incidence(
@@ -156,6 +157,7 @@ def test_validation_and_execution_matching_share_expanded_incidence(
     *,
     reverse: bool,
     same_labels: bool,
+    projected_first: bool,
 ) -> None:
     original = StructuralExpansion.incidence
     calls = 0
@@ -174,17 +176,28 @@ def test_validation_and_execution_matching_share_expanded_incidence(
         operations.reverse()
     validated = validate_request_structure(FullIncidenceGraph(operations), {"a", "b"}, "x")
     assert validated is not None
-    full, core = validated.snapshot, validated.well_determined
+    if projected_first:
+        with monkeypatch.context() as patch:
+            patch.setattr(StructuralExpansion, "snapshot", _unexpected)
+            core = validated.well_constraints
+        full = validated.snapshot
+    else:
+        full = validated.snapshot
+        with monkeypatch.context() as patch:
+            patch.setattr(StructuralExpansion, "constraints", _unexpected)
+            core = validated.well_constraints
     assert full.complete
     assert full.attributes - full.available == {"x", "y", "u", "v"}
-    assert core.attributes - core.available == {"x", "y"}
+    well_attributes, _ = validated.incidence.well_determined_region()
+    assert set(well_attributes) == {"x", "y"}
     assert {id(row.operation) for row in full.constraints} == {id(total), id(difference), id(surplus)}
-    assert {id(row.operation) for row in core.constraints} == {id(total), id(difference)}
+    assert {id(row.operation) for row in core} == {id(total), id(difference)}
+    assert all(any(row is original for original in full.constraints) for row in core)
     (block,) = coupled_ancestors(validated, "x")
     assert block.keys() == {"x", "y"}
     assert {id(row.operation) for row in block.values()} == {id(total), id(difference)}
     candidates = matching_graph(validated)
-    assert tuple(candidates[node] for node in candidates.node_indices()) == ("x", "y", *core.constraints)
+    assert tuple(candidates[node] for node in candidates.node_indices()) == ("x", "y", *core)
     assert candidates.weighted_edge_list() == [(2, 0, 1), (2, 1, 1), (3, 0, 1), (3, 1, 1)]
     assert calls == 1
 
@@ -274,6 +287,6 @@ def test_shared_children_preserve_distinct_primitive_rows() -> None:
     implementation = _nested(1, siblings=True)
     validated = validate_request_structure(implementation.structural_analysis().incidence, {"a", "b"}, "x")
     assert validated is not None
-    rows = [row for row in validated.well_determined.constraints if row.operation is total]
+    rows = [row for row in validated.well_constraints if row.operation is total]
     assert {row.path for row in rows} == {("left",), ("right",)}
     assert len(rows) == len({row.path for row in rows})

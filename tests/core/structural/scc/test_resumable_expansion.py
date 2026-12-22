@@ -9,7 +9,7 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_snapshot
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
 
 
@@ -95,9 +95,9 @@ def test_shared_children_can_be_expanded_in_either_order(*, reverse: bool) -> No
     final = expansion.expand(paths[1])
     rows = [row for row in final.constraints if row.operation is relation]
     assert {row.path for row in rows} == {("left",), ("right",)}
-    partition, _ = validate_snapshot(final, expansion.incidence())
-    assert not partition.underdetermined
-    assert not partition.overdetermined
+    under, _, over = expansion.incidence().partition()
+    assert not under
+    assert not over
 
 
 def test_supplied_target_needs_no_child_expansion() -> None:
@@ -110,9 +110,10 @@ def test_supplied_target_needs_no_child_expansion() -> None:
 
 @pytest.mark.parametrize("output", ("missing", "child.missing"))
 def test_absent_target_is_reported(output: str) -> None:
-    expansion = StructuralExpansion(FullIncidenceGraph([_child()]), set(), output)
+    incidence = FullIncidenceGraph([_child()])
+    expansion = StructuralExpansion(incidence, set(), output)
     snapshot = expansion.snapshot()
     assert snapshot.complete
     assert snapshot.attributes == frozenset({output})
     with pytest.raises(BiltUnderconstrainedError, match=output):
-        validate_snapshot(expansion.finish(), expansion.incidence())
+        validate_request_structure(incidence, set(), output)

@@ -61,7 +61,7 @@ def required_inputs_expanded(structure: ValidatedStructure, output: str) -> froz
     """Discover a primitive route without compiling it or requiring input domains."""
     for assignments in candidate_assignments(planning.matching_graph(structure), set(), output):
         try:
-            blocks = planning.plan_blocks(assignments, set(structure.snapshot.available), output)
+            blocks = planning.plan_blocks(assignments, set(structure.available), output)
         except BiltAnalysisError:
             continue
         return planning.required_inputs(blocks)

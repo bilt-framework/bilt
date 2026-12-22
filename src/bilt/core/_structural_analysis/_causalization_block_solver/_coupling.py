@@ -17,10 +17,12 @@ type CoupledAssignment = dict[str, ExpandedConstraint]
 
 def coupled_ancestors(structure: ValidatedStructure, output: str) -> tuple[CoupledAssignment, ...]:
     """Decode the native proof using the original qualified source rows."""
-    constraints = structure.snapshot.constraints
-    return tuple(
-        {name: constraints[row] for name, row in block} for block in structure.incidence.coupled_ancestors(output)
-    )
+    blocks = structure.incidence.coupled_ancestors(output)
+    if not blocks:
+        return ()
+    offsets = sorted({row for block in blocks for _, row in block})
+    constraints = dict(zip(offsets, structure.expansion.constraints(offsets), strict=True))
+    return tuple({name: constraints[row] for name, row in block} for block in blocks)
 
 
 def locally_unsupported_blocks(
