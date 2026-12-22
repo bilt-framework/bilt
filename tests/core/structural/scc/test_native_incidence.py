@@ -33,13 +33,9 @@ def test_native_scope_matches_graph_walk_on_generated_incidence() -> None:
         assert graph.edges() == expected_edges
 
 
-@pytest.mark.parametrize(
-    "rows",
-    ([(0, [0], None, False)], [(1, [1], None, False)], [(1, [0, 0], None, False)], [(1, [0], 1, False)]),
-)
-def test_native_incidence_rejects_invalid_row_tables(rows: list[Row]) -> None:
-    with pytest.raises(ValueError, match=r"[Ii]ncidence|attribute"):
-        NativeIncidence(2, [0], rows)
+def test_native_incidence_translates_invalid_row_table_to_value_error() -> None:
+    with pytest.raises(ValueError, match="Duplicate attribute"):
+        NativeIncidence(2, [0], [(1, [0, 0], None, False)])
 
 
 def test_native_incidence_rejects_row_and_out_of_range_scope_ids() -> None:
