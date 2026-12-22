@@ -97,7 +97,7 @@ jobs:
 
       - name: Measure native block integration (informational timings)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}
-        run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_symbolic_compiler.py benchmarks/test_coupled_group_planning.py -k 'test_native_block_compilation or test_affine_block_boundary or test_tensor_block_boundary or test_native_dependency_planning or test_native_incidence_scope or test_native_dm_decomposition or test_native_candidate_matching' --benchmark-only --search-rounds=5 --timeout=30
+        run: uv run --with pytest-benchmark==5.3.1 pytest benchmarks/test_coupled_linear_analysis.py benchmarks/test_symbolic_compiler.py benchmarks/test_coupled_group_planning.py -k 'test_native_block_compilation or test_affine_block_boundary or test_tensor_block_boundary or test_native_dependency_planning or test_native_incidence_scope or test_native_dm_decomposition or test_native_candidate_matching or test_native_coupling_proof' --benchmark-only --search-rounds=5 --timeout=30
 
       - name: Measure scalar isolation (informational timings)
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'benchmarks' }}

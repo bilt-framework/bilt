@@ -390,6 +390,24 @@ pruning, producer inference, child-route settlement and qualified row
 construction remain Python-owned; move them incrementally rather than
 introducing a second execution planner.
 
+## Native unavoidable coupling proof
+
+A complete, closed square primitive scope transfers one ordered indexed row
+table and a target. Equation rows supply undirected candidates; transform
+rows supply only their declared output, retaining all unknown dependencies.
+Rust reuses the structural Hopcroft–Karp matcher and the settled dependency
+planner to require a perfect assignment and identify multi-variable coupled
+ancestors of the target. An imperfect assignment is not a proof of coupling.
+
+Python retains checks for incomplete or non-closed scopes, the mapping
+back to qualified source rows, and classification of supported local or
+cross-boundary blocks. Components are now examined in producer-first
+order rather than the previous graph-library SCC order. The perfect
+assignment may differ, but the coupled component attribute and row sets
+are invariant; this matching is never used to select an execution route.
+The exhaustive small-graph proof test moves to Rust; model and classification
+integration tests remain in Python. The producer hint pass is unchanged.
+
 ## Incremental acceptance
 
 For each subsystem, establish the interface and invariants, implement a

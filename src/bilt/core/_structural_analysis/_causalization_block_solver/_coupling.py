@@ -4,8 +4,7 @@ __all__ = ["unavoidable_coupled_outputs"]
 
 import typing
 
-import rustworkx as rx
-
+from bilt._native import coupled_components
 from bilt.core._equation import BasicEquation
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
@@ -52,58 +51,22 @@ def unavoidable_coupled_outputs(
     if any(constraint.attributes - structure.available - unknowns for constraint in structure.constraints):
         return frozenset()
 
-    graph = rx.PyGraph(multigraph=False)
-    attributes = {name: graph.add_node(name) for name in sorted(unknowns)}
+    names = sorted(unknowns)
+    attributes = {name: index for index, name in enumerate(names)}
+    rows: list[tuple[list[int], int | None]] = []
     for constraint in structure.constraints:
-        row = graph.add_node(constraint)
+        direction = None
         if isinstance(constraint.operation, BasicTransform):
-            prefix = ".".join((*constraint.path, "")) if constraint.path else ""
-            candidates = {prefix + constraint.operation.__bilt_name__}
-        else:
-            candidates = constraint.attributes
-        for attribute in sorted(candidates & unknowns):
-            graph.add_edge(row, attributes[attribute], None)
+            declared = ".".join((*constraint.path, constraint.operation.__bilt_name__))
+            if declared not in attributes:
+                return frozenset()
+            direction = attributes[declared]
+        rows.append((sorted(attributes[name] for name in constraint.attributes & unknowns), direction))
 
-    matching = rx.max_weight_matching(graph, max_cardinality=True)
-    if len(matching) != len(unknowns):
-        return frozenset()
-
-    dependencies = rx.PyDiGraph(multigraph=False)
-    nodes = {name: dependencies.add_node(name) for name in sorted(unknowns)}
-    assigned: dict[str, ExpandedConstraint] = {}
-    for first, second in matching:
-        row, attribute = (second, first) if isinstance(graph[first], str) else (first, second)
-        constraint = typing.cast("ExpandedConstraint", graph[row])
-        produced = typing.cast("str", graph[attribute])
-        assigned[produced] = constraint
-        for consumed in sorted((constraint.attributes & unknowns) - {produced}):
-            dependencies.add_edge(nodes[consumed], nodes[produced], None)
-
-    required = rx.ancestors(dependencies, nodes[output]) | {nodes[output]}
-    return _unsupported_outputs(
-        dependencies,
-        assigned,
-        required,
-        allow_local_linear=allow_local_linear,
-        allow_cross_boundary_linear=allow_cross_boundary_linear,
-        allow_local_nonlinear=allow_local_nonlinear,
-    )
-
-
-def _unsupported_outputs(  # noqa: PLR0913
-    dependencies: rx.PyDiGraph,
-    assigned: dict[str, ExpandedConstraint],
-    required: set[int],
-    *,
-    allow_local_linear: bool,
-    allow_cross_boundary_linear: bool,
-    allow_local_nonlinear: bool,
-) -> frozenset[str]:
     unsupported: set[str] = set()
-    for component in rx.strongly_connected_components(dependencies):
-        if len(component) <= 1 or not required.intersection(component):
-            continue
-        outputs = sorted(typing.cast("str", dependencies[node]) for node in component)
+    for component in coupled_components(rows, attributes[output]):
+        outputs = [names[attribute] for attribute, _ in component]
+        assigned = {names[attribute]: structure.constraints[row] for attribute, row in component}
         if allow_local_linear and _locally_supported(outputs, assigned, allow_nonlinear=allow_local_nonlinear):
             continue
         if allow_cross_boundary_linear and _qualified_supported(

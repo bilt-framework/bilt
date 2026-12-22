@@ -204,6 +204,29 @@ impl Bipartite {
     }
 }
 
+/// Perfect matching of a dense, square incidence table. Each row's
+/// candidate IDs are validated by its caller. Return the source row per
+/// attribute, or None if no perfect assignment exists.
+pub(super) fn perfect_square_matching(candidates: &[&[usize]]) -> Option<Vec<usize>> {
+    let size = candidates.len();
+    let mut adjacent = vec![Vec::new(); 2 * size];
+    for (row, attributes) in candidates.iter().enumerate() {
+        for &attribute in *attributes {
+            adjacent[attribute].push(size + row);
+            adjacent[size + row].push(attribute);
+        }
+    }
+    let graph = Bipartite {
+        ids: (0..2 * size).collect(),
+        attributes: (0..2 * size).map(|id| id < size).collect(),
+        adjacent,
+    };
+    graph.maximum_matching()[..size]
+        .iter()
+        .map(|mate| mate.map(|row| row - size))
+        .collect()
+}
+
 #[pyfunction]
 pub(crate) fn decompose_incidence(
     nodes: Vec<usize>,
