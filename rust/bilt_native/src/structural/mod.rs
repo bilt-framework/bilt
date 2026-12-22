@@ -4,11 +4,13 @@
 
 mod candidates;
 mod coupling;
+mod forward_producers;
 mod incidence;
 mod matching;
 mod producer_hints;
 pub(crate) use candidates::NativeMatchingGraph;
 pub(crate) use coupling::coupled_components;
+pub(crate) use forward_producers::{project_child_boundaries, NativeForwardProducers};
 pub(crate) use incidence::NativeIncidence;
 pub(crate) use matching::decompose_incidence;
 pub(crate) use producer_hints::NativeProducerHints;

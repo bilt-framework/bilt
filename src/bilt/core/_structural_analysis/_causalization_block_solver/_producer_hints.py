@@ -4,7 +4,7 @@ __all__ = ["infer_producers", "preferred_child_boundaries"]
 
 import typing
 
-from bilt._native import NativeProducerHints
+from bilt._native import NativeForwardProducers, NativeProducerHints, project_child_boundaries
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
@@ -28,36 +28,40 @@ def infer_producers(structure: ExpansionSnapshot) -> dict[str, ExpandedConstrain
     if not structure.complete:
         return {}
     reached = set(structure.available)
-    producers: dict[str, ExpandedConstraint] = {}
-    pending = list(structure.constraints)
-    while pending:
-        deferred: list[ExpandedConstraint] = []
-        for constraint in pending:
-            unknown = constraint.attributes - reached
-            if not unknown:
-                continue
-            if len(unknown) != 1:
-                deferred.append(constraint)
-                continue
-            output = next(iter(unknown))
-            if isinstance(constraint.operation, BasicTransform):
-                declared = ".".join((*constraint.path, constraint.operation.__bilt_name__))
-                inputs = {
-                    ".".join((*constraint.path, parameter)) for parameter in constraint.operation.__bilt_parameters__
-                }
-                if output != declared or not inputs <= reached:
-                    deferred.append(constraint)
-                    continue
-            producers[output] = constraint
-            reached.add(output)
-        if len(deferred) == len(pending):
-            coupled = _coupled_linear_producers(deferred, reached)
-            if not coupled:
-                break
-            producers.update(coupled)
-            reached.update(coupled)
-        pending = deferred
+    names = sorted(reached | {name for row in structure.constraints for name in row.attributes})
+    ids = {name: index for index, name in enumerate(names)}
 
+    def intern(name: str) -> int:
+        if name not in ids:
+            ids[name] = len(names)
+            names.append(name)
+        return ids[name]
+
+    rows: list[tuple[list[int], tuple[int, list[int]] | None]] = []
+    for constraint in structure.constraints:
+        direction = None
+        if isinstance(constraint.operation, BasicTransform):
+            declared = ".".join((*constraint.path, constraint.operation.__bilt_name__))
+            inputs = [".".join((*constraint.path, parameter)) for parameter in constraint.operation.__bilt_parameters__]
+            direction = (intern(declared), [intern(name) for name in inputs])
+        rows.append(([ids[name] for name in constraint.attributes], direction))
+
+    forward = NativeForwardProducers(len(names), rows, [ids[name] for name in reached])
+    producers: dict[str, ExpandedConstraint] = {}
+    while True:
+        assignments, pending = forward.propagate()
+        for attribute, row in assignments:
+            name = names[attribute]
+            producers[name] = structure.constraints[row]
+            reached.add(name)
+        if not pending:
+            break
+        coupled = _coupled_linear_producers([structure.constraints[row] for row in pending], reached)
+        if not coupled:
+            break
+        producers.update(coupled)
+        reached.update(coupled)
+        forward.accept([ids[name] for name in coupled])
     return producers
 
 
@@ -142,41 +146,21 @@ def preferred_child_boundaries(
         if isinstance(child, SubSystemConstituent)
     }
 
-    boundaries: dict[str, frozenset[str]] = {}
-    pending = [output]
-    visited: set[str] = set()
-    while pending:
-        port = pending.pop()
-        if port in visited or (source := producers.get(port)) is None:
-            continue
-        visited.add(port)
-        pending.extend(sorted(source.attributes - {port}))
-        if source.path and (ports := child_ports.get(source.path[0])) is not None and port in ports:
-            boundary = _project_boundary(producers, port, ports, source.path[0])
-            if boundary is not None:
-                boundaries[port] = boundary
-    return boundaries
-
-
-def _project_boundary(
-    producers: dict[str, ExpandedConstraint], output: str, ports: frozenset[str], child: str
-) -> frozenset[str] | None:
-    """Follow internal dependencies to ports that can be supplied to the child."""
-    boundary: set[str] = set()
-    pending = list(producers[output].attributes - {output})
-    visited = {output}
-    while pending:
-        port = pending.pop()
-        if port == output:
-            return None
-        if port in visited:
-            continue
-        visited.add(port)
-        if port in ports:
-            boundary.add(port)
-            continue
-        source = producers.get(port)
-        if source is None or source.path[:1] != (child,):
-            return None
-        pending.extend(source.attributes - {port})
-    return frozenset(boundary)
+    if not child_ports or output not in producers:
+        return {}
+    names = sorted(
+        {output, *producers}
+        | {name for row in producers.values() for name in row.attributes}
+        | {name for ports in child_ports.values() for name in ports}
+    )
+    ids = {name: index for index, name in enumerate(names)}
+    children = {child: index for index, child in enumerate(child_ports)}
+    rows: list[tuple[list[int], int | None] | None] = [None] * len(names)
+    for name, source in producers.items():
+        owner = children.get(source.path[0]) if source.path else None
+        rows[ids[name]] = (sorted(ids[attr] for attr in source.attributes if attr != name), owner)
+    ports = [sorted(ids[name] for name in group) for group in child_ports.values()]
+    return {
+        names[attribute]: frozenset(names[port] for port in boundary)
+        for attribute, boundary in project_child_boundaries(rows, ports, ids[output])
+    }
