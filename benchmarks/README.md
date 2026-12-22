@@ -887,3 +887,8 @@ rustworkx-core matcher called inside the native compiler, including
 incidence import and result transfer. Every round checks exact selected
 edge sets. The paired CI workflow retains its existing end-to-end cases;
 the new isolated comparison runs on the head only.
+
+PR 18 adds `test_native_coupling_proof` to compare indexed perfect matching
+and target-relevant SCC discovery with the previous rustworkx graph
+construction. The existing coupled and nested end-to-end benchmarks
+remain the paired base/head performance checks.

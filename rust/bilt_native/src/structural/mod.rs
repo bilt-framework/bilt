@@ -3,9 +3,11 @@
 //! No symbolic expressions, model objects or backend work enter this pass.
 
 mod candidates;
+mod coupling;
 mod incidence;
 mod matching;
 pub(crate) use candidates::NativeMatchingGraph;
+pub(crate) use coupling::coupled_components;
 pub(crate) use incidence::NativeIncidence;
 pub(crate) use matching::decompose_incidence;
 

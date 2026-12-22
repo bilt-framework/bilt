@@ -5,6 +5,7 @@ def plan_dependencies(
 def decompose_incidence(
     nodes: list[int], attributes: list[int], edges: list[tuple[int, int]], supplied: list[int]
 ) -> tuple[list[int], list[int], list[int]]: ...
+def coupled_components(rows: list[tuple[list[int], int | None]], target: int) -> list[list[tuple[int, int]]]: ...
 
 class NativeIncidence:
     def __init__(

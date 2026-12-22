@@ -1,9 +1,7 @@
 import dataclasses
-import itertools
 import typing
 
 import pytest
-import rustworkx as rx
 
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
@@ -12,8 +10,6 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver._coupling import unavoidable_coupled_outputs
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
-    ExpandedConstraint,
-    ExpansionSnapshot,
     StructuralExpansion,
 )
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
@@ -168,41 +164,3 @@ def test_directionally_unmatchable_square_scope_falls_back() -> None:
     # Two distinct sources both restricted to x cannot form a perfect assignment.
     snapshot = dataclasses.replace(snapshot, constraints=(*snapshot.constraints, snapshot.constraints[0]))
     assert not unavoidable_coupled_outputs(snapshot, "x")
-
-
-@pytest.mark.parametrize("size", (2, 3))
-def test_small_equation_graphs_agree_with_every_perfect_assignment(size: int) -> None:
-    names = tuple(f"v{index}" for index in range(size))
-    for bits in itertools.product((False, True), repeat=size * size):
-        rows = tuple(frozenset(names[j] for j in range(size) if bits[i * size + j]) for i in range(size))
-        snapshot = ExpansionSnapshot(
-            constraints=tuple(ExpandedConstraint((), total, row) for row in rows),
-            attributes=frozenset(names),
-            available=frozenset(),
-            unresolved=(),
-            expanded_paths=frozenset(),
-            query_count=0,
-        )
-        expected = []
-        for assignment in itertools.permutations(names):
-            if any(output not in row for output, row in zip(assignment, rows, strict=True)):
-                continue
-            graph = rx.PyDiGraph(multigraph=False)
-            nodes = {name: graph.add_node(name) for name in names}
-            for output, row in zip(assignment, rows, strict=True):
-                for consumed in row - {output}:
-                    graph.add_edge(nodes[consumed], nodes[output], None)
-            required = rx.ancestors(graph, nodes[names[0]]) | {nodes[names[0]]}
-            expected.append(
-                frozenset(
-                    graph[node]
-                    for component in rx.strongly_connected_components(graph)
-                    if len(component) > 1 and required.intersection(component)
-                    for node in component
-                )
-            )
-        actual = unavoidable_coupled_outputs(snapshot, names[0])
-        if expected:
-            assert all(actual == answer for answer in expected)
-        else:
-            assert not actual

@@ -13,7 +13,7 @@ from dm_reference import reference_partition
 from incidence_scope_reference import ReferenceIncidence, Row
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 
-from bilt._native import NativeIncidence
+from bilt._native import NativeIncidence, coupled_components
 from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 from bilt.core._structural_analysis._causalization_block_solver._dm import DMPartition, partition_ids
 
@@ -230,5 +230,61 @@ def test_native_candidate_matching(
         strategy="reference" if reference else "native",
         size=size,
         retries=retries,
+    )
+    benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))
+
+
+def _reference_coupling(rows: list[tuple[list[int], int | None]], target: int) -> frozenset[frozenset[int]]:
+    size = len(rows)
+    graph = rx.PyGraph(multigraph=False)
+    graph.add_nodes_from(range(2 * size))
+    for index, (dependencies, direction) in enumerate(rows):
+        for attribute in dependencies if direction is None else [direction]:
+            graph.add_edge(size + index, attribute, None)
+    matching = rx.max_weight_matching(graph, max_cardinality=True)
+    if len(matching) != size:
+        return frozenset()
+    dependencies_graph = rx.PyDiGraph(multigraph=False)
+    dependencies_graph.add_nodes_from(range(size))
+    for first, second in matching:
+        output, row = min(first, second), max(first, second) - size
+        for consumed in rows[row][0]:
+            if consumed != output:
+                dependencies_graph.add_edge(consumed, output, None)
+    required = rx.ancestors(dependencies_graph, target) | {target}
+    return frozenset(
+        frozenset(component)
+        for component in rx.strongly_connected_components(dependencies_graph)
+        if len(component) > 1 and required.intersection(component)
+    )
+
+
+@pytest.mark.parametrize("size", (4, 32, 128))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_native_coupling_proof(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, *, reference: bool
+) -> None:
+    """Measure the indexed perfect-matching and target-coupling proof together."""
+
+    def prepare() -> _StructuralTrial:
+        rows: list[tuple[list[int], int | None]] = [
+            (sorted({index, index ^ 1, *([index - 1] if index else [])}), None) for index in range(size)
+        ]
+        target = size - 1
+
+        def operation() -> object:
+            if reference:
+                return _reference_coupling(rows, target)
+            return frozenset(
+                frozenset(attribute for attribute, _ in component) for component in coupled_components(rows, target)
+            )
+
+        return _StructuralTrial(operation, _reference_coupling(rows, target))
+
+    benchmark.group = "coupling-proof"
+    benchmark.extra_info.update(
+        timing_scope="indexed perfect matching and target-relevant coupled components",
+        strategy="reference" if reference else "native",
+        size=size,
     )
     benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))
