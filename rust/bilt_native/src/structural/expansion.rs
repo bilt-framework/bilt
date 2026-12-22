@@ -65,6 +65,15 @@ struct ExpandedRow {
     reads_output: bool,
 }
 
+impl ExpandedRow {
+    fn dependencies<'a>(&'a self, output: &'a str) -> impl Iterator<Item = &'a str> {
+        self.attributes
+            .iter()
+            .map(String::as_str)
+            .filter(move |&name| name != output)
+    }
+}
+
 struct Boundary {
     source_id: usize,
     available: BTreeSet<String>,
@@ -217,6 +226,35 @@ impl NativeStructuralExpansion {
         )))
     }
 
+    /// Follow the selected producer rows and project their dependencies onto
+    /// immediate child ports. The original rows include supplied inputs.
+    fn preferred_child_boundaries(
+        &self,
+        forward: &NativeForwardProducers,
+        output: &str,
+    ) -> Vec<(String, Vec<String>)> {
+        let mut boundaries = Vec::new();
+        let mut visited = HashSet::new();
+        let mut pending = vec![output];
+        while let Some(port) = pending.pop() {
+            if !visited.insert(port) {
+                continue;
+            }
+            let Some(row) = self.producer(forward, port) else {
+                continue;
+            };
+            pending.extend(row.dependencies(port));
+            if let Some(child) = self.contexts[row.context].path.first() {
+                if self.contexts[0].topology.is_child_port(child, port) {
+                    if let Some(boundary) = self.project_boundary(forward, port, child) {
+                        boundaries.push((port.to_owned(), boundary));
+                    }
+                }
+            }
+        }
+        boundaries
+    }
+
     fn rows(&self, offsets: Vec<usize>) -> PyResult<Vec<SnapshotRow>> {
         offsets
             .into_iter()
@@ -256,6 +294,48 @@ impl NativeStructuralExpansion {
 }
 
 impl NativeStructuralExpansion {
+    fn producer(&self, forward: &NativeForwardProducers, port: &str) -> Option<&ExpandedRow> {
+        self.rows.get(forward.producer_row(port)?)
+    }
+
+    fn project_boundary(
+        &self,
+        forward: &NativeForwardProducers,
+        output: &str,
+        child: &str,
+    ) -> Option<Vec<String>> {
+        let root = &self.contexts[0].topology;
+        let mut pending: Vec<_> = self
+            .producer(forward, output)?
+            .dependencies(output)
+            .collect();
+        let mut visited = HashSet::new();
+        let mut boundary = BTreeSet::new();
+        while let Some(port) = pending.pop() {
+            if port == output {
+                return None;
+            }
+            if !visited.insert(port) {
+                continue;
+            }
+            if root.is_child_port(child, port) {
+                boundary.insert(port);
+                continue;
+            }
+            let dependency = self.producer(forward, port)?;
+            if self.contexts[dependency.context]
+                .path
+                .first()
+                .map(String::as_str)
+                != Some(child)
+            {
+                return None;
+            }
+            pending.extend(dependency.dependencies(port));
+        }
+        Some(boundary.into_iter().map(str::to_owned).collect())
+    }
+
     fn indexed_rows(&self) -> PyResult<(Vec<String>, Vec<ExpandedIncidenceRow>)> {
         let attributes: Vec<_> = self
             .attributes
@@ -641,6 +721,57 @@ mod tests {
             assert_eq!(expansion.advance(None), None);
             assert_eq!(expansion.snapshot().0, [output]);
             assert_eq!(expansion.query_count, 0);
+        }
+    }
+
+    #[test]
+    fn projects_supplied_ports_and_rejects_cycles_or_internal_inputs() {
+        let root = model(
+            &["answer", "child.input", "child.output"],
+            &[("child", &[1, 2], None), ("", &[0, 2], None)],
+        );
+        for internal_input in [false, true] {
+            let mut ports = vec![0, 1];
+            if internal_input {
+                ports.push(3);
+            }
+            let child = model(
+                &["input", "middle", "output", "secret"],
+                &[("", &ports, None), ("", &[1, 2], None), ("", &[1, 2], None)],
+            );
+            let mut expansion = NativeStructuralExpansion::new(
+                &root,
+                vec!["child.input".into(), "child.secret".into()],
+                "answer".into(),
+            )
+            .unwrap();
+            let (path, _) = expansion.advance(None).unwrap();
+            assert_eq!(
+                expansion.open_context(path, 42, &child, None).unwrap(),
+                None
+            );
+            let mut forward = expansion.forward_producers().unwrap().unwrap();
+            forward.propagate();
+            let boundaries = expansion.preferred_child_boundaries(&forward, "answer");
+            if internal_input {
+                assert!(boundaries.is_empty());
+                continue;
+            }
+            assert_eq!(
+                boundaries,
+                [("child.output".into(), vec!["child.input".into()])]
+            );
+            let cycle_row = expansion
+                .rows
+                .iter()
+                .position(|row| row.context == 1 && row.source_id == 6)
+                .unwrap();
+            forward
+                .accept(vec![("child.middle".into(), cycle_row)])
+                .unwrap();
+            assert!(expansion
+                .preferred_child_boundaries(&forward, "answer")
+                .is_empty());
         }
     }
 

@@ -48,6 +48,7 @@ pub(super) struct Incidence {
     attribute_count: usize,
     named_nodes: Option<NamedNodes>,
     attribute_ids: HashMap<String, usize>,
+    child_rows: HashMap<String, usize>,
 }
 
 impl Incidence {
@@ -122,6 +123,7 @@ impl Incidence {
             attribute_count,
             named_nodes: None,
             attribute_ids: HashMap::new(),
+            child_rows: HashMap::new(),
         })
     }
 
@@ -156,12 +158,26 @@ impl Incidence {
             return Err("Incidence attribute names must be unique.");
         }
         self.attribute_ids = attribute_ids;
+        self.child_rows = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row.kind, RowKind::Child))
+            .map(|(index, row)| (nodes[row.node].0.clone(), index))
+            .collect();
         self.named_nodes = Some(nodes);
         Ok(())
     }
 
     pub(super) fn attribute_id(&self, name: &str) -> Option<usize> {
         self.attribute_ids.get(name).copied()
+    }
+
+    pub(super) fn is_child_port(&self, child: &str, port: &str) -> bool {
+        self.child_rows
+            .get(child)
+            .zip(self.attribute_id(port))
+            .is_some_and(|(&row, id)| self.rows[row].attributes.contains(&id))
     }
 
     pub(super) fn has_names(&self) -> bool {

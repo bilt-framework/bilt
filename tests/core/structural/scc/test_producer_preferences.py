@@ -17,7 +17,11 @@ from bilt.core._structural_analysis._causalization_block_solver._expand_structur
     StructuralExpansion,
 )
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._producer_hints import infer_producers
+from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
+    infer_producers,
+    preferred_child_boundaries,
+)
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
@@ -26,6 +30,7 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import Backend, BackendCallable
+    from bilt._native import NativeExpandedIncidence
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
@@ -310,6 +315,42 @@ def _child_chain() -> tuple[Implementation, Implementation]:
     return parent, child
 
 
+def test_preferred_boundary_traverses_nested_rows_to_a_supplied_port() -> None:
+    @system
+    class Pair(metaclass=Interface):
+        a: float = field()
+        b: float = field()
+
+    @equation
+    def relation(a: float, b: float) -> bool:
+        return b == 2 * a
+
+    @equation
+    def feed(a: float, inner: Pair) -> bool:
+        return inner.a == a
+
+    @equation
+    def collect(b: float, inner: Pair) -> bool:
+        return b == inner.b
+
+    @equation
+    def result(answer: float, child: Pair) -> bool:
+        return answer == child.b
+
+    inner = Implementation(Pair, [relation])
+    outer = Implementation(Pair, [feed, collect], internal_implementations={"inner": inner})
+    child = SubSystemConstituent("child", outer)
+    incidence = FullIncidenceGraph([child, result])
+    structure = validate_request_structure(incidence, {"child.a"}, "answer")
+    assert structure is not None
+
+    producers, boundaries = preferred_child_boundaries(structure.expansion, structure.incidence, "answer")
+
+    assert producers["child.inner.b"].operation is relation
+    assert producers["child.inner.b"].path == ("child", "inner")
+    assert boundaries == {"child.b": frozenset({"child.a"})}
+
+
 def _refuse_snapshot(*_: object, **__: object) -> typing.Never:
     pytest.fail("Initial matching and the preferred-child fallback must use native rows.")
 
@@ -358,13 +399,13 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
         )
 
     def prefer(
-        incidence: FullIncidenceGraph, producers: dict[str, ExpandedConstraint], output: str
-    ) -> dict[str, frozenset[str]]:
-        boundaries = original_hint(incidence, producers, output)
+        expansion: StructuralExpansion, incidence: NativeExpandedIncidence, output: str
+    ) -> tuple[dict[str, ExpandedConstraint], dict[str, frozenset[str]]]:
+        producers, boundaries = original_hint(expansion, incidence, output)
         if boundaries and output == "answer":
             assert boundaries["child.c"] == frozenset({"child.b"})
             boundaries["child.c"] = preferred_inputs
-        return boundaries
+        return producers, boundaries
 
     def record_required(
         operation: SubSystemConstituent,
