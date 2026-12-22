@@ -25,8 +25,7 @@ from bilt.core._structural_analysis._causalization_block_solver import _settle_a
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
 )
-from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
-from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_snapshot
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._structural_analysis._exhaustive import _backend as exhaustive
 from bilt.core._structural_analysis._exhaustive._backend import ExhaustiveStructuralAnalyser
 from bilt.core._structural_analysis._exhaustive._bipartite import BipartiteGraph
@@ -115,18 +114,21 @@ class SearchTrial:
 
     def _check_rectangular_shape(self) -> dict[str, int]:
         incidence = self.implementation.structural_analysis().incidence
-        expansion = StructuralExpansion(incidence, set(self.request.input_domains), self.request.output)
-        snapshot = expansion.finish()
-        partition, attributes = validate_snapshot(snapshot, expansion.incidence(), required=self.request.output)
-        rows = len(snapshot.constraints)
-        if rows >= len(attributes) or attributes[self.request.output] not in partition.well_determined:
+        validated = validate_request_structure(incidence, set(self.request.input_domains), self.request.output)
+        if validated is None:
+            msg = "Rectangular benchmark must have an unknown target."
+            raise AssertionError(msg)
+        under, well, _ = validated.incidence.partition()
+        attributes = validated.incidence.attributes()
+        rows = len(validated.snapshot.constraints)
+        if rows >= len(attributes) or attributes.index(self.request.output) not in well:
             msg = "Rectangular benchmark must have a well-determined target and surplus unknowns."
             raise AssertionError(msg)
         return {
             "constraints": rows,
             "unknowns": len(attributes),
-            "well_determined_unknowns": len(set(attributes.values()) & partition.well_determined),
-            "underdetermined_unknowns": len(set(attributes.values()) & partition.underdetermined),
+            "well_determined_unknowns": sum(node < len(attributes) for node in well),
+            "underdetermined_unknowns": sum(node < len(attributes) for node in under),
         }
 
     def close(self) -> None:

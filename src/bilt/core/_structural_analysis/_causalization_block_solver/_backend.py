@@ -28,6 +28,7 @@ from bilt.core._structural_analysis._causalization_block_solver._matching import
 )
 from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
     infer_producers,
+    infer_producers_from_rows,
     preferred_child_boundaries,
 )
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import (
@@ -60,7 +61,6 @@ if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCase
     from bilt.core._evaluation_request import EvaluationRequest
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpansionSnapshot
     from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
     from bilt.core._structural_analysis._plan import PlanBlock
@@ -109,7 +109,7 @@ class CausalizationStructuralAnalyzer:
         signature = frozenset(request.input_domains.items())
         candidates = self._matching_candidates(request, available, structure, signature)
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
-        if structure is not None and structure.well_determined.expanded_paths:
+        if structure is not None and len(structure.expansion.contexts) > 1:
             return self._analyse_first_child_matching(request, structure, candidates, block_failures)
         return self._analyse_local(request, candidates, block_failures)
 
@@ -133,7 +133,7 @@ class CausalizationStructuralAnalyzer:
                     first, available, request.output, backend=self.backend, allow_nonlinear=self.allow_nonlinear
                 )
         except DeferredChildBoundaryError, BiltAnalysisError:
-            preferred = self._try_preferred_boundaries(request, available, structure.well_determined, block_failures)
+            preferred = self._try_preferred_boundaries(request, available, structure, block_failures)
             if isinstance(preferred, (RealizationFailure, BlockRealizationFailure)):
                 last_error = preferred.cause
             elif preferred is not None:
@@ -200,11 +200,11 @@ class CausalizationStructuralAnalyzer:
         self,
         request: EvaluationRequest,
         available: set[str],
-        structure: ExpansionSnapshot,
+        structure: ValidatedStructure,
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure | None:
         """Try one structurally preferred matching before speculative route discovery."""
-        producers = infer_producers(structure)
+        producers = infer_producers_from_rows(structure.well_constraints, structure.available)
         boundaries = preferred_child_boundaries(self.full_incidence_graph, producers, request.output)
         if not boundaries:
             return None
@@ -270,7 +270,7 @@ class CausalizationStructuralAnalyzer:
                 yield assignments
 
         graph = build_matching_graph(self.full_incidence_graph, available)
-        self._prefer_child_producers(graph, available, request.output, structure.snapshot if structure else None)
+        self._prefer_child_producers(graph, available, request.output, structure)
         yield from search.candidate_assignments(
             graph, self._failures, output=None if request.output in available else request.output
         )
@@ -429,7 +429,7 @@ class CausalizationStructuralAnalyzer:
         graph: MatchingGraph,
         available: set[str],
         output: str,
-        structure: ExpansionSnapshot | None = None,
+        structure: ValidatedStructure | None = None,
     ) -> None:
         """Reuse validated structure; avoid expanding lightweight route queries."""
         if output in available:
@@ -444,9 +444,11 @@ class CausalizationStructuralAnalyzer:
                 return
             try:
                 expansion = StructuralExpansion(self.full_incidence_graph, available, output)
-                structure = expansion.finish()
+                snapshot = expansion.finish()
             except BiltAnalysisError:
                 # Route queries are not definitive validation. A failed hint
                 # must leave their existing execution search available.
                 return
-        prefer_producers(graph, infer_producers(structure))
+        else:
+            snapshot = structure.snapshot
+        prefer_producers(graph, infer_producers(snapshot))

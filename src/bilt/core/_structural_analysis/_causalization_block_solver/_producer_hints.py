@@ -1,6 +1,6 @@
 """Infer structural producer directions and project preferred child input boundaries."""
 
-__all__ = ["infer_producers", "preferred_child_boundaries"]
+__all__ = ["infer_producers", "infer_producers_from_rows", "preferred_child_boundaries"]
 
 import typing
 
@@ -27,8 +27,15 @@ def infer_producers(structure: ExpansionSnapshot) -> dict[str, ExpandedConstrain
     """Infer promising directions from a complete snapshot, not proof of executability."""
     if not structure.complete:
         return {}
-    reached = set(structure.available)
-    names = sorted(reached | {name for row in structure.constraints for name in row.attributes})
+    return infer_producers_from_rows(structure.constraints, structure.available)
+
+
+def infer_producers_from_rows(
+    constraints: tuple[ExpandedConstraint, ...], available: frozenset[str]
+) -> dict[str, ExpandedConstraint]:
+    """Infer producer directions from an already resolved region of the expansion."""
+    reached = set(available)
+    names = sorted(reached | {name for row in constraints for name in row.attributes})
     ids = {name: index for index, name in enumerate(names)}
 
     def intern(name: str) -> int:
@@ -38,7 +45,7 @@ def infer_producers(structure: ExpansionSnapshot) -> dict[str, ExpandedConstrain
         return ids[name]
 
     rows: list[tuple[list[int], tuple[int, list[int]] | None]] = []
-    for constraint in structure.constraints:
+    for constraint in constraints:
         direction = None
         if isinstance(constraint.operation, BasicTransform):
             declared = ".".join((*constraint.path, constraint.operation.__bilt_name__))
@@ -52,11 +59,11 @@ def infer_producers(structure: ExpansionSnapshot) -> dict[str, ExpandedConstrain
         assignments, pending = forward.propagate()
         for attribute, row in assignments:
             name = names[attribute]
-            producers[name] = structure.constraints[row]
+            producers[name] = constraints[row]
             reached.add(name)
         if not pending:
             break
-        coupled = _coupled_linear_producers([structure.constraints[row] for row in pending], reached)
+        coupled = _coupled_linear_producers([constraints[row] for row in pending], reached)
         if not coupled:
             break
         producers.update(coupled)

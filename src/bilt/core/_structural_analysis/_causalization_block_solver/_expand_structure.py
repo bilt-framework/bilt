@@ -76,18 +76,18 @@ class StructuralExpansion:
         self._native = NativeStructuralExpansion(incidence.native, sorted(available), output)
         self._next_child = self._native.advance(get_structural_cache())
 
-    def snapshot(self) -> ExpansionSnapshot:
-        """Capture discovered constraints and unresolved boundaries without opening children."""
+    def snapshot(self, *, resolved: dict[int, ExpandedConstraint] | None = None) -> ExpansionSnapshot:
+        """Capture discovered constraints and unresolved boundaries, reusing resolved rows."""
         attributes, available, rows, boundaries, expanded_paths, query_count = self._native.snapshot()
+        constraints = (
+            tuple(self._constraint(*row) for row in rows)
+            if resolved is None
+            else tuple(
+                resolved[index] if index in resolved else self._constraint(*row) for index, row in enumerate(rows)
+            )
+        )
         return ExpansionSnapshot(
-            constraints=tuple(
-                ExpandedConstraint(
-                    tuple(path),
-                    typing.cast("BasicEquation | BasicTransform", self.contexts[tuple(path)].constituent(source_id)),
-                    frozenset(attributes),
-                )
-                for path, source_id, attributes in rows
-            ),
+            constraints=constraints,
             attributes=frozenset(attributes),
             available=frozenset(available),
             expanded_paths=frozenset(map(tuple, expanded_paths)),
@@ -106,6 +106,15 @@ class StructuralExpansion:
                 for path, source_id, available, required in boundaries
             ),
         )
+
+    def constraints(self, offsets: list[int]) -> tuple[ExpandedConstraint, ...]:
+        """Resolve selected native source rows in the requested order."""
+        return tuple(self._constraint(*row) for row in self._native.rows(offsets))
+
+    def _constraint(self, path: list[str], source_id: int, attributes: list[str]) -> ExpandedConstraint:
+        namespace = tuple(path)
+        operation = typing.cast("BasicEquation | BasicTransform", self.contexts[namespace].constituent(source_id))
+        return ExpandedConstraint(namespace, operation, frozenset(attributes))
 
     def expand(self, path: tuple[str, ...]) -> ExpansionSnapshot:
         """Open one encountered child; nested children remain explicitly unresolved.
@@ -136,11 +145,15 @@ class StructuralExpansion:
         self.contexts[path] = incidence
 
     def finish(self) -> ExpansionSnapshot:
-        """Expand every encountered boundary without building a graph view."""
+        """Expand every encountered boundary and decode the resulting scope."""
+        self.complete()
+        return self.snapshot()
+
+    def complete(self) -> None:
+        """Expand every encountered boundary without decoding a snapshot."""
         while self._next_child is not None:
             path, source_id = self._next_child
             self._expand(tuple(path), source_id)
-        return self.snapshot()
 
     def incidence(self) -> NativeExpandedIncidence:
         """Index the completed scope in native source-row order."""

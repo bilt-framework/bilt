@@ -20,7 +20,7 @@ if typing.TYPE_CHECKING:
 def matching_graph(structure: ValidatedStructure) -> MatchingGraph:
     """Build execution candidates lazily from the native well-determined region."""
     native, attributes = structure.incidence.matching_graph()
-    payloads: list[Payload] = [*attributes, *structure.well_determined.constraints]
+    payloads: list[Payload] = [*attributes, *structure.well_constraints]
     return MatchingGraph(native, dict(enumerate(payloads)))
 
 

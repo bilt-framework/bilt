@@ -97,6 +97,46 @@ impl NativeExpandedIncidence {
         self.partition.clone()
     }
 
+    /// Report overconstrained source offsets or underconstrained attribute
+    /// names, with overconstraint taking precedence.
+    fn validation_issues(&self, target: &str) -> PyResult<(Vec<usize>, Vec<String>)> {
+        let target = self
+            .attributes
+            .binary_search_by(|name| name.as_str().cmp(target))
+            .map_err(|_| PyValueError::new_err(format!("Unknown expansion target '{target}'.")))?;
+        let (under, _, over) = &self.partition;
+        let attribute_count = self.attributes.len();
+        if !over.is_empty() {
+            let rows = &over[over.partition_point(|&id| id < attribute_count)..];
+            return Ok((
+                rows.iter().map(|&id| id - attribute_count).collect(),
+                Vec::new(),
+            ));
+        }
+        if under.binary_search(&target).is_err() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let attributes = &under[..under.partition_point(|&id| id < attribute_count)];
+        Ok((
+            Vec::new(),
+            attributes
+                .iter()
+                .map(|&id| self.attributes[id].clone())
+                .collect(),
+        ))
+    }
+
+    fn well_determined_region(&self) -> (Vec<String>, Vec<usize>) {
+        let (attributes, rows) = self.well_determined();
+        (
+            attributes
+                .iter()
+                .map(|&id| self.attributes[id].clone())
+                .collect(),
+            rows.iter().map(|&id| id - self.attributes.len()).collect(),
+        )
+    }
+
     /// Return target ancestors with their qualified names and source-row
     /// offsets in the full expansion snapshot.
     fn coupled_ancestors(&self, target: &str) -> Vec<Vec<(String, usize)>> {
@@ -153,6 +193,38 @@ impl NativeExpandedIncidence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_the_target_and_projects_original_source_offsets() {
+        let attributes = ["a", "b", "x"].map(String::from).to_vec();
+        let equation = |attributes| ExpandedIncidenceRow {
+            attributes,
+            direction: RowDirection::Equation,
+        };
+        let incidence = NativeExpandedIncidence::new(
+            attributes.clone(),
+            vec![equation(vec![0, 1]), equation(vec![2])],
+        );
+        assert_eq!(incidence.validation_issues("x").unwrap(), (vec![], vec![]));
+        assert_eq!(
+            incidence.validation_issues("b").unwrap(),
+            (vec![], vec!["a".into(), "b".into()])
+        );
+        assert_eq!(
+            incidence.well_determined_region(),
+            (vec!["x".into()], vec![1])
+        );
+        assert!(incidence.validation_issues("missing").is_err());
+
+        let competing = NativeExpandedIncidence::new(
+            attributes,
+            vec![equation(vec![2]), equation(vec![0, 1]), equation(vec![2])],
+        );
+        assert_eq!(
+            competing.validation_issues("b").unwrap(),
+            (vec![0, 2], vec![])
+        );
+    }
 
     #[test]
     fn projects_rectangular_coupling_back_to_original_rows() {
