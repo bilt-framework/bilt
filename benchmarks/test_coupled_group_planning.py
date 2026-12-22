@@ -11,9 +11,10 @@ from coupled_group_planning import CoupledGroupTrial
 from dependency_planning_reference import reference_dependency_plan
 from dm_reference import reference_partition
 from incidence_scope_reference import ReferenceIncidence, Row
+from producer_hints_reference import reference_producer_hints
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 
-from bilt._native import NativeIncidence, coupled_components
+from bilt._native import NativeIncidence, NativeProducerHints, coupled_components
 from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 from bilt.core._structural_analysis._causalization_block_solver._dm import DMPartition, partition_ids
 
@@ -286,5 +287,38 @@ def test_native_coupling_proof(
         timing_scope="indexed perfect matching and target-relevant coupled components",
         strategy="reference" if reference else "native",
         size=size,
+    )
+    benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))
+
+
+@pytest.mark.parametrize(("size", "layout"), ((4, "square"), (32, "square"), (128, "rectangular")))
+@pytest.mark.parametrize("reference", (True, False), ids=("reference", "native"))
+def test_native_producer_hints(
+    benchmark: BenchmarkFixture, request: pytest.FixtureRequest, size: int, layout: str, *, reference: bool
+) -> None:
+    """Measure graph import and lazy closed-candidate discovery."""
+
+    def prepare() -> _StructuralTrial:
+        rows = [sorted({index, index ^ 1}) for index in range(size)]
+        attribute_count = size
+        if layout == "rectangular":
+            attribute_count += 1
+            rows[-1].append(size)
+
+        def operation() -> object:
+            if reference:
+                return frozenset(tuple(candidate) for candidate in reference_producer_hints(attribute_count, rows))
+            hints = NativeProducerHints(attribute_count, rows)
+            return frozenset(tuple(candidate) for candidate in iter(hints.next_candidate, None))
+
+        expected = frozenset(tuple(candidate) for candidate in reference_producer_hints(attribute_count, rows))
+        return _StructuralTrial(operation, expected)
+
+    benchmark.group = "producer-hints"
+    benchmark.extra_info.update(
+        timing_scope="partial matching and closed coupled candidate discovery",
+        strategy="reference" if reference else "native",
+        size=size,
+        layout=layout,
     )
     benchmark_trials(benchmark, prepare, rounds=request.config.getoption("search_rounds"))

@@ -1,8 +1,10 @@
 import typing
 
 import pytest
+from producer_hints_reference import reference_producer_hints
 
 from bilt import Interface, equation, field, system
+from bilt._native import NativeProducerHints
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
     ExpandedConstraint,
     ExpansionSnapshot,
@@ -167,3 +169,47 @@ def test_forward_producers_does_not_hint_incomplete_coupled_group() -> None:
         query_count=0,
     )
     assert infer_producers(snapshot) == {}
+
+
+def test_partial_matching_hint_boundary_agrees_with_previous_graph() -> None:
+    """Check source-ID translation and matching ties against the old graph."""
+    for mask in range(512):
+        rows = [[attribute for attribute in range(3) if mask & (1 << (3 * row + attribute))] for row in range(3)]
+        for attribute_count, selected in ((3, rows), (4, rows), (3, rows[:2])):
+            native = NativeProducerHints(attribute_count, selected)
+            expected = {tuple(candidate) for candidate in reference_producer_hints(attribute_count, selected)}
+            assert {tuple(candidate) for candidate in iter(native.next_candidate, None)} == expected
+
+
+def test_unsupported_native_hint_does_not_hide_other_supported_component() -> None:
+    @equation
+    def nonlinear(x: float, y: float) -> bool:
+        return x * y == 1
+
+    @equation
+    def difference(x: float, y: float) -> bool:
+        return x - y == 1
+
+    @equation
+    def total(a: float, b: float) -> bool:
+        return a + b == 1
+
+    @equation
+    def linear(a: float, b: float) -> bool:
+        return a - b == 1
+
+    constraints = (
+        ExpandedConstraint((), nonlinear, frozenset({"x", "y"})),
+        ExpandedConstraint((), difference, frozenset({"x", "y"})),
+        ExpandedConstraint((), total, frozenset({"a", "b"})),
+        ExpandedConstraint((), linear, frozenset({"a", "b"})),
+    )
+    snapshot = ExpansionSnapshot(
+        constraints=constraints,
+        attributes=frozenset({"a", "b", "x", "y"}),
+        available=frozenset(),
+        unresolved=(),
+        expanded_paths=frozenset(),
+        query_count=0,
+    )
+    assert set(infer_producers(snapshot)) == {"a", "b"}

@@ -6,10 +6,12 @@ mod candidates;
 mod coupling;
 mod incidence;
 mod matching;
+mod producer_hints;
 pub(crate) use candidates::NativeMatchingGraph;
 pub(crate) use coupling::coupled_components;
 pub(crate) use incidence::NativeIncidence;
 pub(crate) use matching::decompose_incidence;
+pub(crate) use producer_hints::NativeProducerHints;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

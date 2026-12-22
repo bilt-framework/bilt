@@ -84,7 +84,7 @@ impl NativeMatchingGraph {
         Ok(graph)
     }
 
-    fn match_pairs(&self) -> Vec<(usize, usize)> {
+    pub(super) fn match_pairs(&self) -> Vec<(usize, usize)> {
         let result = max_weight_matching(
             &self.graph,
             true,

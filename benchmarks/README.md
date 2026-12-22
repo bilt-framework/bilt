@@ -892,3 +892,8 @@ PR 18 adds `test_native_coupling_proof` to compare indexed perfect matching
 and target-relevant SCC discovery with the previous rustworkx graph
 construction. The existing coupled and nested end-to-end benchmarks
 remain the paired base/head performance checks.
+
+PR 19 adds `test_native_producer_hints` for the partial matching and lazy
+closed ancestor-candidate query, compared to the previous graph assembly.
+The paired end-to-end benchmarks continue to measure default inference
+and route selection.

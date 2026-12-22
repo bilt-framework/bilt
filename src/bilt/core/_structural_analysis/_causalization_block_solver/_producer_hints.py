@@ -4,8 +4,7 @@ __all__ = ["infer_producers", "preferred_child_boundaries"]
 
 import typing
 
-import rustworkx as rx
-
+from bilt._native import NativeProducerHints
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
@@ -91,47 +90,15 @@ def _ready_linear_component(constraints: list[ExpandedConstraint], reached: set[
     if len(constraints) < 2:  # noqa: PLR2004 - coupled blocks require multiple rows
         return {}
 
-    assigned = _matched_linear_constraints(constraints, reached)
-    dependencies = rx.PyDiGraph(multigraph=False)
-    nodes = {name: dependencies.add_node(name) for name in sorted(assigned)}
-    for output, constraint in assigned.items():
-        for name in sorted(constraint.attributes - reached - {output}):
-            if name in nodes:
-                dependencies.add_edge(nodes[name], nodes[output], None)
-
-    for component in rx.strongly_connected_components(dependencies):
-        if len(component) < 2:  # noqa: PLR2004 - only coupled blocks need a hint
-            continue
-        closure = set(component)
-        for node in component:
-            closure.update(rx.ancestors(dependencies, node))
-        selected = {
-            typing.cast("str", dependencies[node]): assigned[typing.cast("str", dependencies[node])] for node in closure
-        }
-        if any(row.attributes - reached - selected.keys() for row in selected.values()):
-            continue
+    unresolved = [row.attributes - reached for row in constraints]
+    names = sorted({name for row in unresolved for name in row})
+    attributes = {name: index for index, name in enumerate(names)}
+    hints = NativeProducerHints(len(names), [sorted(attributes[name] for name in row) for row in unresolved])
+    while (candidate := hints.next_candidate()) is not None:
+        selected = {names[attribute]: constraints[row] for attribute, row in candidate}
         if _supported_linear_component(selected):
             return selected
     return {}
-
-
-def _matched_linear_constraints(
-    constraints: list[ExpandedConstraint], reached: set[str]
-) -> dict[str, ExpandedConstraint]:
-    """Choose one maximum matching in the unresolved equation incidence graph."""
-    incidence = rx.PyGraph(multigraph=False)
-    names = sorted({name for row in constraints for name in row.attributes - reached})
-    attribute_nodes = {name: incidence.add_node(name) for name in names}
-    for constraint in constraints:
-        row = incidence.add_node(constraint)
-        for name in sorted(constraint.attributes - reached):
-            incidence.add_edge(row, attribute_nodes[name], None)
-
-    assignments: dict[str, ExpandedConstraint] = {}
-    for first, second in rx.max_weight_matching(incidence, max_cardinality=True):
-        row, attribute = (second, first) if isinstance(incidence[first], str) else (first, second)
-        assignments[typing.cast("str", incidence[attribute])] = typing.cast("ExpandedConstraint", incidence[row])
-    return assignments
 
 
 def _supported_linear_component(selected: dict[str, ExpandedConstraint]) -> bool:

@@ -406,7 +406,25 @@ order rather than the previous graph-library SCC order. The perfect
 assignment may differ, but the coupled component attribute and row sets
 are invariant; this matching is never used to select an execution route.
 The exhaustive small-graph proof test moves to Rust; model and classification
-integration tests remain in Python. The producer hint pass is unchanged.
+integration tests remain in Python. Producer hints use a separate matching contract.
+
+## Native coupled producer hints
+
+When ordinary forward inference stalls, Python still tries equation groups
+by qualified owner (deepest first, then mixed owners). Each group transfers
+its unresolved attribute IDs once. Rust reuses the execution matcher rather
+than the structural proof matcher: a particular partial matching can change
+which preferences are found. The dependency SCC pass reuses the existing
+native graph traversal, retaining unmatched inputs for closure validation.
+
+The native iterator returns one closed component's full ancestor assignment
+at a time. Python maps those IDs back to the original equation rows and
+tests mathematical support, stopping at the first accepted hint. The
+candidate SCC traversal is deterministic and consumer-first; the order of
+independent components may differ from the former Python graph library.
+These are weights, not structural proofs or restrictions on execution.
+Forward propagation, owner grouping and child-boundary projection remain
+Python orchestration.
 
 ## Incremental acceptance
 
