@@ -1,8 +1,10 @@
 import typing
+from contextlib import nullcontext
+from contextvars import Context, copy_context
 
 import pytest
 
-from bilt import Implementation, Interface, equation, field, system, transform
+from bilt import Implementation, Interface, equation, evaluation_batch, field, system, transform
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
@@ -10,7 +12,14 @@ from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
-from bilt.core._structural_analysis._causalization_block_solver._route_cache import route_cache_scope
+from bilt.core._structural_analysis._causalization_block_solver._route_cache import (
+    invalidate_route_cache,
+    route_cache_scope,
+)
+from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import (
+    child_boundary_probe,
+    native_resolution_budget,
+)
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
@@ -102,8 +111,9 @@ def test_scope_is_discarded_after_exception(graph_builds: list[FullIncidenceGrap
     assert len(graph_builds) == expected_builds
 
 
-def test_analysis_shares_queries_but_discards_them_before_next_request(
-    monkeypatch: pytest.MonkeyPatch, graph_builds: list[FullIncidenceGraph]
+@pytest.mark.parametrize(("batch", "expected_queries"), ((False, 2), (True, 1)))
+def test_only_an_explicit_batch_shares_queries_across_requests(
+    monkeypatch: pytest.MonkeyPatch, graph_builds: list[FullIncidenceGraph], *, batch: bool, expected_queries: int
 ) -> None:
     child = CausalizationStructuralAnalyzer([b], PYTHON_BACKEND)
     parent = CausalizationStructuralAnalyzer([b], PYTHON_BACKEND)
@@ -122,13 +132,47 @@ def test_analysis_shares_queries_but_discards_them_before_next_request(
 
     monkeypatch.setattr(solver, "realize_plan", realise)
     request = EvaluationRequest(output="b", input_domains={"a": Domain.scalar()})
-    with EvaluationContext():
+    with EvaluationContext(), evaluation_batch() if batch else nullcontext():
         for _ in range(2):
             case = parent.analyse(request)
             expected = 6.0
             assert PYTHON_BACKEND.chain_case(case).callable(a=3.0) == expected
-    expected_queries = 2
     assert graph_builds.count(child.full_incidence_graph) == expected_queries
+    assert child.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+    assert graph_builds.count(child.full_incidence_graph) == expected_queries + 1
+
+
+def test_batch_cache_distinguishes_probe_and_resolution_budget(graph_builds: list[FullIncidenceGraph]) -> None:
+    analyser = CausalizationStructuralAnalyzer([b], PYTHON_BACKEND)
+    with evaluation_batch():
+        assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+        with child_boundary_probe():
+            assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+            assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+        with native_resolution_budget(0), pytest.raises(TypeError, match="resolution-entry budget"):
+            analyser.required_inputs_for_target({"a"}, "b")
+        assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+    expected_builds = 3
+    assert len(graph_builds) == expected_builds
+
+
+def test_invalidation_expires_answers_from_in_progress_queries(
+    monkeypatch: pytest.MonkeyPatch, graph_builds: list[FullIncidenceGraph]
+) -> None:
+    analyser = CausalizationStructuralAnalyzer([b], PYTHON_BACKEND)
+    original = analyser._required_inputs_for_target  # noqa: SLF001
+
+    def invalidate_and_query(available: set[str], output: str) -> frozenset[str] | None:
+        invalidate_route_cache()
+        return original(available, output)
+
+    with evaluation_batch():
+        with monkeypatch.context() as patch:
+            patch.setattr(analyser, "_required_inputs_for_target", invalidate_and_query)
+            assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+        assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+    expected_builds = 2
+    assert len(graph_builds) == expected_builds
 
 
 def _refuse(*_: object, **__: object) -> typing.Never:
@@ -142,7 +186,7 @@ def test_realisation_failure_invalidates_positive_and_negative_answers(
     analyser = CausalizationStructuralAnalyzer([b], PYTHON_BACKEND)
     request = EvaluationRequest(output="b", input_domains={"a": Domain.scalar()})
     monkeypatch.setattr(PYTHON_BACKEND, "transpile", _refuse)
-    with route_cache_scope(), EvaluationContext():
+    with evaluation_batch(), EvaluationContext():
         assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
         assert analyser.required_inputs_for_target(set(), "b") is None
         with pytest.raises(BiltExecutionPlanError, match="Compilation refused"):
@@ -155,7 +199,10 @@ def test_realisation_failure_invalidates_positive_and_negative_answers(
         assert len(graph_builds) - before == expected_builds
 
 
-def test_child_failure_invalidates_cached_parent_route(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("separate_context", (False, True))
+def test_child_failure_invalidates_cached_parent_route(
+    monkeypatch: pytest.MonkeyPatch, *, separate_context: bool
+) -> None:
     @system
     class Ports(metaclass=Interface):
         a: float = field()
@@ -167,8 +214,10 @@ def test_child_failure_invalidates_cached_parent_route(monkeypatch: pytest.Monke
     parent = CausalizationStructuralAnalyzer([child], PYTHON_BACKEND)
     request = EvaluationRequest(output="b", input_domains={"a": Domain.scalar()})
     monkeypatch.setattr(PYTHON_BACKEND, "transpile", _refuse)
-    with route_cache_scope(), EvaluationContext():
+    with evaluation_batch(), EvaluationContext():
         assert parent.required_inputs_for_target({"child.a"}, "child.b") == frozenset({"child.a"})
+        child_analyser = implementation.analyser_for(PYTHON_BACKEND)
+        context = Context() if separate_context else copy_context()
         with pytest.raises(BiltExecutionPlanError):
-            implementation.analyser_for(PYTHON_BACKEND).analyse(request)
+            context.run(child_analyser.analyse, request)
         assert parent.required_inputs_for_target({"child.a"}, "child.b") is None
