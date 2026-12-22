@@ -1,6 +1,6 @@
 """Reuse local structural inspections within one analysis or evaluation batch."""
 
-__all__ = ["evaluation_batch", "get_structural_cache", "structural_cache_scope"]
+__all__ = ["get_structural_cache", "structural_cache_scope"]
 
 import contextlib
 import contextvars
@@ -29,13 +29,6 @@ def get_structural_cache() -> StructuralCache | None:
     """Return the active structural inspection cache."""
     scope = _scope.get()
     return scope.cache if scope is not None else None
-
-
-@contextlib.contextmanager
-def evaluation_batch() -> collections.abc.Generator[None]:
-    """Reuse structural inspections across related evaluations in one batch."""
-    with structural_cache_scope():
-        yield
 
 
 @contextlib.contextmanager

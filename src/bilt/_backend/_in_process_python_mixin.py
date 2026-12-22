@@ -3,6 +3,8 @@
 __all__ = ["InProcessPythonMixin", "PythonIntrinsicBindings"]
 
 import ast
+import contextlib
+import contextvars
 import dataclasses
 import typing
 
@@ -27,6 +29,48 @@ from bilt.core._to_ast import (
     SUM_INTRINSIC_NAME,
     WHERE_INTRINSIC_NAME,
 )
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+    from types import CodeType
+
+    from bilt.symbolic._tree import Tree
+
+type EquationCodeKey = tuple[Tree, str, tuple[str, ...]]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _CompiledFunction:
+    code: CodeType
+    name: str
+    parameters: tuple[str, ...]
+
+
+@dataclasses.dataclass(slots=True)
+class _EquationCodeScope:
+    entries: dict[EquationCodeKey, _CompiledFunction] | None
+
+
+_equation_codes: contextvars.ContextVar[_EquationCodeScope | None] = contextvars.ContextVar(
+    "bilt_equation_codes", default=None
+)
+
+
+@contextlib.contextmanager
+def equation_code_scope() -> Generator[None]:
+    """Reuse equation bytecode while an evaluation batch is active."""
+    existing = _equation_codes.get()
+    if existing is not None and existing.entries is not None:
+        yield
+        return
+
+    scope = _EquationCodeScope({})
+    token = _equation_codes.set(scope)
+    try:
+        yield
+    finally:
+        scope.entries = None
+        _equation_codes.reset(token)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -104,26 +148,52 @@ class InProcessPythonMixin:
 
     def transpile(self, function_definition: ast.FunctionDef) -> BackendCallable:
         """Rewrite the definition with `ast_transformer`, then compile and exec it into `compilation_namespace`."""
+        compiled = self._compile_function(function_definition)
+        return self._bind_function(
+            compiled, typing.cast("dict[str, object]", getattr(function_definition, "_bilt_runtime_bindings", {}))
+        )
+
+    def transpile_equation(
+        self, key: EquationCodeKey, make_definition: Callable[[], ast.FunctionDef]
+    ) -> BackendCallable:
+        """Compile a generated equation for the Python backend with fresh globals."""
+        scope = _equation_codes.get()
+        entries = scope.entries if scope is not None else None
+        if entries is None or type(self.ast_transformer) is not ast.NodeTransformer:
+            return self.transpile(make_definition())
+        compiled = entries.get(key)
+        if compiled is None:
+            # Generated equation definitions use only the backend's namespace
+            # and intrinsics, supplied separately each time the code is bound.
+            compiled = self._compile_function(make_definition())
+            entries[key] = compiled
+        return self._bind_function(compiled, {})
+
+    def _compile_function(self, function_definition: ast.FunctionDef) -> _CompiledFunction:
         transformed = self.ast_transformer.visit(function_definition)
         module = ast.Module(body=[transformed], type_ignores=[])
         ast.fix_missing_locations(module)
 
-        namespace: dict[str, typing.Any] = {
-            **self.compilation_namespace,
-            **typing.cast("dict[str, object]", getattr(function_definition, "_bilt_runtime_bindings", {})),
-            **self.intrinsic_bindings.namespace(),
-        }
-
         try:
             code = compile(module, "<backend_compile>", "exec")
-
         except Exception as e:
             msg = f"Error when trying to compile transformed function '{function_definition.name}' threw error: {e}"
             raise BiltCompilationError(msg) from e
-
-        exec(code, namespace)  # noqa: S102
-        return BackendCallable(
+        return _CompiledFunction(
+            code=code,
             name=function_definition.name,
             parameters=tuple(arg.arg for arg in function_definition.args.args),
-            callable=namespace[function_definition.name],
+        )
+
+    def _bind_function(self, compiled: _CompiledFunction, runtime_bindings: dict[str, object]) -> BackendCallable:
+        namespace: dict[str, typing.Any] = {
+            **self.compilation_namespace,
+            **runtime_bindings,
+            **self.intrinsic_bindings.namespace(),
+        }
+        exec(compiled.code, namespace)  # noqa: S102
+        return BackendCallable(
+            name=compiled.name,
+            parameters=compiled.parameters,
+            callable=namespace[compiled.name],
         )
