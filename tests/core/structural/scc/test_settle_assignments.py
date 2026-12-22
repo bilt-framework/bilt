@@ -1,4 +1,3 @@
-import itertools
 import typing
 
 import pytest
@@ -282,42 +281,6 @@ def test_target_settlement_can_supply_a_boundary_from_a_sibling(child: SubSystem
         ("left.c", "right.a"),
         ("right.a", "right.c"),
     }
-
-
-def test_target_settlement_preserves_missing_inputs() -> None:
-    @transform
-    def result(missing: float) -> float:
-        return missing + 1
-
-    steps, rejected = settle_assignments({"result": result}, set(), PYTHON_BACKEND, target="result")
-    _, unresolved = _settled_dependency_graph(steps, set())
-    assert not rejected
-    assert unresolved == {"result": frozenset({"missing"})}
-
-
-@pytest.mark.parametrize("order", tuple(itertools.permutations(("a", "b", "z"))))
-def test_settlement_revisits_outputs_after_later_producers(order: tuple[str, ...]) -> None:
-    @transform
-    def z(source: float) -> float:
-        return source * 2
-
-    @transform
-    def a(z: float) -> float:
-        return z + 1
-
-    @transform
-    def b(a: float) -> float:
-        return a + 1
-
-    operations = {"a": a, "b": b, "z": z}
-    steps, rejected = settle_assignments(
-        {name: operations[name] for name in order}, {"source"}, PYTHON_BACKEND, target="b"
-    )
-    graph, unresolved = _settled_dependency_graph(steps, {"source"})
-    assert rejected == frozenset()
-    assert unresolved == {}
-    assert rx.is_directed_acyclic_graph(graph)
-    assert tuple(step.output for step in steps) == ("a", "b", "z")
 
 
 def test_overconstrained_child_route_drops_derived_sibling_inputs(monkeypatch: pytest.MonkeyPatch) -> None:

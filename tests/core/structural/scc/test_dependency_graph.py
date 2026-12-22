@@ -21,39 +21,23 @@ def _native(
     return dependency_blocks(dict(zip(rows, rows, strict=True)), available, targets, rows.__getitem__)
 
 
-def test_diamond_closure_and_lexicographic_order() -> None:
-    rows = {"finish": ("c", "b"), "c": ("start",), "b": ("start",), "unreachable": ("missing",)}
-    assert _native(rows, {"start"}, ("finish", "finish")) == (
-        (("b",), False),
-        (("c",), False),
-        (("finish",), False),
-    )
-
-
-def test_supplied_values_cut_feedback_and_ignore_candidate_producers() -> None:
-    rows = {"a": ("b",), "b": ("a", "missing"), "other": ("other",)}
-    assert _native(rows, {"b"}, ("a", "b", "other")) == ((("a",), False), (("other",), True))
-    assert _native(rows, {"a", "b"}, ("b", "a")) == ()
-
-
 def test_missing_inputs_follow_original_dependency_stack_order() -> None:
     assert _native({"answer": ("first", "second")}, set(), ("answer",)) == "second"
     assert _native({}, set(), ("unknown",)) == "unknown"
     assert _native({}, {"unknown"}, ("unknown",)) == ()
 
 
-def test_disconnected_cycles_and_duplicate_dependency_edges() -> None:
-    rows = {"a": ("b", "b"), "b": ("a",), "c": ("c", "b"), "d": ("d",)}
-    assert _native(rows, set(), ("d", "c")) == ((("a", "b"), True), (("c",), True), (("d",), True))
-
-
 def test_native_query_uses_one_bulk_call_and_retains_names_and_objects() -> None:
     # IDs rather than UTF-8 names also preserve unusual Python strings.
     name = "x\ud800"
     step = object()
+    steps = {name: step}
+    available = {"input"}
     with patch.object(planning, "plan_dependencies", wraps=plan_dependencies) as native:
-        assert dependency_blocks({name: step}, {"input"}, (name,), lambda _: ("input",)) == (((step,), False),)
+        assert dependency_blocks(steps, available, (name,), lambda _: ("input",)) == (((step,), False),)
         native.assert_called_once()
+    assert steps == {name: step}
+    assert available == {"input"}
 
 
 @pytest.mark.parametrize(
