@@ -21,6 +21,8 @@ a shared native dependency planner for settled local and qualified assignments.
 PR 15 introduces shared native local incidence ownership and scope queries.
 PR 16 retires Python structural decomposition and its graph-copy preflight.
 PR 17 moves weighted execution candidate graphs and matching into Rust.
+PR 22 moves request-local dependency settlement into Rust and keeps child-route
+queries in Python through a resumable native interface.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary

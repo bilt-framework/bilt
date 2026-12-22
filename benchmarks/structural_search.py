@@ -37,7 +37,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
     from bilt import Implementation
-    from bilt._native import NativeCandidateSearch
+    from bilt._native import NativeCandidateSearch, NativeTargetSettlement
 
 
 @dataclasses.dataclass(frozen=True)
@@ -210,6 +210,27 @@ def _counted_matching(
     return call
 
 
+def _counted_native_resolution(
+    counts: Counter[str],
+    function: Callable[[NativeTargetSettlement], tuple[str, int, list[int], str] | None],
+) -> Callable[[NativeTargetSettlement], tuple[str, int, list[int], str] | None]:
+    label = "dependency_resolution_entries"
+    previous: dict[int, int] = {}
+
+    @functools.wraps(function)
+    def call(engine: NativeTargetSettlement) -> tuple[str, int, list[int], str] | None:
+        result = function(engine)
+        current = engine.resolution_entries()
+        delta = current - previous.get(id(engine), 0)
+        counts[label] += delta
+        previous[id(engine)] = current
+        if result is not None and result[0] == "budget_exceeded":
+            raise SearchWorkBudgetError(label)
+        return result
+
+    return call
+
+
 def instrument(
     solver: str, *, matching_budget: int | None = None, resolution_budget: int | None = None
 ) -> tuple[ExitStack, Counter[str]]:
@@ -235,14 +256,25 @@ def instrument(
 
     stack.enter_context(patch.object(factory, "required_inputs_for_target", required))
     if solver == "scc":
+        stack.enter_context(scc_settlement.native_resolution_budget(resolution_budget))
         for owner, name, label in (
             (scc_planning, "settle_assignments", "settlement_calls"),
-            (scc_settlement._TargetSettlement, "_resolve", "dependency_resolution_entries"),  # noqa: SLF001
             (scc, "realize_plan", "realisation_attempts"),
             (scc_expanded_search, "realize_qualified_plan", "realisation_attempts"),
             (scc, "validate_request_structure", "structural_validation_calls"),
         ):
             stack.enter_context(patch.object(owner, name, counted(label, getattr(owner, name))))
+
+        stack.enter_context(
+            patch.object(
+                scc_settlement.NativeTargetSettlement,
+                "next_action",
+                _counted_native_resolution(
+                    counts,
+                    scc_settlement.NativeTargetSettlement.next_action,
+                ),
+            )
+        )
 
         stack.enter_context(patch.object(scc_search, "next_matching", _counted_matching(counts, matching_budget)))
 

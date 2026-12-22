@@ -38,6 +38,23 @@ class NativeCandidateSearch:
     def set_local_rows(self, rows: dict[int, tuple[int, list[int]]]) -> None: ...
     def next_candidate(self, failed: list[tuple[int, int]]) -> list[tuple[int, int]] | None: ...
 
+class NativeTargetSettlement:
+    def __init__(
+        self,
+        rows: list[tuple[int, list[int], list[int], bool] | None],
+        available: list[int],
+        targets: list[int],
+        preferred: list[tuple[int, list[int]]],
+        defer_child_boundary: bool = False,
+        resolution_budget: int | None = None,
+    ) -> None: ...
+    def next_action(self) -> tuple[str, int, list[int], str] | None: ...
+    def resume_child_route(self, inputs: list[int] | None) -> None: ...
+    def results(
+        self,
+    ) -> tuple[list[tuple[int, int, list[int], list[int] | None]], list[int]]: ...
+    def resolution_entries(self) -> int: ...
+
 class NativeForwardProducers:
     def __init__(
         self, attribute_count: int, rows: list[tuple[list[int], tuple[int, list[int]] | None]], available: list[int]

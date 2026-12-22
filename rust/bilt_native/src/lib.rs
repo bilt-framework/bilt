@@ -15,6 +15,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<structural::NativeIncidence>()?;
     m.add_class::<structural::NativeMatchingGraph>()?;
     m.add_class::<structural::NativeCandidateSearch>()?;
+    m.add_class::<structural::NativeTargetSettlement>()?;
     m.add_class::<structural::NativeProducerHints>()?;
     m.add_class::<structural::NativeForwardProducers>()?;
     m.add_function(wrap_pyfunction!(structural::project_child_boundaries, m)?)?;
