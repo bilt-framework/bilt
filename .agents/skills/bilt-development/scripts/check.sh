@@ -34,6 +34,14 @@ export UV_LOCKED=1
 run uv sync --all-extras --all-groups
 export PYO3_PYTHON
 PYO3_PYTHON="$(uv run python -c 'import sys; print(sys.executable)')"
+if [[ "$(uname -s)" == "Linux" ]]; then
+  python_library_dir="$(uv run python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR") or "")')"
+  if [[ -z "$python_library_dir" ]]; then
+    printf 'Could not determine the Python shared-library directory.\n' >&2
+    exit 1
+  fi
+  export LD_LIBRARY_PATH="$python_library_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 collect_failures=true
 
 run uv run python scripts/generate_readme_svgs.py --check

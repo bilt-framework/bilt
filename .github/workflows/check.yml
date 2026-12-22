@@ -49,7 +49,17 @@ jobs:
         id: configure
         run: |
           python=$(uv run python -c 'import sys; print(sys.executable)')
+          library_dir=$(uv run python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR") or "")')
+          if [[ -z "$library_dir" ]]; then
+            echo "Could not determine the Python shared-library directory." >&2
+            exit 1
+          fi
+          ld_library_path="$library_dir"
+          if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
+            ld_library_path="$ld_library_path:$LD_LIBRARY_PATH"
+          fi
           printf 'PYO3_PYTHON=%s\n' "$python" >> "$GITHUB_ENV"
+          printf 'LD_LIBRARY_PATH=%s\n' "$ld_library_path" >> "$GITHUB_ENV"
 
       - name: Check development skill script syntax
         if: ${{ !cancelled() && steps.configure.outcome == 'success' && matrix.check == 'quality' }}
