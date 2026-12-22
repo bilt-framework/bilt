@@ -8,14 +8,13 @@ use std::sync::Arc;
 
 type Assignment = (usize, usize);
 type ForwardHints = (Vec<(String, usize)>, Vec<usize>);
-type BoundaryRow = Option<(Vec<usize>, Option<usize>)>;
-type Boundary = (usize, Vec<usize>);
+const UNASSIGNED: usize = usize::MAX;
 
 #[pyclass(module = "bilt._native")]
 pub(crate) struct NativeForwardProducers {
     attributes: Arc<[String]>,
     rows: Arc<[ExpandedIncidenceRow]>,
-    reached: Vec<bool>,
+    producers: Vec<usize>,
     pending: Vec<usize>,
 }
 
@@ -26,13 +25,22 @@ impl NativeForwardProducers {
         pending: Vec<usize>,
     ) -> Self {
         // Expanded rows already exclude the supplied inputs.
-        let reached = vec![false; attributes.len()];
+        let producers = vec![UNASSIGNED; attributes.len()];
         Self {
             attributes,
             rows,
-            reached,
+            producers,
             pending,
         }
+    }
+
+    pub(super) fn producer_row(&self, name: &str) -> Option<usize> {
+        let attribute = self
+            .attributes
+            .binary_search_by(|value| value.as_str().cmp(name))
+            .ok()?;
+        let row = self.producers[attribute];
+        (row != UNASSIGNED).then_some(row)
     }
 
     /// Preserve the ordered sweep policy: earlier rows can unlock later
@@ -48,7 +56,7 @@ impl NativeForwardProducers {
                     .attributes
                     .iter()
                     .copied()
-                    .filter(|&id| !self.reached[id]);
+                    .filter(|&id| self.producers[id] == UNASSIGNED);
                 let Some(output) = unknown.next() else {
                     continue;
                 };
@@ -63,7 +71,7 @@ impl NativeForwardProducers {
                     deferred.push(offset);
                     continue;
                 }
-                self.reached[output] = true;
+                self.producers[output] = offset;
                 assignments.push((output, offset));
             }
             self.pending = deferred;
@@ -92,104 +100,30 @@ impl NativeForwardProducers {
         )
     }
 
-    fn accept(&mut self, outputs: Vec<String>) -> PyResult<()> {
-        let ids = outputs
-            .iter()
-            .map(|name| {
-                self.attributes.binary_search(name).map_err(|_| {
+    pub(super) fn accept(&mut self, outputs: Vec<(String, usize)>) -> PyResult<()> {
+        let assignments = outputs
+            .into_iter()
+            .map(|(name, row)| {
+                let attribute = self.attributes.binary_search(&name).map_err(|_| {
                     PyValueError::new_err("Accepted producer references an unknown attribute.")
-                })
+                })?;
+                if !self
+                    .rows
+                    .get(row)
+                    .is_some_and(|source| source.attributes.contains(&attribute))
+                {
+                    return Err(PyValueError::new_err(
+                        "Accepted producer row does not contain its output.",
+                    ));
+                }
+                Ok((attribute, row))
             })
             .collect::<PyResult<Vec<_>>>()?;
-        for id in ids {
-            self.reached[id] = true;
+        for (attribute, row) in assignments {
+            self.producers[attribute] = row;
         }
         Ok(())
     }
-}
-
-/// Return preferred input ports of immediate children reached by the target.
-/// IDs are sorted by the caller's names, preserving traversal order.
-#[pyfunction]
-pub(crate) fn project_child_boundaries(
-    rows: Vec<BoundaryRow>,
-    child_ports: Vec<Vec<usize>>,
-    target: usize,
-) -> PyResult<Vec<Boundary>> {
-    project(&rows, &child_ports, target).map_err(PyValueError::new_err)
-}
-
-fn project(
-    rows: &[BoundaryRow],
-    child_ports: &[Vec<usize>],
-    target: usize,
-) -> Result<Vec<Boundary>, &'static str> {
-    if target >= rows.len()
-        || rows.iter().flatten().any(|(inputs, owner)| {
-            inputs.iter().any(|&id| id >= rows.len())
-                || owner.is_some_and(|id| id >= child_ports.len())
-        })
-        || child_ports.iter().flatten().any(|&id| id >= rows.len())
-    {
-        return Err("Child boundary table references an unknown ID.");
-    }
-    let mut boundaries = Vec::new();
-    let mut visited = vec![false; rows.len()];
-    let mut pending = vec![target];
-    while let Some(port) = pending.pop() {
-        if std::mem::replace(&mut visited[port], true) {
-            continue;
-        }
-        let Some((inputs, owner)) = &rows[port] else {
-            continue;
-        };
-        pending.extend(inputs.iter().copied().filter(|&id| id != port));
-        if let Some(child) = owner {
-            let ports = &child_ports[*child];
-            if ports.contains(&port) {
-                if let Some(boundary) = project_boundary(rows, port, ports, *child) {
-                    boundaries.push((port, boundary));
-                }
-            }
-        }
-    }
-    Ok(boundaries)
-}
-
-fn project_boundary(
-    rows: &[BoundaryRow],
-    output: usize,
-    ports: &[usize],
-    child: usize,
-) -> Option<Vec<usize>> {
-    let mut pending: Vec<_> = rows[output]
-        .as_ref()?
-        .0
-        .iter()
-        .copied()
-        .filter(|&id| id != output)
-        .collect();
-    let mut visited = vec![false; rows.len()];
-    let mut boundary = Vec::new();
-    while let Some(port) = pending.pop() {
-        if port == output {
-            return None;
-        }
-        if std::mem::replace(&mut visited[port], true) {
-            continue;
-        }
-        if ports.contains(&port) {
-            boundary.push(port);
-            continue;
-        }
-        let (inputs, owner) = rows[port].as_ref()?;
-        if *owner != Some(child) {
-            return None;
-        }
-        pending.extend(inputs.iter().copied().filter(|&id| id != port));
-    }
-    boundary.sort_unstable();
-    Some(boundary)
 }
 
 #[cfg(test)]
@@ -242,13 +176,19 @@ mod tests {
             transform(vec![0], None, false),
             transform(vec![1], Some(1), true),
             transform(vec![2, 3], Some(2), false),
+            equation(vec![0, 3]),
         ];
         let mut hints = forward(&["a", "b", "c", "d"], rows);
-        assert_eq!(hints.propagate(), (vec![], vec![]));
-        hints.accept(vec!["d".into()]).unwrap();
-        assert_eq!(hints.propagate(), (vec![("c".into(), 2)], vec![]));
-        assert_eq!(hints.pending, vec![0, 1]);
-        assert!(hints.accept(vec!["unknown".into()]).is_err());
+        assert_eq!(hints.propagate(), (vec![], vec![3]));
+        hints.accept(vec![("d".into(), 3)]).unwrap();
+        assert_eq!(
+            hints.propagate(),
+            (vec![("c".into(), 2), ("a".into(), 3)], vec![])
+        );
+        assert_eq!(hints.pending, vec![1]);
+        assert_eq!(hints.producer_row("d"), Some(3));
+        assert!(hints.accept(vec![("unknown".into(), 0)]).is_err());
+        assert!(hints.accept(vec![("c".into(), 0)]).is_err());
     }
 
     #[test]
@@ -260,32 +200,10 @@ mod tests {
         ];
         let mut hints = forward(&["a", "b", "c"], rows);
         assert_eq!(hints.propagate(), (vec![], vec![0, 1, 2]));
-        hints.accept(vec!["a".into(), "b".into()]).unwrap();
+        hints
+            .accept(vec![("a".into(), 0), ("b".into(), 1)])
+            .unwrap();
         assert_eq!(hints.propagate(), (vec![("c".into(), 2)], vec![]));
         assert!(hints.pending.is_empty());
-    }
-
-    #[test]
-    fn projection_stops_at_child_ports_and_rejects_escape_or_cycle() {
-        // 0 parent target, 1 child output, 2 child internal, 3 child input.
-        let mut rows = vec![
-            Some((vec![1], None)),
-            Some((vec![2], Some(0))),
-            Some((vec![3], Some(0))),
-            None,
-        ];
-        let ports = vec![vec![1, 3]];
-        assert_eq!(project(&rows, &ports, 0).unwrap(), vec![(1, vec![3])]);
-        rows[2] = Some((vec![1], Some(0)));
-        assert!(project(&rows, &ports, 0).unwrap().is_empty());
-        rows[2] = Some((vec![3], None));
-        assert!(project(&rows, &ports, 0).unwrap().is_empty());
-        rows[2] = None;
-        assert!(project(&rows, &ports, 0).unwrap().is_empty());
-    }
-
-    #[test]
-    fn validates_ids_without_python_runtime() {
-        assert!(project(&[Some((vec![0], Some(2)))], &[vec![0]], 0).is_err());
     }
 }

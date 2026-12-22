@@ -203,8 +203,7 @@ class CausalizationStructuralAnalyzer:
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure | None:
         """Try one structurally preferred matching before speculative route discovery."""
-        producers = infer_producers(structure.expansion, structure.incidence, well_determined=True)
-        boundaries = preferred_child_boundaries(self.full_incidence_graph, producers, request.output)
+        producers, boundaries = preferred_child_boundaries(structure.expansion, structure.incidence, request.output)
         if not boundaries:
             return None
         graph = build_matching_graph(self.full_incidence_graph, available)

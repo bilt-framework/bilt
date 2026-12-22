@@ -165,6 +165,10 @@ class StructuralExpansion:
         """Start producer inference without partitioning a completed expansion."""
         return self._native.forward_producers()
 
+    def preferred_child_boundaries(self, forward: NativeForwardProducers, output: str) -> dict[str, frozenset[str]]:
+        """Project the inferred routes onto the immediate children of this expansion."""
+        return {name: frozenset(ports) for name, ports in self._native.preferred_child_boundaries(forward, output)}
+
     def incidence(self) -> NativeExpandedIncidence:
         """Index the completed scope in native source-row order."""
         try:

@@ -4,36 +4,40 @@ __all__ = ["infer_producers", "preferred_child_boundaries"]
 
 import typing
 
-from bilt._native import NativeProducerHints, project_child_boundaries
+from bilt._native import NativeProducerHints
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
-from bilt.core._sub_system import SubSystemConstituent
 
 if typing.TYPE_CHECKING:
-    from bilt._native import NativeExpandedIncidence
+    from bilt._native import NativeExpandedIncidence, NativeForwardProducers
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
         ExpandedConstraint,
         StructuralExpansion,
-    )
-    from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
-        FullIncidenceGraph,
     )
 
 
 def infer_producers(
     expansion: StructuralExpansion,
     incidence: NativeExpandedIncidence | None = None,
-    *,
-    well_determined: bool = False,
 ) -> dict[str, ExpandedConstraint]:
     """Infer promising directions from native rows, retaining source identity."""
-    forward = expansion.forward_producers() if incidence is None else incidence.forward_producers(well_determined)
-    if forward is None:
-        return {}
+    forward = expansion.forward_producers() if incidence is None else incidence.forward_producers()
+    return {} if forward is None else _infer_producers(expansion, forward)
 
+
+def preferred_child_boundaries(
+    expansion: StructuralExpansion, incidence: NativeExpandedIncidence, output: str
+) -> tuple[dict[str, ExpandedConstraint], dict[str, frozenset[str]]]:
+    """Return well-determined producers and their preferred immediate child inputs."""
+    forward = incidence.forward_producers(well_determined=True)
+    producers = _infer_producers(expansion, forward)
+    return producers, expansion.preferred_child_boundaries(forward, output)
+
+
+def _infer_producers(expansion: StructuralExpansion, forward: NativeForwardProducers) -> dict[str, ExpandedConstraint]:
     reached = set(expansion.available)
     producers: dict[str, ExpandedConstraint] = {}
     while True:
@@ -48,12 +52,16 @@ def infer_producers(
             reached.add(name)
         if not can_couple:
             break
-        coupled = _coupled_linear_producers(constraints[len(assignments) :], reached)
+        pending_constraints = constraints[len(assignments) :]
+        coupled = _coupled_linear_producers(pending_constraints, reached)
         if not coupled:
             break
         producers.update(coupled)
         reached.update(coupled)
-        forward.accept(list(coupled))
+        offsets_by_constraint = {
+            id(constraint): row for row, constraint in zip(pending, pending_constraints, strict=True)
+        }
+        forward.accept([(name, offsets_by_constraint[id(constraint)]) for name, constraint in coupled.items()])
     return producers
 
 
@@ -126,33 +134,3 @@ def _supported_linear_component(selected: dict[str, ExpandedConstraint]) -> bool
     except BiltAnalysisError:
         return False
     return True
-
-
-def preferred_child_boundaries(
-    incidence: FullIncidenceGraph, producers: dict[str, ExpandedConstraint], output: str
-) -> dict[str, frozenset[str]]:
-    """Project target dependencies onto immediate child ports as route hints."""
-    child_ports = {
-        child.__bilt_name__: frozenset(child.__bilt_parameters__)
-        for child in incidence.constituents
-        if isinstance(child, SubSystemConstituent)
-    }
-
-    if not child_ports or output not in producers:
-        return {}
-    names = sorted(
-        {output, *producers}
-        | {name for row in producers.values() for name in row.attributes}
-        | {name for ports in child_ports.values() for name in ports}
-    )
-    ids = {name: index for index, name in enumerate(names)}
-    children = {child: index for index, child in enumerate(child_ports)}
-    rows: list[tuple[list[int], int | None] | None] = [None] * len(names)
-    for name, source in producers.items():
-        owner = children.get(source.path[0]) if source.path else None
-        rows[ids[name]] = (sorted(ids[attr] for attr in source.attributes if attr != name), owner)
-    ports = [sorted(ids[name] for name in group) for group in child_ports.values()]
-    return {
-        names[attribute]: frozenset(names[port] for port in boundary)
-        for attribute, boundary in project_child_boundaries(rows, ports, ids[output])
-    }
