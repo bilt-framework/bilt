@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use std::sync::Arc;
 
 type Assignment = (usize, usize);
-type ForwardHints = (Vec<(String, usize)>, Vec<usize>);
+type ForwardHints = (Vec<String>, Vec<usize>);
 const UNASSIGNED: usize = usize::MAX;
 
 #[pyclass(module = "bilt._native")]
@@ -41,6 +41,14 @@ impl NativeForwardProducers {
             .ok()?;
         let row = self.producers[attribute];
         (row != UNASSIGNED).then_some(row)
+    }
+
+    pub(super) fn producer_rows(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.attributes
+            .iter()
+            .zip(&self.producers)
+            .filter(|&(_, &row)| row != UNASSIGNED)
+            .map(|(name, &row)| (name.as_str(), row))
     }
 
     /// Preserve the ordered sweep policy: earlier rows can unlock later
@@ -84,6 +92,12 @@ impl NativeForwardProducers {
 
 #[pymethods]
 impl NativeForwardProducers {
+    fn assignments(&self) -> Vec<(String, usize)> {
+        self.producer_rows()
+            .map(|(name, row)| (name.to_owned(), row))
+            .collect()
+    }
+
     pub(super) fn propagate(&mut self) -> ForwardHints {
         let assignments = self.propagate_ready();
         let coupled_rows = self
@@ -94,7 +108,7 @@ impl NativeForwardProducers {
         (
             assignments
                 .into_iter()
-                .map(|(id, row)| (self.attributes[id].clone(), row))
+                .map(|(id, _)| self.attributes[id].clone())
                 .collect(),
             coupled_rows.collect(),
         )
@@ -181,10 +195,7 @@ mod tests {
         let mut hints = forward(&["a", "b", "c", "d"], rows);
         assert_eq!(hints.propagate(), (vec![], vec![3]));
         hints.accept(vec![("d".into(), 3)]).unwrap();
-        assert_eq!(
-            hints.propagate(),
-            (vec![("c".into(), 2), ("a".into(), 3)], vec![])
-        );
+        assert_eq!(hints.propagate(), (vec!["c".into(), "a".into()], vec![]));
         assert_eq!(hints.pending, vec![1]);
         assert_eq!(hints.producer_row("d"), Some(3));
         assert!(hints.accept(vec![("unknown".into(), 0)]).is_err());
@@ -203,7 +214,7 @@ mod tests {
         hints
             .accept(vec![("a".into(), 0), ("b".into(), 1)])
             .unwrap();
-        assert_eq!(hints.propagate(), (vec![("c".into(), 2)], vec![]));
+        assert_eq!(hints.propagate(), (vec!["c".into()], vec![]));
         assert!(hints.pending.is_empty());
     }
 }

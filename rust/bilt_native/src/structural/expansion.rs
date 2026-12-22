@@ -3,7 +3,10 @@
 
 use super::expanded_incidence::{ExpandedIncidenceRow, NativeExpandedIncidence, RowDirection};
 use super::incidence::Incidence;
-use super::{NativeForwardProducers, NativeIncidence, NativeLocalScope, NativeScopeCache};
+use super::{
+    NativeForwardProducers, NativeIncidence, NativeLocalScope, NativeMatchingGraph,
+    NativeScopeCache,
+};
 use pyo3::exceptions::{PyIndexError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -72,6 +75,11 @@ impl ExpandedRow {
             .map(String::as_str)
             .filter(move |&name| name != output)
     }
+}
+
+enum PreferredSource {
+    Local(usize),
+    Child(usize),
 }
 
 struct Boundary {
@@ -253,6 +261,32 @@ impl NativeStructuralExpansion {
             }
         }
         boundaries
+    }
+
+    /// Boost the local source row or the immediate child instance that owns
+    /// each selected producer. Deeper ports without a root candidate are ignored.
+    fn prefer_producers(&self, forward: &NativeForwardProducers, graph: &mut NativeMatchingGraph) {
+        let root = &self.contexts[0].topology;
+        let hints = forward.producer_rows().filter_map(|(name, offset)| {
+            let row = self.rows.get(offset)?;
+            let source = match self.contexts[row.context].path.first() {
+                Some(child) => PreferredSource::Child(root.child_instance_id(child)?),
+                None => PreferredSource::Local(row.source_id),
+            };
+            Some((root.attribute_id(name)?, source))
+        });
+        graph.prefer_sources(hints, |preferred, (candidate, child_output)| {
+            let Some((name, source)) = root.named_source(candidate) else {
+                return false;
+            };
+            match (preferred, child_output) {
+                (PreferredSource::Child(child), Some(_)) => {
+                    root.child_instance_id(name) == Some(*child)
+                }
+                (PreferredSource::Local(row), None) => *row == source,
+                _ => false,
+            }
+        });
     }
 
     fn rows(&self, offsets: Vec<usize>) -> PyResult<Vec<SnapshotRow>> {

@@ -1,6 +1,6 @@
 """Native execution matching and its original-source sidecar."""
 
-__all__ = ["MatchingGraph", "build_matching_graph", "find_matching", "prefer_producers"]
+__all__ = ["MatchingGraph", "build_matching_graph", "find_matching"]
 
 import typing
 from collections.abc import Mapping
@@ -103,24 +103,6 @@ def build_matching_graph(
             else PlanStep(operation=incidence.constituent(source), output=incidence.attribute(output))
         )
     return MatchingGraph(native, payloads, incidence)
-
-
-def prefer_producers(graph: MatchingGraph, producers: dict[str, ExpandedConstraint]) -> None:
-    """Boost preferred source identities without removing alternative candidates."""
-    preferred_edges = []
-    for first, second in graph.edge_list():
-        attribute, operation = (first, second) if isinstance(graph[first], str) else (second, first)
-        source = producers.get(typing.cast("str", graph[attribute]))
-        if source is None:
-            continue
-        candidate = graph[operation]
-        if isinstance(candidate, PlanStep):
-            preferred = bool(source.path) and source.path[0] == candidate.operation.__bilt_name__
-        else:
-            preferred = not source.path and source.operation is candidate
-        if preferred:
-            preferred_edges.append((first, second))
-    graph.native.prefer_edges(preferred_edges)
 
 
 def find_matching(graph: MatchingGraph) -> dict[str, BiltModelConstituent]:

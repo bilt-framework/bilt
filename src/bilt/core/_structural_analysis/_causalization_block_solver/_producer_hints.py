@@ -19,50 +19,43 @@ if typing.TYPE_CHECKING:
     )
 
 
+_MIN_COUPLED_ROWS = 2
+
+
 def infer_producers(
     expansion: StructuralExpansion,
     incidence: NativeExpandedIncidence | None = None,
-) -> dict[str, ExpandedConstraint]:
-    """Infer promising directions from native rows, retaining source identity."""
+) -> NativeForwardProducers | None:
+    """Infer producer directions while retaining the assignments in Rust."""
     forward = expansion.forward_producers() if incidence is None else incidence.forward_producers()
-    return {} if forward is None else _infer_producers(expansion, forward)
+    if forward is not None:
+        _infer_producers(expansion, forward)
+    return forward
 
 
 def preferred_child_boundaries(
     expansion: StructuralExpansion, incidence: NativeExpandedIncidence, output: str
-) -> tuple[dict[str, ExpandedConstraint], dict[str, frozenset[str]]]:
+) -> tuple[NativeForwardProducers, dict[str, frozenset[str]]]:
     """Return well-determined producers and their preferred immediate child inputs."""
     forward = incidence.forward_producers(well_determined=True)
-    producers = _infer_producers(expansion, forward)
-    return producers, expansion.preferred_child_boundaries(forward, output)
+    _infer_producers(expansion, forward)
+    return forward, expansion.preferred_child_boundaries(forward, output)
 
 
-def _infer_producers(expansion: StructuralExpansion, forward: NativeForwardProducers) -> dict[str, ExpandedConstraint]:
+def _infer_producers(expansion: StructuralExpansion, forward: NativeForwardProducers) -> None:
     reached = set(expansion.available)
-    producers: dict[str, ExpandedConstraint] = {}
     while True:
         assignments, pending = forward.propagate()
-        can_couple = len(pending) > 1
-        offsets = [row for _, row in assignments]
-        if can_couple:
-            offsets.extend(pending)
-        constraints = expansion.constraints(offsets)
-        for (name, _), constraint in zip(assignments, constraints[: len(assignments)], strict=True):
-            producers[name] = constraint
-            reached.add(name)
-        if not can_couple:
-            break
-        pending_constraints = constraints[len(assignments) :]
-        coupled = _coupled_linear_producers(pending_constraints, reached)
+        if len(pending) < _MIN_COUPLED_ROWS:
+            return
+        reached.update(assignments)
+        constraints = expansion.constraints(pending)
+        coupled = _coupled_linear_producers(constraints, reached)
         if not coupled:
-            break
-        producers.update(coupled)
+            return
         reached.update(coupled)
-        offsets_by_constraint = {
-            id(constraint): row for row, constraint in zip(pending, pending_constraints, strict=True)
-        }
-        forward.accept([(name, offsets_by_constraint[id(constraint)]) for name, constraint in coupled.items()])
-    return producers
+        offsets = {id(constraint): row for row, constraint in zip(pending, constraints, strict=True)}
+        forward.accept([(name, offsets[id(constraint)]) for name, constraint in coupled.items()])
 
 
 def _coupled_linear_producers(
@@ -91,7 +84,7 @@ def _coupled_linear_producers(
 
 def _ready_linear_component(constraints: list[ExpandedConstraint], reached: set[str]) -> dict[str, ExpandedConstraint]:
     """Find a supported dependency closure containing a coupled component."""
-    if len(constraints) < 2:  # noqa: PLR2004 - coupled blocks require multiple rows
+    if len(constraints) < _MIN_COUPLED_ROWS:
         return {}
 
     unresolved = [row.attributes - reached for row in constraints]

@@ -67,9 +67,30 @@ impl NativeMatchingGraph {
             .find_edge(NodeIndex::new(first), NodeIndex::new(second))
     }
 
-    pub(super) fn set_weight(&mut self, first: usize, second: usize, weight: i128) {
-        if let Some(edge) = self.find_edge(first, second) {
-            self.graph[edge] = weight;
+    /// Promote only existing edges incident to attributes with a preferred row.
+    /// Candidate payloads identify the model rows even when a child node reuses an index.
+    pub(super) fn prefer_sources<S>(
+        &mut self,
+        producers: impl Iterator<Item = (usize, S)>,
+        matches: impl Fn(&S, Payload) -> bool,
+    ) {
+        let mut preferred = Vec::new();
+        for (attribute, source) in producers {
+            if attribute >= self.graph.node_bound() {
+                continue;
+            }
+            let node = NodeIndex::new(attribute);
+            preferred.extend(self.graph.edges(node).filter_map(|edge| {
+                let candidate = if edge.source() == node {
+                    edge.target()
+                } else {
+                    edge.source()
+                };
+                matches(&source, self.graph[candidate]).then(|| edge.id())
+            }));
+        }
+        for edge in preferred {
+            self.graph[edge] = 2;
         }
     }
 
@@ -153,12 +174,6 @@ impl NativeMatchingGraph {
         }
     }
 
-    fn prefer_edges(&mut self, edges: Vec<(usize, usize)>) {
-        for (first, second) in edges {
-            self.set_weight(first, second, 2);
-        }
-    }
-
     pub(super) fn neighbors(&self, node: usize) -> Vec<usize> {
         if node >= self.graph.node_bound() {
             return Vec::new();
@@ -197,7 +212,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![2]
         );
-        graph.prefer_edges(vec![(0, 1)]);
+        graph.prefer_sources([(0, 1)].into_iter(), |&source, (row, _)| source == row);
         assert_eq!(
             graph
                 .match_pairs()

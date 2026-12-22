@@ -22,6 +22,7 @@ from bilt.core._structural_analysis._causalization_block_solver._producer_hints 
     preferred_child_boundaries,
 )
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
+from bilt.core._structural_analysis._plan import PlanStep
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
@@ -30,11 +31,11 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import Backend, BackendCallable
-    from bilt._native import NativeExpandedIncidence
+    from bilt._native import NativeExpandedIncidence, NativeForwardProducers
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
-    from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
+    from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.core._structural_analysis._realize import RealizationFailure
 
 
@@ -119,21 +120,46 @@ def _nested(depth: int, *, reverse: bool = False) -> Implementation:
     return implementation
 
 
+def _reference_weights(graph: MatchingGraph, producers: dict[str, ExpandedConstraint]) -> list[tuple[int, int, int]]:
+    """Compute the earlier Python edge weights for comparison with native weighting."""
+    edges = []
+    for first, second, weight in graph.weighted_edge_list():
+        attribute, candidate = (
+            (graph[first], graph[second]) if isinstance(graph[first], str) else (graph[second], graph[first])
+        )
+        assert isinstance(attribute, str)
+        source = producers.get(attribute)
+        preferred = False
+        if source is not None:
+            if isinstance(candidate, PlanStep):
+                preferred = bool(source.path) and source.path[0] == candidate.operation.__bilt_name__
+            else:
+                preferred = not source.path and source.operation is candidate
+        edges.append((first, second, 2 if preferred else weight))
+    return edges
+
+
 @pytest.mark.parametrize("reverse", (False, True))
 def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reverse: bool) -> None:
     incidence = _nested(1, reverse=reverse).structural_analysis().incidence
     available = {"inlet", "heat", "flow", "capacity"}
     graph = matching.build_matching_graph(incidence, available)
-    original = list(graph.edge_list())
     expansion = StructuralExpansion(incidence, available, "outlet")
     expansion.complete()
-    matching.prefer_producers(graph, infer_producers(expansion))
+    forward = infer_producers(expansion)
+    assert forward is not None
+    inferred = forward.assignments()
+    producers = {
+        name: row for (name, _), row in zip(inferred, expansion.constraints([row for _, row in inferred]), strict=True)
+    }
+    expected = _reference_weights(graph, producers)
+    expansion.prefer_producers(graph.native, forward)
+    assert graph.weighted_edge_list() == expected
     assignments = matching.find_matching(graph)
     assert assignments["left.outlet"].__bilt_name__ == "left"
     assert assignments["right.inlet"] is connection
     assert assignments["right.outlet"].__bilt_name__ == "right"
     assert assignments["outlet"] is discharge
-    assert list(graph.edge_list()) == original
 
 
 @pytest.mark.parametrize("depth", (1, 2, 3))
@@ -176,7 +202,7 @@ def test_unresolved_expansion_does_not_supply_hints() -> None:
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, {"inlet"}, "outlet")
     assert not expansion.snapshot().complete
-    matching.prefer_producers(graph, infer_producers(expansion))
+    expansion.prefer_producers(graph.native, infer_producers(expansion))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -210,7 +236,7 @@ def test_transform_inputs_are_not_propagated_backwards() -> None:
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, {"supplied"}, "result")
     expansion.complete()
-    matching.prefer_producers(graph, infer_producers(expansion))
+    expansion.prefer_producers(graph.native, infer_producers(expansion))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -243,7 +269,7 @@ def test_self_dependent_transform_is_not_a_forward_source() -> None:
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, set(), "result")
     expansion.complete()
-    matching.prefer_producers(graph, infer_producers(expansion))
+    expansion.prefer_producers(graph.native, infer_producers(expansion))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -264,8 +290,29 @@ def test_single_child_query_does_not_expand_an_ordering_hint(monkeypatch: pytest
     )
 
 
+def test_native_weights_match_local_source_identity_without_decoding_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    @equation
+    def relation(a: float, b: float) -> bool:
+        return b == a + 1
+
+    @equation
+    def other(a: float, b: float) -> bool:
+        return b == a + 2
+
+    def refuse_constraints(*_: object) -> typing.Never:
+        pytest.fail("Acyclic producer preferences must not decode source rows.")
+
+    monkeypatch.setattr(other, "__bilt_name__", relation.__bilt_name__)
+    monkeypatch.setattr(StructuralExpansion, "constraints", refuse_constraints)
+    incidence = FullIncidenceGraph([relation, relation, other])
+    graph = matching.build_matching_graph(incidence, {"a"})
+    expansion = StructuralExpansion(incidence, {"a"}, "b")
+    expansion.prefer_producers(graph.native, infer_producers(expansion))
+    weights = [(graph[first], graph[second], weight) for first, second, weight in graph.weighted_edge_list()]
+    assert weights == [(relation, "b", 2), (relation, "b", 2), (other, "b", 1)]
+
+
 def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
-    from bilt.core._structural_analysis._plan import PlanStep  # noqa: PLC0415
     from bilt.core._structural_analysis._realize import RealizationFailure  # noqa: PLC0415
 
     incidence = _nested(1).structural_analysis().incidence
@@ -273,13 +320,14 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
     graph = matching.build_matching_graph(incidence, available)
     expansion = StructuralExpansion(incidence, available, "outlet")
     expansion.complete()
-    matching.prefer_producers(graph, infer_producers(expansion))
+    expansion.prefer_producers(graph.native, infer_producers(expansion))
     failures: dict[PlanStep, RealizationFailure] = {}
     candidates = search.candidate_assignments(graph, failures, output="outlet")
-    assert next(candidates)["right.inlet"] is connection
+    preferred = dict(next(candidates))
+    assert preferred["right.inlet"] is connection
     failed = PlanStep(operation=connection, output="right.inlet")
     failures[failed] = RealizationFailure(failed_plan_step=failed)
-    assert next(candidates).get("right.inlet") is not connection
+    assert dict(next(candidates)) == preferred | {"right.inlet": preferred["right.outlet"]}
 
 
 def _child_chain() -> tuple[Implementation, Implementation]:
@@ -346,8 +394,9 @@ def test_preferred_boundary_traverses_nested_rows_to_a_supplied_port() -> None:
 
     producers, boundaries = preferred_child_boundaries(structure.expansion, structure.incidence, "answer")
 
-    assert producers["child.inner.b"].operation is relation
-    assert producers["child.inner.b"].path == ("child", "inner")
+    (source,) = structure.expansion.constraints([dict(producers.assignments())["child.inner.b"]])
+    assert source.operation is relation
+    assert source.path == ("child", "inner")
     assert boundaries == {"child.b": frozenset({"child.a"})}
 
 
@@ -400,7 +449,7 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
 
     def prefer(
         expansion: StructuralExpansion, incidence: NativeExpandedIncidence, output: str
-    ) -> tuple[dict[str, ExpandedConstraint], dict[str, frozenset[str]]]:
+    ) -> tuple[NativeForwardProducers, dict[str, frozenset[str]]]:
         producers, boundaries = original_hint(expansion, incidence, output)
         if boundaries and output == "answer":
             assert boundaries["child.c"] == frozenset({"child.b"})

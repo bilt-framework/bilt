@@ -262,15 +262,17 @@ mod tests {
                 equation(vec![2, 3]),
             ],
         );
-        let expected = vec![("x".into(), 1), ("y".into(), 2)];
-        assert_eq!(
-            incidence.forward_producers(false).propagate(),
-            (expected.clone(), vec![0])
-        );
-        assert_eq!(
-            incidence.forward_producers(true).propagate(),
-            (expected, vec![])
-        );
+        let expected = vec!["x".into(), "y".into()];
+        let mut full = incidence.forward_producers(false);
+        let mut well = incidence.forward_producers(true);
+        assert_eq!(full.propagate(), (expected.clone(), vec![0]));
+        assert_eq!(well.propagate(), (expected, vec![]));
+        for forward in [full, well] {
+            assert_eq!(
+                forward.producer_rows().collect::<Vec<_>>(),
+                [("x", 1), ("y", 2)]
+            );
+        }
     }
 
     #[test]
