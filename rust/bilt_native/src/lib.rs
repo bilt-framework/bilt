@@ -13,6 +13,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hello_from_rust, m)?)?;
     m.add_class::<symbolic::NativeDag>()?;
     m.add_class::<structural::NativeIncidence>()?;
+    m.add_class::<structural::NativeLocalScope>()?;
     m.add_class::<structural::NativeMatchingGraph>()?;
     m.add_class::<structural::NativeCandidateSearch>()?;
     m.add_class::<structural::NativeTargetSettlement>()?;

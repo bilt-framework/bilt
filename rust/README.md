@@ -31,6 +31,7 @@ PR 25 proves target coupling from that same finalized incidence and reuses
 each proof for local and qualified support checks.
 PR 28 carries ordinary matching candidates through settlement and block
 ordering using the native model's attribute and source-row IDs.
+PR 29 feeds cached local incidence scopes directly into qualified expansion.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -339,7 +340,11 @@ PR 17 replaces it with a request-local native candidate graph. Request-local
 scope-result caches are unchanged; no route or numerical data enters the
 persistent topology. Qualified expansion state is request-local native state;
 Python still orchestrates candidate queries, opens child implementations, and
-maps source identities.
+maps source identities. Each scope retains its owning native topology and
+the selected row and port IDs. Expansion qualifies those IDs directly and
+deduplicates primitive sources within each instance path. The shared
+inspection cache defers construction of Python model objects until a caller
+requests an inspection view.
 
 ## Native structural decomposition
 
