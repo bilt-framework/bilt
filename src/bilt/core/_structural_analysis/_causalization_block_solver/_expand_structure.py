@@ -17,6 +17,7 @@ from bilt.core._transform import BasicTransform
 if typing.TYPE_CHECKING:
     import collections.abc
 
+    from bilt._native import NativeExpandedIncidence
     from bilt.core._equation import BasicEquation
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralScope
@@ -64,19 +65,6 @@ class ExpansionSnapshot:
     def complete(self) -> bool:
         """Whether every boundary encountered in this request scope is expanded."""
         return not self.unresolved
-
-    def incidence_table(self) -> tuple[dict[str, int], list[tuple[int, int]]]:
-        """Index the definitive unknown incidence in source-row order."""
-        if not self.complete:
-            message = "Cannot build definitive structural incidence with unresolved subsystem boundaries."
-            raise BiltAnalysisError(message)
-        attributes = {name: index for index, name in enumerate(sorted(self.attributes - self.available))}
-        edges = [
-            (node, attributes[attribute])
-            for node, constraint in enumerate(self.constraints, start=len(attributes))
-            for attribute in sorted(constraint.attributes - self.available)
-        ]
-        return attributes, edges
 
 
 @dataclasses.dataclass(frozen=True)
@@ -166,6 +154,13 @@ class StructuralExpansion:
             self._expand(tuple(paths[0]))
         return self.snapshot()
 
+    def incidence(self) -> NativeExpandedIncidence:
+        """Index the completed scope in native source-row order."""
+        try:
+            return self._native.incidence()
+        except ValueError as error:
+            raise BiltAnalysisError(str(error)) from error
+
     def _drain(self) -> None:
         while query := self._native.next_query():
             namespace, supplied, required = query
@@ -174,9 +169,10 @@ class StructuralExpansion:
             rows = []
             for constraint in scope.constraints:
                 connected = set(constraint.__bilt_parameters__)
-                if isinstance(constraint, BasicTransform):
-                    connected.add(constraint.__bilt_name__)
-                rows.append((id(constraint), sorted(connected)))
+                output = constraint.__bilt_name__ if isinstance(constraint, BasicTransform) else None
+                if output is not None:
+                    connected.add(output)
+                rows.append((id(constraint), sorted(connected), output))
             boundaries = [
                 (
                     id(boundary.operation),

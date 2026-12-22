@@ -17,6 +17,7 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltUnderconstrainedError,
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
+from bilt.core._structural_analysis._causalization_block_solver._expanded_planning import matching_graph
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
@@ -24,7 +25,7 @@ from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
-    from bilt.core._structural_analysis._causalization_block_solver._dm import DMPartition
+    from bilt._native import NativeExpandedIncidence
 
 
 @system
@@ -151,27 +152,21 @@ def test_rectangular_nested_coupling_uses_child_capability(
 
 @pytest.mark.parametrize("reverse", (False, True))
 @pytest.mark.parametrize("same_labels", (False, True))
-def test_validation_keeps_full_scope_and_reuses_its_dm_partition(
+def test_validation_and_execution_matching_share_expanded_incidence(
     monkeypatch: pytest.MonkeyPatch,
     *,
     reverse: bool,
     same_labels: bool,
 ) -> None:
-    from bilt.core._structural_analysis._causalization_block_solver import (  # noqa: PLC0415
-        _structural_validation as validation,
-    )
-
-    original = validation.partition_ids
+    original = StructuralExpansion.incidence
     calls = 0
 
-    def counted(
-        nodes: list[int], attributes: list[int], edges: list[tuple[int, int]], supplied: list[int]
-    ) -> DMPartition:
+    def counted(expansion: StructuralExpansion) -> NativeExpandedIncidence:
         nonlocal calls
         calls += 1
-        return original(nodes, attributes, edges, supplied)
+        return original(expansion)
 
-    monkeypatch.setattr(validation, "partition_ids", counted)
+    monkeypatch.setattr(StructuralExpansion, "incidence", counted)
     operations = [total, difference, surplus]
     if same_labels:
         for operation in operations:
@@ -187,6 +182,9 @@ def test_validation_keeps_full_scope_and_reuses_its_dm_partition(
     assert {id(row.operation) for row in full.constraints} == {id(total), id(difference), id(surplus)}
     assert {id(row.operation) for row in core.constraints} == {id(total), id(difference)}
     assert unavoidable_coupled_outputs(core, "x") == frozenset({"x", "y"})
+    candidates = matching_graph(validated)
+    assert tuple(candidates[node] for node in candidates.node_indices()) == ("x", "y", *core.constraints)
+    assert candidates.weighted_edge_list() == [(2, 0, 1), (2, 1, 1), (3, 0, 1), (3, 1, 1)]
     assert calls == 1
 
 

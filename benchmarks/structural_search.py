@@ -115,8 +115,9 @@ class SearchTrial:
 
     def _check_rectangular_shape(self) -> dict[str, int]:
         incidence = self.implementation.structural_analysis().incidence
-        snapshot = StructuralExpansion(incidence, set(self.request.input_domains), self.request.output).finish()
-        partition, attributes = validate_snapshot(snapshot, required=self.request.output)
+        expansion = StructuralExpansion(incidence, set(self.request.input_domains), self.request.output)
+        snapshot = expansion.finish()
+        partition, attributes = validate_snapshot(snapshot, expansion.incidence(), required=self.request.output)
         rows = len(snapshot.constraints)
         if rows >= len(attributes) or attributes[self.request.output] not in partition.well_determined:
             msg = "Rectangular benchmark must have a well-determined target and surplus unknowns."

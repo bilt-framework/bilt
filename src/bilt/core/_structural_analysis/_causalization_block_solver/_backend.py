@@ -342,9 +342,7 @@ class CausalizationStructuralAnalyzer:
             allow_cross_boundary_linear=True,
             allow_local_nonlinear=self.allow_nonlinear,
         ):
-            return analyse_expanded(
-                request, structure.well_determined, self.backend, allow_nonlinear=self.allow_nonlinear
-            )
+            return analyse_expanded(request, structure, self.backend, allow_nonlinear=self.allow_nonlinear)
         msg = (
             f"Cannot compute {request.output} from available inputs {sorted(request.input_domains)}. "
             f"Execution of coupled blocks is not yet supported by this analyser. "
@@ -429,7 +427,7 @@ class CausalizationStructuralAnalyzer:
         if not unavoidable_coupled_outputs(
             structure.well_determined, output, allow_local_linear=True, allow_cross_boundary_linear=True
         ):
-            return required_inputs_expanded(structure.well_determined, output)
+            return required_inputs_expanded(structure, output)
         return None
 
     def _prefer_child_producers(

@@ -6,7 +6,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 
-type Partition = (Vec<usize>, Vec<usize>, Vec<usize>);
+pub(super) type Partition = (Vec<usize>, Vec<usize>, Vec<usize>);
 
 struct Bipartite {
     ids: Vec<usize>,
@@ -237,6 +237,28 @@ pub(crate) fn decompose_incidence(
     Bipartite::new(nodes, attributes, edges, supplied)
         .map(|graph| graph.partition())
         .map_err(PyValueError::new_err)
+}
+
+/// Dense IDs from finalized expansion: attributes first, then source rows.
+pub(super) fn decompose_dense(
+    attribute_count: usize,
+    rows: impl ExactSizeIterator<Item = impl AsRef<[usize]>>,
+) -> Partition {
+    let node_count = attribute_count + rows.len();
+    let mut adjacent = vec![Vec::new(); node_count];
+    for (index, attributes) in rows.enumerate() {
+        let row = attribute_count + index;
+        for &attribute in attributes.as_ref() {
+            adjacent[attribute].push(row);
+            adjacent[row].push(attribute);
+        }
+    }
+    Bipartite {
+        ids: (0..node_count).collect(),
+        attributes: (0..node_count).map(|id| id < attribute_count).collect(),
+        adjacent,
+    }
+    .partition()
 }
 
 #[cfg(test)]

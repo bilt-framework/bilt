@@ -9,33 +9,19 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import B
 from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph, Payload
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation, QualifiedStep
-from bilt.core._transform import BasicTransform
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
-        ExpandedConstraint,
-        ExpansionSnapshot,
-    )
+    from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpandedConstraint
+    from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
 
 
-def matching_graph(structure: ExpansionSnapshot) -> MatchingGraph:
-    """Use primitive rows, retaining transform direction and source identity."""
-    unknowns = structure.attributes - structure.available
-    attributes = {name: index for index, name in enumerate(sorted(unknowns))}
-    payloads: list[Payload] = [*attributes, *structure.constraints]
-    edges = []
-    for row, constraint in enumerate(structure.constraints, start=len(attributes)):
-        prefix = ".".join((*constraint.path, "")) if constraint.path else ""
-        candidates = (
-            {prefix + constraint.operation.__bilt_name__}
-            if isinstance(constraint.operation, BasicTransform)
-            else constraint.attributes
-        )
-        # The previous unweighted rustworkx wrapper used default_weight=1.
-        edges.extend((row, attributes[name], 1) for name in sorted(candidates & unknowns))
-    return MatchingGraph.from_table(payloads, edges)
+def matching_graph(structure: ValidatedStructure) -> MatchingGraph:
+    """Build execution candidates lazily from the native well-determined region."""
+    native, attributes = structure.incidence.matching_graph()
+    payloads: list[Payload] = [*attributes, *structure.well_determined.constraints]
+    return MatchingGraph(native, dict(enumerate(payloads)))
 
 
 def matching_step(graph: MatchingGraph, first: int, second: int) -> QualifiedStep:
