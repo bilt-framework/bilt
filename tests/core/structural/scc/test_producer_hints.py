@@ -34,7 +34,6 @@ def test_forward_producers_recognises_small_local_linear_block() -> None:
         available=frozenset({"inner.a", "inner.b"}),
         unresolved=(),
         expanded_paths=frozenset({("inner",)}),
-        query_count=0,
     )
 
     producers = infer_producers(snapshot)
@@ -61,7 +60,6 @@ def test_forward_producers_does_not_prefer_nonlinear_coupling() -> None:
         available=frozenset({"a", "b"}),
         unresolved=(),
         expanded_paths=frozenset(),
-        query_count=0,
     )
 
     assert infer_producers(snapshot) == {}
@@ -108,7 +106,6 @@ def test_forward_producers_recognises_larger_sparse_linear_blocks(size: int) -> 
         available=known,
         unresolved=(),
         expanded_paths=frozenset(),
-        query_count=0,
     )
 
     producers = infer_producers(snapshot)
@@ -141,7 +138,6 @@ def test_forward_producers_recognises_mixed_parent_child_linear_block() -> None:
         available=frozenset({"child.a", "b"}),
         unresolved=(),
         expanded_paths=frozenset({("child",)}),
-        query_count=0,
     )
     producers = infer_producers(snapshot)
     assert set(producers) == {"child.x", "child.y"}
@@ -166,7 +162,6 @@ def test_forward_producers_does_not_hint_incomplete_coupled_group() -> None:
         available=frozenset({"a", "b"}),
         unresolved=(),
         expanded_paths=frozenset(),
-        query_count=0,
     )
     assert infer_producers(snapshot) == {}
 
@@ -210,6 +205,5 @@ def test_unsupported_native_hint_does_not_hide_other_supported_component() -> No
         available=frozenset(),
         unresolved=(),
         expanded_paths=frozenset(),
-        query_count=0,
     )
     assert set(infer_producers(snapshot)) == {"a", "b"}

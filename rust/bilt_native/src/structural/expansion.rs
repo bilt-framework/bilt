@@ -18,7 +18,6 @@ type Snapshot = (
     Vec<SnapshotRow>,
     Vec<SnapshotBoundary>,
     Vec<Path>,
-    usize,
 );
 
 struct Context {
@@ -67,7 +66,6 @@ pub(crate) struct NativeStructuralExpansion {
     boundaries: BTreeMap<Path, Boundary>,
     pending: Vec<(usize, String)>,
     scheduled: HashSet<(usize, String)>,
-    query_count: usize,
 }
 
 #[pymethods]
@@ -89,7 +87,6 @@ impl NativeStructuralExpansion {
             boundaries: BTreeMap::new(),
             pending: Vec::new(),
             scheduled: HashSet::new(),
-            query_count: 0,
         };
         expansion.add_attributes([output]);
         expansion
@@ -175,7 +172,6 @@ impl NativeStructuralExpansion {
                     required,
                 });
         }
-        self.query_count += 1;
         Ok(())
     }
 
@@ -262,7 +258,6 @@ impl NativeStructuralExpansion {
                 .skip(1)
                 .map(|context| context.path.clone())
                 .collect(),
-            self.query_count,
         )
     }
 }
@@ -398,7 +393,7 @@ mod tests {
                 vec!["a".into(), "b".into()],
             )
             .unwrap();
-        let (attributes, available, rows, boundaries, paths, queries) = expansion.snapshot();
+        let (attributes, available, rows, boundaries, paths) = expansion.snapshot();
         assert_eq!(attributes, vec!["child.a", "child.b"]);
         assert_eq!(available, vec!["child.a"]);
         assert_eq!(
@@ -411,7 +406,6 @@ mod tests {
         );
         assert!(boundaries.is_empty());
         assert_eq!(paths, vec![vec![String::from("child")]]);
-        assert_eq!(queries, 2);
     }
 
     #[test]
@@ -490,7 +484,7 @@ mod tests {
                 vec!["child.b".into()],
             )
             .unwrap();
-        let (attributes, available, rows, boundaries, _, _) = expansion.snapshot();
+        let (attributes, available, rows, boundaries, _) = expansion.snapshot();
         assert_eq!(attributes, vec!["child.a", "child.b"]);
         assert!(available.is_empty());
         assert_eq!(

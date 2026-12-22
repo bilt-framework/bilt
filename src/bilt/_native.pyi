@@ -78,7 +78,6 @@ class NativeStructuralExpansion:
         list[tuple[list[str], int, list[str]]],
         list[tuple[list[str], int, list[str], list[str]]],
         list[list[str]],
-        int,
     ]: ...
 
 class NativeForwardProducers:

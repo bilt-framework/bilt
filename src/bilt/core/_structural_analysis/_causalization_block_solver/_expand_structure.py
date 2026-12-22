@@ -58,7 +58,6 @@ class ExpansionSnapshot:
     available: frozenset[str]
     unresolved: tuple[UnresolvedBoundary, ...]
     expanded_paths: frozenset[tuple[str, ...]]
-    query_count: int
 
     @property
     def complete(self) -> bool:
@@ -105,7 +104,7 @@ class StructuralExpansion:
 
     def snapshot(self) -> ExpansionSnapshot:
         """Capture discovered constraints and unresolved boundaries without opening children."""
-        attributes, available, rows, boundaries, expanded_paths, query_count = self._native.snapshot()
+        attributes, available, rows, boundaries, expanded_paths = self._native.snapshot()
         return ExpansionSnapshot(
             constraints=tuple(
                 ExpandedConstraint(
@@ -118,7 +117,6 @@ class StructuralExpansion:
             attributes=frozenset(attributes),
             available=frozenset(available),
             expanded_paths=frozenset(map(tuple, expanded_paths)),
-            query_count=query_count,
             unresolved=tuple(
                 UnresolvedBoundary(
                     tuple(path),
