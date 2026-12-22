@@ -17,10 +17,10 @@ from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as scc
+from bilt.core._structural_analysis._causalization_block_solver import _candidate_search as scc_search
 from bilt.core._structural_analysis._causalization_block_solver import _expanded_planning as scc_expanded_planning
 from bilt.core._structural_analysis._causalization_block_solver import _expanded_search as scc_expanded_search
 from bilt.core._structural_analysis._causalization_block_solver import _planning as scc_planning
-from bilt.core._structural_analysis._causalization_block_solver import _search as scc_search
 from bilt.core._structural_analysis._causalization_block_solver import _settle_assignments as scc_settlement
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
@@ -37,6 +37,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
     from bilt import Implementation
+    from bilt._native import NativeCandidateSearch
 
 
 @dataclasses.dataclass(frozen=True)
@@ -191,6 +192,24 @@ def _counted_operation(
     return call
 
 
+def _counted_matching(
+    counts: Counter[str], budget: int | None
+) -> Callable[[NativeCandidateSearch, list[tuple[int, int]]], list[tuple[int, int]] | None]:
+    original = scc_search.next_matching
+    label = "execution_matching_calls"
+
+    @functools.wraps(original)
+    def call(search: NativeCandidateSearch, failed: list[tuple[int, int]]) -> list[tuple[int, int]] | None:
+        result = original(search, failed)
+        if result is not None:
+            if budget is not None and counts[label] >= budget:
+                raise SearchWorkBudgetError(label)
+            counts[label] += 1
+        return result
+
+    return call
+
+
 def instrument(
     solver: str, *, matching_budget: int | None = None, resolution_budget: int | None = None
 ) -> tuple[ExitStack, Counter[str]]:
@@ -217,8 +236,6 @@ def instrument(
     stack.enter_context(patch.object(factory, "required_inputs_for_target", required))
     if solver == "scc":
         for owner, name, label in (
-            (scc_search, "find_matching", "execution_matching_calls"),
-            (scc_expanded_search, "find_matching", "execution_matching_calls"),
             (scc_planning, "settle_assignments", "settlement_calls"),
             (scc_settlement._TargetSettlement, "_resolve", "dependency_resolution_entries"),  # noqa: SLF001
             (scc, "realize_plan", "realisation_attempts"),
@@ -226,6 +243,8 @@ def instrument(
             (scc, "validate_request_structure", "structural_validation_calls"),
         ):
             stack.enter_context(patch.object(owner, name, counted(label, getattr(owner, name))))
+
+        stack.enter_context(patch.object(scc_search, "next_matching", _counted_matching(counts, matching_budget)))
 
         def checked_plan(function: Callable[..., object]) -> Callable[..., object]:
             @functools.wraps(function)

@@ -220,7 +220,7 @@ def test_nonlinear_coupling_retains_fast_rejection(monkeypatch: pytest.MonkeyPat
         message = "Execution matching must not run for this unsupported coupled block."
         raise AssertionError(message)
 
-    monkeypatch.setattr(search, "find_matching", unexpected)
+    monkeypatch.setattr(search, "candidate_assignments", unexpected)
     with pytest.raises(BiltAnalysisError, match="coupled blocks"):
         _case([nonlinear, difference], dict.fromkeys({"p", "q"}, Domain.scalar()), "x", PYTHON_BACKEND)
 

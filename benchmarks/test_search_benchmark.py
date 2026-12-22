@@ -170,7 +170,7 @@ def test_setup_failure_restores_solver_selection(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.parametrize("solver", ("exhaustive", "scc"))
 def test_counter_trial_checks_answer_and_restores_patches(solver: str) -> None:
     original_factory = implementation_module.CausalizationStructuralAnalyzer
-    original_matching = search.scc_search.find_matching
+    original_matching = search.scc_search.next_matching
     original_plan = search.scc_planning.plan_blocks
     original_settlement = search.scc_planning.settle_assignments
     details = search.count_search(
@@ -185,7 +185,7 @@ def test_counter_trial_checks_answer_and_restores_patches(solver: str) -> None:
         assert counts["settlement_calls"] > 0
         assert counts["candidate_checks"] > 0
     assert implementation_module.CausalizationStructuralAnalyzer is original_factory
-    assert search.scc_search.find_matching is original_matching
+    assert search.scc_search.next_matching is original_matching
     assert search.scc_planning.plan_blocks is original_plan
     assert search.scc_planning.settle_assignments is original_settlement
     with pytest.raises(BiltNoActiveEvaluationError):
@@ -194,14 +194,14 @@ def test_counter_trial_checks_answer_and_restores_patches(solver: str) -> None:
 
 def test_counter_failure_restores_patches(monkeypatch: pytest.MonkeyPatch) -> None:
     original_factory = implementation_module.CausalizationStructuralAnalyzer
-    original_matching = search.scc_search.find_matching
+    original_matching = search.scc_search.next_matching
     original_plan = search.scc_planning.plan_blocks
     original_settlement = search.scc_planning.settle_assignments
     monkeypatch.setattr(search, "expected_value", lambda **_: -1.0)
     with pytest.raises(AssertionError, match="Expected -1"):
         search.count_search(search.SearchCase(solver="scc", layout="links", coupled=False, depth=0, rectangular=False))
     assert implementation_module.CausalizationStructuralAnalyzer is original_factory
-    assert search.scc_search.find_matching is original_matching
+    assert search.scc_search.next_matching is original_matching
     assert search.scc_planning.plan_blocks is original_plan
     assert search.scc_planning.settle_assignments is original_settlement
     with pytest.raises(BiltNoActiveEvaluationError):
@@ -214,7 +214,7 @@ pytest_plugins = ("pytester",)
 def test_expanded_search_counters_include_matching_planning_and_realisation() -> None:
     from difficult_models import DifficultCase, DifficultTrial  # noqa: PLC0415
 
-    original_matching = search.scc_expanded_search.find_matching
+    original_matching = search.scc_search.next_matching
     original_plan = search.scc_expanded_planning.plan_blocks
     original_realize = search.scc_expanded_search.realize_qualified_plan
     trial = DifficultTrial.prepare_difficult(DifficultCase("scc", "heat", 1))
@@ -227,7 +227,7 @@ def test_expanded_search_counters_include_matching_planning_and_realisation() ->
             assert counts[name] > 0
     finally:
         trial.close()
-    assert search.scc_expanded_search.find_matching is original_matching
+    assert search.scc_search.next_matching is original_matching
     assert search.scc_expanded_planning.plan_blocks is original_plan
     assert search.scc_expanded_search.realize_qualified_plan is original_realize
 

@@ -66,7 +66,10 @@ impl NativeMatchingGraph {
         }
     }
 
-    fn from_edges(node_count: usize, edges: Vec<WeightedEdge>) -> Result<Self, &'static str> {
+    pub(super) fn from_edges(
+        node_count: usize,
+        edges: Vec<WeightedEdge>,
+    ) -> Result<Self, &'static str> {
         if node_count >= u32::MAX as usize {
             return Err("Matching node count exceeds index capacity.");
         }
@@ -115,7 +118,7 @@ impl NativeMatchingGraph {
             .collect()
     }
 
-    fn edges(&self) -> Vec<(usize, usize)> {
+    pub(super) fn edges(&self) -> Vec<(usize, usize)> {
         self.graph
             .edge_references()
             .map(|edge| (edge.source().index(), edge.target().index()))
@@ -149,7 +152,7 @@ impl NativeMatchingGraph {
         }
     }
 
-    fn neighbors(&self, node: usize) -> Vec<usize> {
+    pub(super) fn neighbors(&self, node: usize) -> Vec<usize> {
         if node >= self.graph.node_bound() {
             return Vec::new();
         }
@@ -159,7 +162,7 @@ impl NativeMatchingGraph {
             .collect()
     }
 
-    fn degree(&self, node: usize) -> usize {
+    pub(super) fn degree(&self, node: usize) -> usize {
         if node >= self.graph.node_bound() {
             return 0;
         }
