@@ -9,6 +9,7 @@ mod forward_producers;
 mod incidence;
 mod matching;
 mod producer_hints;
+mod settlement;
 pub(crate) use candidate_search::NativeCandidateSearch;
 pub(crate) use candidates::NativeMatchingGraph;
 pub(crate) use coupling::coupled_components;
@@ -16,6 +17,7 @@ pub(crate) use forward_producers::{project_child_boundaries, NativeForwardProduc
 pub(crate) use incidence::NativeIncidence;
 pub(crate) use matching::decompose_incidence;
 pub(crate) use producer_hints::NativeProducerHints;
+pub(crate) use settlement::NativeTargetSettlement;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

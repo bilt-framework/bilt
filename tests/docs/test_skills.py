@@ -27,3 +27,5 @@ def test_development_skill_checks_match_ci() -> None:
 
     assert ci_checks
     assert local_checks == ci_checks
+    assert "LD_LIBRARY_PATH" in script
+    assert "LD_LIBRARY_PATH" in workflow
