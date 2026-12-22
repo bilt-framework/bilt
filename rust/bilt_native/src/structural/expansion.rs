@@ -1,0 +1,544 @@
+//! Request-local qualified structural expansion state.
+//! Python supplies cached model scopes and retains source objects; this state
+//! owns the qualified frontier, deduplication, and unresolved boundaries.
+
+use pyo3::exceptions::{PyKeyError, PyValueError};
+use pyo3::prelude::*;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+type Path = Vec<String>;
+type Query = (Path, Vec<String>, Vec<String>);
+type ScopeRow = (usize, Vec<String>);
+type ScopeBoundary = (usize, String, Vec<String>, Vec<String>);
+type SnapshotRow = (Path, usize, Vec<String>);
+type SnapshotBoundary = (Path, usize, Vec<String>, Vec<String>);
+type Snapshot = (
+    Vec<String>,
+    Vec<String>,
+    Vec<SnapshotRow>,
+    Vec<SnapshotBoundary>,
+    Vec<Path>,
+    usize,
+);
+
+struct Context {
+    path: Path,
+    attribute_names: HashSet<String>,
+    ancestors: Vec<usize>,
+}
+
+struct ExpandedRow {
+    path: Path,
+    source_id: usize,
+    attributes: BTreeSet<String>,
+}
+
+struct Boundary {
+    source_id: usize,
+    available: BTreeSet<String>,
+    required: BTreeSet<String>,
+}
+
+enum ExpandError {
+    UnknownPath(Path),
+    Recursive(Path),
+}
+
+impl ExpandError {
+    fn into_pyerr(self) -> PyErr {
+        match self {
+            Self::UnknownPath(path) => PyKeyError::new_err(path.join(".")),
+            Self::Recursive(path) => PyValueError::new_err(format!(
+                "Recursive subsystem containment at '{}' is not supported.",
+                path.join(".")
+            )),
+        }
+    }
+}
+
+#[pyclass(module = "bilt._native")]
+pub(crate) struct NativeStructuralExpansion {
+    available: HashSet<String>,
+    attributes: BTreeSet<String>,
+    contexts: Vec<Context>,
+    context_indices: HashMap<Path, usize>,
+    rows: Vec<ExpandedRow>,
+    row_indices: HashMap<(Path, usize), usize>,
+    boundaries: BTreeMap<Path, Boundary>,
+    pending: Vec<(usize, String)>,
+    scheduled: HashSet<(usize, String)>,
+    query_count: usize,
+}
+
+#[pymethods]
+impl NativeStructuralExpansion {
+    #[new]
+    fn new(root_attributes: Vec<String>, available: Vec<String>, output: String) -> Self {
+        let root = Context {
+            path: Vec::new(),
+            attribute_names: root_attributes.into_iter().collect(),
+            ancestors: Vec::new(),
+        };
+        let mut expansion = Self {
+            available: available.into_iter().collect(),
+            attributes: BTreeSet::new(),
+            contexts: vec![root],
+            context_indices: HashMap::from([(Vec::new(), 0)]),
+            rows: Vec::new(),
+            row_indices: HashMap::new(),
+            boundaries: BTreeMap::new(),
+            pending: Vec::new(),
+            scheduled: HashSet::new(),
+            query_count: 0,
+        };
+        expansion.add_attributes([output]);
+        expansion
+    }
+
+    /// Return the next batched local query as (path, supplied, required).
+    fn next_query(&mut self) -> Option<Query> {
+        let namespace = self.pending.last()?.0;
+        let mut required = BTreeSet::new();
+        let mut remaining = Vec::new();
+        for job in std::mem::take(&mut self.pending) {
+            if job.0 == namespace {
+                required.insert(job.1);
+            } else {
+                remaining.push(job);
+            }
+        }
+        self.pending = remaining;
+
+        let context = &self.contexts[namespace];
+        let prefix = prefix(&context.path);
+        let supplied = self
+            .available
+            .iter()
+            .filter_map(|name| name.strip_prefix(&prefix).map(str::to_owned))
+            .collect::<BTreeSet<_>>();
+        Some((
+            context.path.clone(),
+            supplied.into_iter().collect(),
+            required.into_iter().collect(),
+        ))
+    }
+
+    /// Merge one Python-inspected scope and schedule newly exposed attributes.
+    fn merge_scope(
+        &mut self,
+        path: Vec<String>,
+        rows: Vec<ScopeRow>,
+        boundaries: Vec<ScopeBoundary>,
+        attributes: Vec<String>,
+    ) -> PyResult<()> {
+        if !self.context_indices.contains_key(&path) {
+            return Err(PyKeyError::new_err(path.join(".")));
+        }
+        let qualified_attributes = attributes
+            .into_iter()
+            .map(|attribute| format!("{}{attribute}", prefix(&path)))
+            .collect::<Vec<_>>();
+        self.add_attributes(qualified_attributes);
+
+        for (source_id, attributes) in rows {
+            let key = (path.clone(), source_id);
+            let qualified = attributes
+                .into_iter()
+                .map(|attribute| format!("{}{attribute}", prefix(&path)))
+                .collect::<BTreeSet<_>>();
+            if let Some(&index) = self.row_indices.get(&key) {
+                self.rows[index].attributes.extend(qualified);
+            } else {
+                self.row_indices.insert(key, self.rows.len());
+                self.rows.push(ExpandedRow {
+                    path: path.clone(),
+                    source_id,
+                    attributes: qualified,
+                });
+            }
+        }
+
+        for (source_id, child_name, available, required) in boundaries {
+            let mut child_path = path.clone();
+            child_path.push(child_name);
+            if self.context_indices.contains_key(&child_path) {
+                continue;
+            }
+            let available = available.into_iter().collect();
+            let required = required.into_iter().collect::<BTreeSet<_>>();
+            self.boundaries
+                .entry(child_path)
+                .and_modify(|previous| previous.required.extend(required.iter().cloned()))
+                .or_insert(Boundary {
+                    source_id,
+                    available,
+                    required,
+                });
+        }
+        self.query_count += 1;
+        Ok(())
+    }
+
+    fn boundary_source_id(&self, path: Vec<String>) -> PyResult<usize> {
+        self.boundaries
+            .get(&path)
+            .map(|boundary| boundary.source_id)
+            .ok_or_else(|| PyKeyError::new_err(path.join(".")))
+    }
+
+    fn is_expanded(&self, path: Vec<String>) -> bool {
+        self.context_indices.contains_key(&path)
+    }
+
+    /// Validate a requested child against the active ancestor chain.
+    fn check_expand(&self, path: Vec<String>, implementation_id: usize) -> PyResult<()> {
+        self.validate_expand(&path, implementation_id)
+            .map_err(ExpandError::into_pyerr)
+    }
+
+    /// Register a child context after Python has obtained its cached analysis.
+    fn open_context(
+        &mut self,
+        path: Vec<String>,
+        implementation_id: usize,
+        attribute_names: Vec<String>,
+    ) -> PyResult<()> {
+        if self.context_indices.contains_key(&path) {
+            return Ok(());
+        }
+        self.validate_expand(&path, implementation_id)
+            .map_err(ExpandError::into_pyerr)?;
+        let parent = &path[..path.len() - 1];
+        let parent_id = self.context_indices[parent];
+        let mut ancestors = self.contexts[parent_id].ancestors.clone();
+        ancestors.push(implementation_id);
+        let context_id = self.contexts.len();
+        self.contexts.push(Context {
+            path: path.clone(),
+            attribute_names: attribute_names.into_iter().collect(),
+            ancestors,
+        });
+        self.context_indices.insert(path.clone(), context_id);
+        self.boundaries.remove(&path);
+
+        let attributes = self.attributes.iter().cloned().collect::<Vec<_>>();
+        for attribute in attributes {
+            self.schedule(context_id, &attribute);
+        }
+        Ok(())
+    }
+
+    fn boundary_paths(&self) -> Vec<Path> {
+        self.boundaries.keys().cloned().collect()
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        (
+            self.attributes.iter().cloned().collect(),
+            self.available.iter().cloned().collect(),
+            self.rows
+                .iter()
+                .map(|row| {
+                    (
+                        row.path.clone(),
+                        row.source_id,
+                        row.attributes.iter().cloned().collect(),
+                    )
+                })
+                .collect(),
+            self.boundaries
+                .iter()
+                .map(|(path, boundary)| {
+                    (
+                        path.clone(),
+                        boundary.source_id,
+                        boundary.available.iter().cloned().collect(),
+                        boundary.required.iter().cloned().collect(),
+                    )
+                })
+                .collect(),
+            self.contexts
+                .iter()
+                .skip(1)
+                .map(|context| context.path.clone())
+                .collect(),
+            self.query_count,
+        )
+    }
+}
+
+impl NativeStructuralExpansion {
+    fn validate_expand(
+        &self,
+        path: &[String],
+        implementation_id: usize,
+    ) -> Result<(), ExpandError> {
+        if self.context_indices.contains_key(path) {
+            return Ok(());
+        }
+        if !self.boundaries.contains_key(path) || path.is_empty() {
+            return Err(ExpandError::UnknownPath(path.to_vec()));
+        }
+        let parent = &path[..path.len() - 1];
+        let parent_id = self
+            .context_indices
+            .get(parent)
+            .ok_or_else(|| ExpandError::UnknownPath(path.to_vec()))?;
+        if self.contexts[*parent_id]
+            .ancestors
+            .contains(&implementation_id)
+        {
+            return Err(ExpandError::Recursive(path.to_vec()));
+        }
+        Ok(())
+    }
+    fn add_attributes(&mut self, attributes: impl IntoIterator<Item = String>) {
+        for attribute in attributes {
+            if self.attributes.insert(attribute.clone()) {
+                for namespace in 0..self.contexts.len() {
+                    self.schedule(namespace, &attribute);
+                }
+            }
+        }
+    }
+
+    fn schedule(&mut self, namespace: usize, attribute: &str) {
+        if self.available.contains(attribute) {
+            return;
+        }
+        let context = &self.contexts[namespace];
+        let prefix = prefix(&context.path);
+        let Some(local) = attribute.strip_prefix(&prefix) else {
+            return;
+        };
+        if !context.attribute_names.contains(local) {
+            return;
+        }
+        let job = (namespace, local.to_owned());
+        if self.scheduled.insert(job.clone()) {
+            self.pending.push(job);
+        }
+    }
+}
+
+fn prefix(path: &[String]) -> String {
+    if path.is_empty() {
+        String::new()
+    } else {
+        format!("{}.", path.join("."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batches_pending_attributes_for_one_context() {
+        let mut expansion = NativeStructuralExpansion::new(
+            vec!["a".into(), "b".into(), "c".into()],
+            vec![],
+            "c".into(),
+        );
+        assert_eq!(
+            expansion.next_query(),
+            Some((vec![], vec![], vec!["c".into()]))
+        );
+        expansion
+            .merge_scope(
+                vec![],
+                vec![(7, vec!["a".into(), "b".into(), "c".into()])],
+                vec![],
+                vec!["a".into(), "b".into(), "c".into()],
+            )
+            .unwrap();
+        assert_eq!(
+            expansion.next_query(),
+            Some((vec![], vec![], vec!["a".into(), "b".into()]))
+        );
+    }
+
+    #[test]
+    fn opens_child_context_and_keeps_its_boundary_qualified() {
+        let mut expansion = NativeStructuralExpansion::new(
+            vec!["child.a".into(), "child.b".into()],
+            vec!["child.a".into()],
+            "child.b".into(),
+        );
+        let query = expansion.next_query().unwrap();
+        assert_eq!(
+            query,
+            (vec![], vec!["child.a".into()], vec!["child.b".into()])
+        );
+        expansion
+            .merge_scope(
+                vec![],
+                vec![],
+                vec![(11, "child".into(), vec!["a".into()], vec!["b".into()])],
+                vec!["child.b".into()],
+            )
+            .unwrap();
+        assert_eq!(
+            expansion.boundary_source_id(vec!["child".into()]).unwrap(),
+            11
+        );
+        expansion.check_expand(vec!["child".into()], 42).unwrap();
+        expansion
+            .open_context(vec!["child".into()], 42, vec!["a".into(), "b".into()])
+            .unwrap();
+        assert_eq!(
+            expansion.next_query(),
+            Some((vec!["child".into()], vec!["a".into()], vec!["b".into()]))
+        );
+        expansion
+            .merge_scope(
+                vec!["child".into()],
+                vec![(12, vec!["a".into(), "b".into()])],
+                vec![],
+                vec!["a".into(), "b".into()],
+            )
+            .unwrap();
+        let (attributes, available, rows, boundaries, paths, queries) = expansion.snapshot();
+        assert_eq!(attributes, vec!["child.a", "child.b"]);
+        assert_eq!(available, vec!["child.a"]);
+        assert_eq!(
+            rows,
+            vec![(
+                vec!["child".into()],
+                12,
+                vec!["child.a".into(), "child.b".into()]
+            )]
+        );
+        assert!(boundaries.is_empty());
+        assert_eq!(paths, vec![vec![String::from("child")]]);
+        assert_eq!(queries, 2);
+    }
+
+    #[test]
+    fn child_discovery_revisits_open_parent_contexts() {
+        let mut expansion = NativeStructuralExpansion::new(
+            vec!["child.a".into(), "child.b".into(), "source".into()],
+            vec!["source".into()],
+            "child.b".into(),
+        );
+        assert_eq!(
+            expansion.next_query(),
+            Some((vec![], vec!["source".into()], vec!["child.b".into()]))
+        );
+        expansion
+            .merge_scope(
+                vec![],
+                vec![],
+                vec![(11, "child".into(), vec![], vec!["b".into()])],
+                vec!["child.b".into()],
+            )
+            .unwrap();
+        expansion
+            .open_context(vec!["child".into()], 42, vec!["a".into(), "b".into()])
+            .unwrap();
+        assert_eq!(
+            expansion.next_query(),
+            Some((vec!["child".into()], vec![], vec!["b".into()]))
+        );
+        expansion
+            .merge_scope(
+                vec!["child".into()],
+                vec![(12, vec!["a".into(), "b".into()])],
+                vec![],
+                vec!["a".into(), "b".into()],
+            )
+            .unwrap();
+        assert_eq!(
+            expansion.next_query(),
+            Some((vec!["child".into()], vec![], vec!["a".into()]))
+        );
+        expansion
+            .merge_scope(
+                vec!["child".into()],
+                vec![(12, vec!["a".into(), "b".into()])],
+                vec![],
+                vec!["a".into(), "b".into()],
+            )
+            .unwrap();
+        assert_eq!(
+            expansion.next_query(),
+            Some((vec![], vec!["source".into()], vec!["child.a".into()]))
+        );
+    }
+
+    #[test]
+    fn repeated_scopes_merge_rows_and_boundary_ports_by_identity() {
+        let mut expansion = NativeStructuralExpansion::new(
+            vec!["child.a".into(), "child.b".into()],
+            vec![],
+            "child.a".into(),
+        );
+        expansion.next_query();
+        expansion
+            .merge_scope(
+                vec![],
+                vec![(7, vec!["child.a".into()])],
+                vec![(11, "child".into(), vec![], vec!["a".into()])],
+                vec!["child.a".into()],
+            )
+            .unwrap();
+        expansion
+            .merge_scope(
+                vec![],
+                vec![(7, vec!["child.b".into()])],
+                vec![(11, "child".into(), vec!["a".into()], vec!["b".into()])],
+                vec!["child.b".into()],
+            )
+            .unwrap();
+        let (attributes, available, rows, boundaries, _, _) = expansion.snapshot();
+        assert_eq!(attributes, vec!["child.a", "child.b"]);
+        assert!(available.is_empty());
+        assert_eq!(
+            rows,
+            vec![(vec![], 7, vec!["child.a".into(), "child.b".into()])]
+        );
+        assert_eq!(
+            boundaries,
+            vec![(
+                vec!["child".into()],
+                11,
+                vec![],
+                vec!["a".into(), "b".into()]
+            )]
+        );
+    }
+
+    #[test]
+    fn detects_recursive_containment_and_unknown_boundaries() {
+        let mut expansion =
+            NativeStructuralExpansion::new(vec!["child.a".into()], vec![], "child.a".into());
+        expansion.next_query();
+        expansion
+            .merge_scope(
+                vec![],
+                vec![],
+                vec![(1, "child".into(), vec![], vec!["a".into()])],
+                vec!["child.a".into()],
+            )
+            .unwrap();
+        expansion
+            .open_context(vec!["child".into()], 9, vec!["inner.a".into()])
+            .unwrap();
+        expansion
+            .merge_scope(
+                vec!["child".into()],
+                vec![],
+                vec![(2, "inner".into(), vec![], vec!["a".into()])],
+                vec!["inner.a".into()],
+            )
+            .unwrap();
+        assert!(matches!(
+            expansion.validate_expand(&["child".into(), "inner".into()], 9),
+            Err(ExpandError::Recursive(_))
+        ));
+        assert!(matches!(
+            expansion.validate_expand(&["unknown".into()], 1),
+            Err(ExpandError::UnknownPath(_))
+        ));
+    }
+}

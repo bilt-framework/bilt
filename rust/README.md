@@ -23,6 +23,8 @@ PR 16 retires Python structural decomposition and its graph-copy preflight.
 PR 17 moves weighted execution candidate graphs and matching into Rust.
 PR 22 moves request-local dependency settlement into Rust and keeps child-route
 queries in Python through a resumable native interface.
+PR 23 moves qualified structural expansion state into Rust while Python
+continues to inspect child models and map original source identities.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -269,10 +271,12 @@ implementations.
 
 ## Native dependency planning
 
-Matching, child-route settlement and candidate retry policy remain Python
-orchestration around rustworkx. Once a candidate has settled its producer
-assignments, both local and expanded planners pass a single indexed row
-table, supplied attributes, and requested targets into the native planner.
+Candidate matching and retry policy remain Python orchestration around native
+matching. The native settlement state machine owns request-local dependency
+traversal and child-boundary policy; Python resolves recursive child routes and
+validates mathematical structure through resumable requests. Once a candidate
+has settled its producer assignments, both local and expanded planners pass a
+single indexed row table, supplied attributes, and requested targets into the native planner.
 The Python sidecar retains the exact step and name objects; producer IDs
 follow lexical name order while non-producers are interned on demand.
 
@@ -287,8 +291,9 @@ the schedule. No native graph or plan is cached across requests.
 The former Python dependency graph and SCC condensation helpers are
 removed from production. A rustworkx-based reference is retained only
 in benchmarks and differential tests. Python still owns source/instance
-identity, child route selection, mathematical classification of coupled
-blocks, backend capabilities and retry policy. Both planners now validate
+identity, resolves child routes through the resumable adapter, classifies
+coupled blocks mathematically, and handles backend capabilities and retry
+policy. Both planners now validate
 coupled blocks in the same producer-first order; if multiple expanded
 blocks are unsupported, the first reported rejection may therefore differ
 from the former SCC-discovery order. Candidate acceptability is unchanged.
@@ -327,8 +332,10 @@ The old Python structural walk is retired. PR 15 originally retained a
 lazy rustworkx matching view with exact interleaved allocation order.
 PR 17 replaces it with a request-local native candidate graph. Request-local
 scope-result caches are unchanged; no route or numerical data enters the
-persistent topology. Expanded search orchestration and settled dependency
-row transfer remain separate work.
+persistent topology. Qualified expansion state is request-local native state;
+Python still orchestrates candidate queries, opens child implementations, and
+maps source identities. Dependency row transfer remains a separate native
+planning boundary.
 
 ## Native structural decomposition
 
@@ -355,9 +362,11 @@ non-mutation, and model/solver integration checks.
 
 This matcher **does not** select execution routes. PR 17 instead uses the
 existing weighted rustworkx algorithm directly in Rust for local and expanded
-execution matching. Coordinate execution matching remains unchanged. Child expansion and the mapping of qualified source
-rows to query IDs remain Python orchestration; no change to mathematical
-realisability, the numerical backends or public APIs is introduced.
+execution matching. Coordinate execution matching remains unchanged. Native
+expansion state owns qualified rows and unresolved boundaries; Python opens
+child implementations, queries cached scopes and maps native source IDs to
+original objects. No change to mathematical realisability, numerical backends
+or public APIs is introduced.
 
 ## Native execution candidate matching
 
@@ -387,9 +396,7 @@ The new crate dependency reuses the proven matcher rather than introducing
 a different weighted algorithm or tie policy. Its extra transitive build
 dependencies and wheel size are trade-offs to monitor in CI. The Python
 rustworkx dependency remains for other graph consumers, notably coordinate
-planning and coupling analysis. Child-route settlement and qualified row
-construction remain Python-owned; move them incrementally rather than
-introducing a second execution planner.
+planning and coupling analysis.
 
 ## Native unavoidable coupling proof
 
