@@ -7,8 +7,8 @@ use super::matching::decompose_incidence;
 use super::settlement::{NativeTargetSettlement, Row as SettlementRow};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 
 type RowSpec = (usize, Vec<usize>, Option<usize>, bool);
 type ChildBoundary = (usize, Vec<usize>, Vec<usize>);
@@ -46,6 +46,7 @@ pub(super) struct Incidence {
     row_indices: Vec<Option<usize>>,
     attribute_count: usize,
     named_nodes: Option<NamedNodes>,
+    attribute_ids: HashMap<String, usize>,
 }
 
 impl Incidence {
@@ -118,6 +119,7 @@ impl Incidence {
             row_indices,
             attribute_count,
             named_nodes: None,
+            attribute_ids: HashMap::new(),
         })
     }
 
@@ -142,8 +144,26 @@ impl Incidence {
                 return Err("Incidence child ports must be qualified by their instance name.");
             }
         }
+        let attribute_ids: HashMap<_, _> = nodes
+            .iter()
+            .enumerate()
+            .filter(|(node, _)| self.attribute_ranks[*node].is_some())
+            .map(|(node, (name, _))| (name.clone(), node))
+            .collect();
+        if attribute_ids.len() != self.attribute_count {
+            return Err("Incidence attribute names must be unique.");
+        }
+        self.attribute_ids = attribute_ids;
         self.named_nodes = Some(nodes);
         Ok(())
+    }
+
+    pub(super) fn attribute_id(&self, name: &str) -> Option<usize> {
+        self.attribute_ids.get(name).copied()
+    }
+
+    pub(super) fn has_names(&self) -> bool {
+        self.named_nodes.is_some()
     }
 
     pub(super) fn row(&self, node: usize) -> &Row {
@@ -354,21 +374,92 @@ impl Incidence {
     }
 }
 
+type ScopeKey = (usize, Vec<usize>, Vec<usize>);
+
+/// Scope results share the immutable topology and expire with the caller's batch.
+#[pyclass(frozen, module = "bilt._native")]
+pub(crate) struct NativeScopeCache {
+    entries: Mutex<HashMap<ScopeKey, NativeLocalScope>>,
+}
+
+#[pymethods]
+impl NativeScopeCache {
+    #[new]
+    pub(super) fn new() -> Self {
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Number of distinct native queries retained in this batch.
+    pub(super) fn entry_count(&self) -> usize {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len()
+    }
+}
+
+impl NativeScopeCache {
+    /// Inputs are already validated model IDs. Query order is immaterial because
+    /// the walk emits rows, boundaries and attributes in deterministic order.
+    pub(super) fn scope_for(
+        &self,
+        topology: &Arc<Incidence>,
+        mut supplied: Vec<usize>,
+        mut targets: Vec<usize>,
+    ) -> NativeLocalScope {
+        for ids in [&mut supplied, &mut targets] {
+            ids.sort_unstable();
+            ids.dedup();
+        }
+        // The cached value retains the Arc, so the address cannot be reused
+        // for another topology while this key is live.
+        let key = (Arc::as_ptr(topology) as usize, supplied, targets);
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(scope) = entries.get(&key) {
+            return scope.clone();
+        }
+        let scope = NativeLocalScope::from_topology(topology, &key.1, &key.2);
+        entries.insert(key, scope.clone());
+        scope
+    }
+}
+
 /// Immutable, reusable scope evidence whose IDs belong to the retained model.
 #[pyclass(frozen, module = "bilt._native")]
+#[derive(Clone)]
 pub(crate) struct NativeLocalScope {
     topology: Arc<Incidence>,
-    scope: Scope,
+    scope: Arc<Scope>,
 }
 
 #[pymethods]
 impl NativeLocalScope {
     fn snapshot(&self) -> Scope {
-        self.scope.clone()
+        (*self.scope).clone()
     }
 }
 
 impl NativeLocalScope {
+    pub(super) fn from_topology(
+        topology: &Arc<Incidence>,
+        supplied: &[usize],
+        targets: &[usize],
+    ) -> Self {
+        let mut scope = topology.scope(supplied, targets);
+        scope
+            .2
+            .sort_unstable_by_key(|&id| topology.attribute_ranks[id]);
+        Self {
+            topology: Arc::clone(topology),
+            scope: Arc::new(scope),
+        }
+    }
+
     pub(super) fn named_parts(&self) -> Option<(&Incidence, &NamedNodes, &Scope)> {
         Some((
             &self.topology,
@@ -380,14 +471,14 @@ impl NativeLocalScope {
 
 #[pyclass(frozen, module = "bilt._native")]
 pub(crate) struct NativeIncidence {
-    topology: Arc<Incidence>,
+    pub(super) topology: Arc<Incidence>,
 }
 
 #[pymethods]
 impl NativeIncidence {
     #[new]
     #[pyo3(signature = (node_count, attributes, rows, named_nodes=None))]
-    fn new(
+    pub(super) fn new(
         node_count: usize,
         attributes: Vec<usize>,
         rows: Vec<RowSpec>,
@@ -481,24 +572,28 @@ impl NativeIncidence {
         self.query_scope(&supplied, &targets)
     }
 
+    #[pyo3(signature = (supplied, targets, cache=None))]
     fn indexed_scope(
         &self,
         supplied: Vec<usize>,
         targets: Vec<usize>,
+        cache: Option<&NativeScopeCache>,
     ) -> PyResult<NativeLocalScope> {
-        let mut scope = self.query_scope(&supplied, &targets)?;
-        scope
-            .2
-            .sort_unstable_by_key(|&id| self.topology.attribute_ranks[id]);
-        Ok(NativeLocalScope {
-            topology: Arc::clone(&self.topology),
-            scope,
+        self.validate_scope_ids(&supplied, &targets)?;
+        Ok(match cache {
+            Some(cache) => cache.scope_for(&self.topology, supplied, targets),
+            None => NativeLocalScope::from_topology(&self.topology, &supplied, &targets),
         })
     }
 }
 
 impl NativeIncidence {
     fn query_scope(&self, supplied: &[usize], targets: &[usize]) -> PyResult<Scope> {
+        self.validate_scope_ids(supplied, targets)?;
+        Ok(self.topology.scope(supplied, targets))
+    }
+
+    fn validate_scope_ids(&self, supplied: &[usize], targets: &[usize]) -> PyResult<()> {
         if !self.topology.contains_attributes(supplied)
             || !self.topology.contains_attributes(targets)
         {
@@ -506,13 +601,75 @@ impl NativeIncidence {
                 "Incidence scope references a non-attribute ID.",
             ));
         }
-        Ok(self.topology.scope(supplied, targets))
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scope_cache_keys_use_topology_and_canonical_input_and_target_sets() {
+        let model = || {
+            NativeIncidence::new(
+                4,
+                vec![0, 1, 2],
+                vec![(3, vec![0, 1, 2], None, false)],
+                None,
+            )
+            .unwrap()
+        };
+        let first = model();
+        let second = model();
+        let cache = NativeScopeCache::new();
+        let query = |model: &NativeIncidence, supplied, targets| {
+            model
+                .indexed_scope(supplied, targets, Some(&cache))
+                .unwrap()
+        };
+
+        let original = query(&first, vec![0, 1, 0], vec![2, 2]);
+        let reordered = query(&first, vec![1, 0], vec![2]);
+        assert!(Arc::ptr_eq(&original.scope, &reordered.scope));
+        assert_eq!(original.snapshot(), (vec![3], vec![], vec![0, 1, 2]));
+
+        let other_owner = query(&second, vec![0, 1], vec![2]);
+        let other_inputs = query(&first, vec![0], vec![2]);
+        let other_targets = query(&first, vec![0, 1], vec![1, 2]);
+        for distinct in [other_owner, other_inputs, other_targets] {
+            assert!(!Arc::ptr_eq(&original.scope, &distinct.scope));
+        }
+        assert_eq!(cache.entry_count(), 4);
+    }
+
+    #[test]
+    fn scope_cache_reuses_empty_and_supplied_results_until_the_batch_ends() {
+        let model = NativeIncidence::new(1, vec![0], vec![], None).unwrap();
+        let cache = NativeScopeCache::new();
+        for (targets, expected) in [(vec![], vec![]), (vec![0], vec![0])] {
+            let original = model
+                .indexed_scope(vec![0], targets.clone(), Some(&cache))
+                .unwrap();
+            let repeated = model
+                .indexed_scope(vec![0], targets.clone(), Some(&cache))
+                .unwrap();
+            let uncached = model.indexed_scope(vec![0], targets, None).unwrap();
+            assert!(Arc::ptr_eq(&original.scope, &repeated.scope));
+            assert!(!Arc::ptr_eq(&original.scope, &uncached.scope));
+            assert_eq!(original.snapshot(), (vec![], vec![], expected));
+        }
+        assert_eq!(cache.entry_count(), 2);
+        assert!(model.indexed_scope(vec![1], vec![0], Some(&cache)).is_err());
+        assert!(model.indexed_scope(vec![0], vec![1], Some(&cache)).is_err());
+        assert_eq!(cache.entry_count(), 2);
+
+        let topology = Arc::downgrade(&model.topology);
+        drop(model);
+        assert!(topology.upgrade().is_some());
+        drop(cache);
+        assert!(topology.upgrade().is_none());
+    }
 
     #[test]
     fn ranks_matching_rows_for_settlement_without_changing_graph_ids() {

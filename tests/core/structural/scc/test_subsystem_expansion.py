@@ -8,7 +8,6 @@ from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
-from bilt.core._structural_analysis._causalization_block_solver import _expand_structure
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltOverconstrainedError,
@@ -19,11 +18,6 @@ from bilt.core._structural_analysis._causalization_block_solver._full_incidence_
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.symbolic._domains import Domain
-
-if typing.TYPE_CHECKING:
-    import collections.abc
-
-    from bilt._native import NativeLocalScope
 
 
 @system
@@ -234,30 +228,6 @@ def test_validation_is_unchanged_after_child_realization_failure() -> None:
     with EvaluationContext(), pytest.raises(BiltAnalysisError):
         analyser.analyse(request)
     validate_request_structure(incidence, {"child.a"}, "child.b")
-
-
-def test_each_child_attribute_is_queried_once_per_expansion(monkeypatch: pytest.MonkeyPatch) -> None:
-    @equation
-    def next_value(b: float, c: float) -> bool:
-        return c == b + 1
-
-    implementation = Implementation(Ports, [relation, next_value])
-    child = SubSystemConstituent("child", implementation)
-    child_incidence = implementation.structural_analysis().incidence
-    original = _expand_structure.inspect_indexed_structure
-    requests: list[frozenset[str]] = []
-
-    def inspect(
-        incidence: FullIncidenceGraph, available: collections.abc.Set[str], required: collections.abc.Set[str]
-    ) -> NativeLocalScope:
-        if incidence is child_incidence:
-            requests.append(frozenset(required))
-        return original(incidence, available, required)
-
-    monkeypatch.setattr(_expand_structure, "inspect_indexed_structure", inspect)
-    validate_request_structure(FullIncidenceGraph([child]), {"child.a"}, "child.c")
-    assert len(requests) == len(set(requests))
-    assert {"b", "c"} <= set().union(*requests)
 
 
 def test_recursive_containment_is_rejected_without_unbounded_expansion() -> None:

@@ -7,10 +7,8 @@ import typing
 
 from bilt._native import NativeStructuralExpansion
 from bilt.core._errors import BiltAnalysisError
-from bilt.core._structural_analysis._causalization_block_solver._structural_scope import (
-    StructuralBoundary,
-    inspect_indexed_structure,
-)
+from bilt.core._structural_analysis._causalization_block_solver._structural_cache import get_structural_cache
+from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralBoundary
 
 if typing.TYPE_CHECKING:
     import collections.abc
@@ -75,8 +73,8 @@ class StructuralExpansion:
 
     def __init__(self, incidence: FullIncidenceGraph, available: collections.abc.Set[str], output: str) -> None:
         self.contexts: dict[tuple[str, ...], FullIncidenceGraph] = {(): incidence}
-        self._native = NativeStructuralExpansion(list(incidence.planning_names), sorted(available), output)
-        self._drain()
+        self._native = NativeStructuralExpansion(incidence.native, sorted(available), output)
+        self._next_child = self._native.advance(get_structural_cache())
 
     def snapshot(self) -> ExpansionSnapshot:
         """Capture discovered constraints and unresolved boundaries without opening children."""
@@ -118,11 +116,12 @@ class StructuralExpansion:
         self._expand(path)
         return self.snapshot()
 
-    def _expand(self, path: tuple[str, ...]) -> None:
-        native_path = list(path)
-        if self._native.is_expanded(native_path):
+    def _expand(self, path: tuple[str, ...], source_id: int | None = None) -> None:
+        if path in self.contexts:
             return
-        source_id = self._native.boundary_source_id(native_path)
+        native_path = list(path)
+        if source_id is None:
+            source_id = self._native.boundary_source_id(native_path)
         parent = self.contexts[path[:-1]]
         operation = typing.cast("SubSystemConstituent", parent.constituent(source_id))
         implementation = operation.implementation
@@ -131,14 +130,16 @@ class StructuralExpansion:
         except ValueError as error:
             raise BiltAnalysisError(str(error)) from error
         incidence = implementation.structural_analysis().incidence
-        self._native.open_context(native_path, id(implementation), list(incidence.planning_names))
+        self._next_child = self._native.open_context(
+            native_path, id(implementation), incidence.native, get_structural_cache()
+        )
         self.contexts[path] = incidence
-        self._drain()
 
     def finish(self) -> ExpansionSnapshot:
         """Expand every encountered boundary without building a graph view."""
-        while paths := self._native.boundary_paths():
-            self._expand(tuple(paths[0]))
+        while self._next_child is not None:
+            path, source_id = self._next_child
+            self._expand(tuple(path), source_id)
         return self.snapshot()
 
     def incidence(self) -> NativeExpandedIncidence:
@@ -147,12 +148,6 @@ class StructuralExpansion:
             return self._native.incidence()
         except ValueError as error:
             raise BiltAnalysisError(str(error)) from error
-
-    def _drain(self) -> None:
-        while query := self._native.next_query():
-            namespace, supplied, required = query
-            scope = inspect_indexed_structure(self.contexts[tuple(namespace)], frozenset(supplied), frozenset(required))
-            self._native.merge_indexed_scope(namespace, scope)
 
 
 def _prefix(namespace: tuple[str, ...]) -> str:

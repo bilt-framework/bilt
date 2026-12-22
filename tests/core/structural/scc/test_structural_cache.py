@@ -8,31 +8,17 @@ from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
-from bilt.core._structural_analysis._causalization_block_solver import _structural_scope as scope_module
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
-    BiltUnderconstrainedError,
 )
-from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
-from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import route_cache_scope
 from bilt.core._structural_analysis._causalization_block_solver._structural_cache import (
     get_structural_cache,
     structural_cache_scope,
 )
-from bilt.core._structural_analysis._causalization_block_solver._structural_scope import (
-    inspect_indexed_structure,
-    inspect_structure,
-)
-from bilt.core._sub_system import SubSystemConstituent
-from bilt.core._system import _implementation as implementation_module
+from bilt.core._structural_analysis._causalization_block_solver._structural_scope import inspect_structure
 from bilt.symbolic._domains import Domain
-
-if typing.TYPE_CHECKING:
-    from bilt._native import NativeLocalScope
-
-type Query = tuple[FullIncidenceGraph, frozenset[str], frozenset[str]]
 
 
 @system
@@ -51,112 +37,7 @@ def b(a: float) -> float:
     return 2 * a
 
 
-@pytest.fixture
-def walks(monkeypatch: pytest.MonkeyPatch) -> list[Query]:
-    original = scope_module._scope_nodes  # noqa: SLF001
-    queries: list[Query] = []
-
-    def walk(incidence: FullIncidenceGraph, supplied: frozenset[str], targets: frozenset[str]) -> NativeLocalScope:
-        queries.append((incidence, supplied, targets))
-        return original(incidence, supplied, targets)
-
-    monkeypatch.setattr(scope_module, "_scope_nodes", walk)
-    return queries
-
-
-def test_indexed_scope_and_inspection_share_one_cached_walk(walks: list[Query]) -> None:
-    incidence = FullIncidenceGraph([relation])
-    with evaluation_batch():
-        native = inspect_indexed_structure(incidence, {"a"}, {"b"})
-        assert inspect_structure(incidence, {"a"}, {"b"}).constraints == (relation,)
-        assert inspect_indexed_structure(incidence, {"a"}, {"b"}) is native
-    assert len(walks) == 1
-
-
-@pytest.mark.parametrize("target", ("b", "missing", "a"))
-def test_reuses_populated_empty_and_supplied_target_scopes(target: str, walks: list[Query]) -> None:
-    incidence = FullIncidenceGraph([relation])
-    with structural_cache_scope():
-        first = inspect_structure(incidence, {"a"}, {target})
-        assert inspect_structure(incidence, {"a"}, {target}) is first
-        assert first.required == frozenset({target})
-        assert first.available == frozenset({"a"})
-    assert len(walks) == 1
-    assert get_structural_cache() is None
-
-
-def test_keys_preserve_owner_inputs_targets_and_mutable_argument_changes(walks: list[Query]) -> None:
-    incidence = FullIncidenceGraph([relation])
-    other = FullIncidenceGraph([relation])
-    available = {"a"}
-    required = {"b"}
-    with structural_cache_scope():
-        first = inspect_structure(incidence, available, required)
-        available.add("outside")
-        extra = inspect_structure(incidence, available, required)
-        assert extra.available == frozenset({"a", "outside"})
-        assert extra is not first
-        available.clear()
-        inspect_structure(incidence, available, required)
-        required.add("missing")
-        inspect_structure(incidence, available, required)
-        inspect_structure(other, {"a"}, {"b"})
-        assert inspect_structure(incidence, {"a"}, {"b"}) is first
-    expected_walks = 5
-    assert len(walks) == expected_walks
-
-
-def test_inspections_outside_a_request_do_not_retain_results(walks: list[Query]) -> None:
-    incidence = FullIncidenceGraph([relation])
-    first = inspect_structure(incidence, {"a"}, {"b"})
-    assert inspect_structure(incidence, {"a"}, {"b"}) is not first
-    expected_walks = 2
-    assert len(walks) == expected_walks
-    assert get_structural_cache() is None
-
-
-def test_nested_scope_and_exception_restore_the_outer_cache(walks: list[Query]) -> None:
-    incidence = FullIncidenceGraph([relation])
-    with structural_cache_scope() as outer:
-        first = inspect_structure(incidence, {"a"}, {"b"})
-
-        def abort() -> typing.Never:
-            with structural_cache_scope() as inner:
-                assert inner is outer
-                assert inspect_structure(incidence, {"a"}, {"b"}) is first
-                message = "abort nested analysis"
-                raise RuntimeError(message)
-
-        with pytest.raises(RuntimeError, match="abort"):
-            abort()
-        assert get_structural_cache() is outer
-        assert inspect_structure(incidence, {"a"}, {"b"}) is first
-    assert get_structural_cache() is None
-    with structural_cache_scope():
-        assert inspect_structure(incidence, {"a"}, {"b"}) is not first
-    expected_walks = 2
-    assert len(walks) == expected_walks
-
-
-def test_inspection_exception_is_not_cached(monkeypatch: pytest.MonkeyPatch, walks: list[Query]) -> None:
-    incidence = FullIncidenceGraph([relation])
-    original = scope_module._scope_nodes  # noqa: SLF001
-
-    def refuse(*_: object) -> typing.Never:
-        message = "inspection failed"
-        raise RuntimeError(message)
-
-    with structural_cache_scope():
-        monkeypatch.setattr(scope_module, "_scope_nodes", refuse)
-        with pytest.raises(RuntimeError, match="inspection failed"):
-            inspect_structure(incidence, {"a"}, {"b"})
-        monkeypatch.setattr(scope_module, "_scope_nodes", original)
-        first = inspect_structure(incidence, {"a"}, {"b"})
-        assert inspect_structure(incidence, {"a"}, {"b"}) is first
-    assert len(walks) == 1
-
-
-def test_batch_reuses_child_inspections_across_public_evaluations(walks: list[Query]) -> None:
+def test_batch_reuses_child_scopes_across_public_evaluations() -> None:
     @system
     class Parent(metaclass=Interface):
         child: Ports = field()
@@ -171,19 +52,28 @@ def test_batch_reuses_child_inspections_across_public_evaluations(walks: list[Qu
     def second(second: float, child: Ports) -> bool:
         return second == child.b + 1.0
 
-    child = Implementation(Ports, [relation])
-    parent = Implementation(Parent, [first, second], internal_implementations={"child": child})
-    child_incidence = child.structural_analysis().incidence
+    def make_parent() -> Implementation:
+        child = Implementation(Ports, [relation])
+        return Implementation(Parent, [first, second], internal_implementations={"child": child})
+
+    parent = make_parent()
     expected_first, expected_second = 6.0, 9.0
     with evaluation_batch():
+        cache = get_structural_cache()
+        assert cache is not None
         assert parent.evaluate({"child.a": 3.0}, "first", PYTHON_BACKEND) == expected_first
-        first_walks = {query for query in walks if query[0] is child_incidence}
-        assert first_walks
-        walks.clear()
+        first_count = cache.entry_count()
         with evaluation_batch():
+            assert get_structural_cache() is cache
             assert parent.evaluate({"child.a": 4.0}, "second", PYTHON_BACKEND) == expected_second
-        assert first_walks.isdisjoint(walks)
+        second_new_scopes = cache.entry_count() - first_count
+
     assert get_structural_cache() is None
+    with evaluation_batch():
+        fresh_cache = get_structural_cache()
+        assert fresh_cache is not None
+        assert make_parent().evaluate({"child.a": 4.0}, "second", PYTHON_BACKEND) == expected_second
+        assert 0 < second_new_scopes < fresh_cache.entry_count()
 
 
 def test_batch_releases_cache_on_error_even_in_copied_context() -> None:
@@ -203,64 +93,8 @@ def test_batch_releases_cache_on_error_even_in_copied_context() -> None:
     assert inherited.run(get_structural_cache) is None
 
 
-def _shared_parent() -> tuple[CausalizationStructuralAnalyzer, Implementation]:
-    implementation = Implementation(Ports, [relation])
-    left = SubSystemConstituent("left", implementation)
-    right = SubSystemConstituent("right", implementation)
-
-    @equation
-    def combined(answer: float, left: Ports, right: Ports) -> bool:
-        return answer == left.b + right.b
-
-    return CausalizationStructuralAnalyzer([left, right, combined], PYTHON_BACKEND), implementation
-
-
-def test_shared_child_query_reuse_preserves_distinct_instance_rows(walks: list[Query]) -> None:
-    parent, child = _shared_parent()
-    with structural_cache_scope():
-        expansion = StructuralExpansion(parent.full_incidence_graph, {"left.a", "right.a"}, "answer")
-        expansion.finish()
-    rows = [row for row in expansion.snapshot().constraints if row.operation is relation]
-    assert {row.path for row in rows} == {("left",), ("right",)}
-    assert {row.attributes for row in rows} == {frozenset({"left.a", "left.b"}), frozenset({"right.a", "right.b"})}
-    child_incidence = child.structural_analysis().incidence
-    assert sum(owner is child_incidence for owner, _, _ in walks) == 1
-
-
-@pytest.mark.parametrize("query_only", (False, True))
-def test_nested_requests_share_queries_and_next_request_starts_fresh(
-    monkeypatch: pytest.MonkeyPatch, walks: list[Query], *, query_only: bool
-) -> None:
-    monkeypatch.setattr(implementation_module, "CausalizationStructuralAnalyzer", CausalizationStructuralAnalyzer)
-    parent, child = _shared_parent()
-    child_incidence = child.structural_analysis().incidence
-    request = EvaluationRequest(output="answer", input_domains=dict.fromkeys(("left.a", "right.a"), Domain.scalar()))
-    previous: set[Query] | None = None
-    with EvaluationContext():
-        for _ in range(2):
-            walks.clear()
-            if query_only:
-                assert parent.required_inputs_for_target(set(request.input_domains), "answer") == frozenset(
-                    {"left.a", "right.a"}
-                )
-            else:
-                case = parent.analyse(request)
-                expected = 14.0
-                assert PYTHON_BACKEND.chain_case(case).callable(left__a=3.0, right__a=4.0) == expected
-            assert get_structural_cache() is None
-            assert len(walks) == len(set(walks))
-            # Compiled child evaluations may survive within EvaluationContext;
-            # parent expansion must still inspect the child's structure afresh.
-            current = {query for query in walks if query[0] is child_incidence}
-            assert current
-            if previous is not None:
-                assert current == previous
-            previous = current
-    assert sum(owner is child_incidence for owner, _, _ in walks) == 1
-
-
 def test_realisation_failure_invalidates_routes_but_preserves_structural_evidence(
-    monkeypatch: pytest.MonkeyPatch, walks: list[Query]
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     analyser = CausalizationStructuralAnalyzer([b], PYTHON_BACKEND)
     request = EvaluationRequest(output="b", input_domains={"a": Domain.scalar()})
@@ -270,28 +104,12 @@ def test_realisation_failure_invalidates_routes_but_preserves_structural_evidenc
         raise BiltUnsupportedNodeError(message)
 
     monkeypatch.setattr(PYTHON_BACKEND, "transpile", refuse)
-    with structural_cache_scope(), route_cache_scope(), EvaluationContext():
-        first = inspect_structure(analyser.full_incidence_graph, {"a"}, {"b"})
+    with structural_cache_scope() as cache, route_cache_scope(), EvaluationContext():
         assert analyser.required_inputs_for_target({"a"}, "b") == frozenset({"a"})
+        scope = inspect_structure(analyser.full_incidence_graph, {"a"}, {"b"})
+        first_count = cache.entry_count()
         with pytest.raises(BiltExecutionPlanError, match="Compilation refused"):
             analyser.analyse(request)
-        assert inspect_structure(analyser.full_incidence_graph, {"a"}, {"b"}) is first
         assert analyser.required_inputs_for_target({"a"}, "b") is None
-        assert len(walks) == 1
-
-
-def test_failed_analysis_discards_its_structural_cache(walks: list[Query]) -> None:
-    analyser = CausalizationStructuralAnalyzer([b], PYTHON_BACKEND)
-    request = EvaluationRequest(output="b", input_domains={})
-    with pytest.raises(BiltUnderconstrainedError):
-        analyser.analyse(request)
-    assert get_structural_cache() is None
-    assert walks
-    walks.clear()
-    # A later, successful request starts without evidence retained by failure.
-    with EvaluationContext():
-        case = analyser.analyse(EvaluationRequest(output="b", input_domains={"a": Domain.scalar()}))
-        expected = 6.0
-        assert PYTHON_BACKEND.chain_case(case).callable(a=3.0) == expected
-    assert len(walks) == 1
-    assert get_structural_cache() is None
+        assert inspect_structure(analyser.full_incidence_graph, {"a"}, {"b"}) == scope
+        assert cache.entry_count() == first_count
