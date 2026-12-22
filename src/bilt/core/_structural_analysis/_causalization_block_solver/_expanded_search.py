@@ -14,8 +14,8 @@ if typing.TYPE_CHECKING:
 
     from bilt._backend import Backend, BackendCase
     from bilt.core._evaluation_request import EvaluationRequest
-    from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpansionSnapshot
     from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
+    from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
     from bilt.core._structural_analysis._realize_qualified import QualifiedFailureKey
 
 
@@ -28,7 +28,7 @@ def candidate_assignments(
 
 
 def analyse_expanded(
-    request: EvaluationRequest, structure: ExpansionSnapshot, backend: Backend, *, allow_nonlinear: bool = False
+    request: EvaluationRequest, structure: ValidatedStructure, backend: Backend, *, allow_nonlinear: bool = False
 ) -> BackendCase:
     """Retry qualified formulations without altering structural validation or child caches."""
     failures: set[QualifiedStep] = set()
@@ -57,11 +57,11 @@ def analyse_expanded(
     raise BiltExecutionPlanError(message) from last_error
 
 
-def required_inputs_expanded(structure: ExpansionSnapshot, output: str) -> frozenset[str] | None:
+def required_inputs_expanded(structure: ValidatedStructure, output: str) -> frozenset[str] | None:
     """Discover a primitive route without compiling it or requiring input domains."""
     for assignments in candidate_assignments(planning.matching_graph(structure), set(), output):
         try:
-            blocks = planning.plan_blocks(assignments, set(structure.available), output)
+            blocks = planning.plan_blocks(assignments, set(structure.snapshot.available), output)
         except BiltAnalysisError:
             continue
         return planning.required_inputs(blocks)

@@ -2,13 +2,14 @@
 //! Python supplies cached model scopes and retains source objects; this state
 //! owns the qualified frontier, deduplication, and unresolved boundaries.
 
+use super::expanded_incidence::{ExpandedIncidenceRow, NativeExpandedIncidence, RowDirection};
 use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 type Path = Vec<String>;
 type Query = (Path, Vec<String>, Vec<String>);
-type ScopeRow = (usize, Vec<String>);
+type ScopeRow = (usize, Vec<String>, Option<String>);
 type ScopeBoundary = (usize, String, Vec<String>, Vec<String>);
 type SnapshotRow = (Path, usize, Vec<String>);
 type SnapshotBoundary = (Path, usize, Vec<String>, Vec<String>);
@@ -31,6 +32,7 @@ struct ExpandedRow {
     path: Path,
     source_id: usize,
     attributes: BTreeSet<String>,
+    output: Option<String>,
 }
 
 struct Boundary {
@@ -134,17 +136,18 @@ impl NativeStructuralExpansion {
         if !self.context_indices.contains_key(&path) {
             return Err(PyKeyError::new_err(path.join(".")));
         }
+        let namespace = prefix(&path);
         let qualified_attributes = attributes
             .into_iter()
-            .map(|attribute| format!("{}{attribute}", prefix(&path)))
+            .map(|attribute| format!("{namespace}{attribute}"))
             .collect::<Vec<_>>();
         self.add_attributes(qualified_attributes);
 
-        for (source_id, attributes) in rows {
+        for (source_id, attributes, output) in rows {
             let key = (path.clone(), source_id);
             let qualified = attributes
                 .into_iter()
-                .map(|attribute| format!("{}{attribute}", prefix(&path)))
+                .map(|attribute| format!("{namespace}{attribute}"))
                 .collect::<BTreeSet<_>>();
             if let Some(&index) = self.row_indices.get(&key) {
                 self.rows[index].attributes.extend(qualified);
@@ -154,6 +157,7 @@ impl NativeStructuralExpansion {
                     path: path.clone(),
                     source_id,
                     attributes: qualified,
+                    output: output.map(|output| format!("{namespace}{output}")),
                 });
             }
         }
@@ -230,6 +234,46 @@ impl NativeStructuralExpansion {
 
     fn boundary_paths(&self) -> Vec<Path> {
         self.boundaries.keys().cloned().collect()
+    }
+
+    fn incidence(&self) -> PyResult<NativeExpandedIncidence> {
+        if !self.boundaries.is_empty() || !self.pending.is_empty() {
+            return Err(PyValueError::new_err(
+                "Cannot build definitive structural incidence with unresolved subsystem boundaries or queries.",
+            ));
+        }
+        let attributes: Vec<_> = self
+            .attributes
+            .iter()
+            .filter(|name| !self.available.contains(*name))
+            .cloned()
+            .collect();
+        let ids: HashMap<_, _> = attributes
+            .iter()
+            .enumerate()
+            .map(|(id, name)| (name.as_str(), id))
+            .collect();
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for row in &self.rows {
+            let mut attributes = Vec::with_capacity(row.attributes.len());
+            for name in &row.attributes {
+                if !self.available.contains(name) {
+                    attributes.push(
+                        *ids.get(name.as_str())
+                            .ok_or_else(|| PyKeyError::new_err(name.clone()))?,
+                    );
+                }
+            }
+            let direction = match &row.output {
+                None => RowDirection::Equation,
+                Some(output) => RowDirection::Transform(ids.get(output.as_str()).copied()),
+            };
+            rows.push(ExpandedIncidenceRow {
+                attributes,
+                direction,
+            });
+        }
+        Ok(NativeExpandedIncidence::new(attributes, rows))
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -347,7 +391,7 @@ mod tests {
         expansion
             .merge_scope(
                 vec![],
-                vec![(7, vec!["a".into(), "b".into(), "c".into()])],
+                vec![(7, vec!["a".into(), "b".into(), "c".into()], None)],
                 vec![],
                 vec!["a".into(), "b".into(), "c".into()],
             )
@@ -393,7 +437,7 @@ mod tests {
         expansion
             .merge_scope(
                 vec!["child".into()],
-                vec![(12, vec!["a".into(), "b".into()])],
+                vec![(12, vec!["a".into(), "b".into()], None)],
                 vec![],
                 vec!["a".into(), "b".into()],
             )
@@ -412,6 +456,54 @@ mod tests {
         assert!(boundaries.is_empty());
         assert_eq!(paths, vec![vec![String::from("child")]]);
         assert_eq!(queries, 2);
+    }
+
+    #[test]
+    fn reuses_qualified_incidence_for_validation_and_directed_candidates() {
+        let mut expansion = NativeStructuralExpansion::new(
+            vec!["child.x".into()],
+            vec!["child.input".into()],
+            "child.x".into(),
+        );
+        expansion.next_query();
+        expansion
+            .merge_scope(
+                vec![],
+                vec![],
+                vec![(1, "child".into(), vec!["input".into()], vec!["x".into()])],
+                vec!["child.x".into()],
+            )
+            .unwrap();
+        expansion
+            .open_context(
+                vec!["child".into()],
+                9,
+                vec!["input".into(), "x".into(), "y".into(), "z".into()],
+            )
+            .unwrap();
+        expansion.next_query();
+        expansion
+            .merge_scope(
+                vec!["child".into()],
+                vec![
+                    (2, vec!["x".into()], None),
+                    (
+                        3,
+                        vec!["input".into(), "x".into(), "z".into()],
+                        Some("x".into()),
+                    ),
+                ],
+                vec![],
+                vec!["input".into(), "x".into(), "y".into(), "z".into()],
+            )
+            .unwrap();
+        while expansion.next_query().is_some() {}
+        let incidence = expansion.incidence().unwrap();
+        let (graph, attributes) = incidence.matching_graph().unwrap();
+        // The isolated y is underdetermined. Validation needs the incidence
+        // from the transform to z, but execution may only assign it to x.
+        assert_eq!(attributes, ["child.x", "child.z"]);
+        assert_eq!(graph.weighted_edges(), [(2, 0, 1), (3, 0, 1)]);
     }
 
     #[test]
@@ -443,7 +535,7 @@ mod tests {
         expansion
             .merge_scope(
                 vec!["child".into()],
-                vec![(12, vec!["a".into(), "b".into()])],
+                vec![(12, vec!["a".into(), "b".into()], None)],
                 vec![],
                 vec!["a".into(), "b".into()],
             )
@@ -455,7 +547,7 @@ mod tests {
         expansion
             .merge_scope(
                 vec!["child".into()],
-                vec![(12, vec!["a".into(), "b".into()])],
+                vec![(12, vec!["a".into(), "b".into()], None)],
                 vec![],
                 vec!["a".into(), "b".into()],
             )
@@ -477,7 +569,7 @@ mod tests {
         expansion
             .merge_scope(
                 vec![],
-                vec![(7, vec!["child.a".into()])],
+                vec![(7, vec!["child.a".into()], None)],
                 vec![(11, "child".into(), vec![], vec!["a".into()])],
                 vec!["child.a".into()],
             )
@@ -485,7 +577,7 @@ mod tests {
         expansion
             .merge_scope(
                 vec![],
-                vec![(7, vec!["child.b".into()])],
+                vec![(7, vec!["child.b".into()], None)],
                 vec![(11, "child".into(), vec!["a".into()], vec!["b".into()])],
                 vec!["child.b".into()],
             )

@@ -25,6 +25,8 @@ PR 22 moves request-local dependency settlement into Rust and keeps child-route
 queries in Python through a resumable native interface.
 PR 23 moves qualified structural expansion state into Rust while Python
 continues to inspect child models and map original source identities.
+PR 24 shares the finalized qualified incidence between structural validation
+and expanded execution matching.
 Public model construction/evaluation APIs remain unchanged.
 
 ## Compiler boundary
@@ -339,16 +341,15 @@ planning boundary.
 
 ## Native structural decomposition
 
-Definitive structural validation now sends the indexed unknown attributes
-and original expanded primitive rows directly to the native maximum-cardinality
-matcher. Rust compacts sparse source IDs, removes supplied attributes when
-present, computes an iterative Hopcroft–Karp matching, and traverses
-alternating paths to classify under-, well- and overdetermined regions.
+Finalized qualified expansion indexes unknown attributes and original
+primitive rows in Rust. It removes supplied attributes and uses the native
+iterative Hopcroft–Karp matcher and alternating-path traversal to classify
+under-, well- and overdetermined regions.
 Python retains diagnostic names and source/instance identity; the three
 returned regions are independent of the particular maximum matching.
-The same query also accepts existing coordinate and local incidence views,
-without copying or mutating them. A completed expansion can provide its
-snapshot directly for producer hints without building an inspection graph.
+Coordinate and local incidence views reuse the same decomposition algorithm.
+A completed expansion can provide its snapshot directly for producer hints
+without building an inspection graph.
 The old expanded rustworkx graph constructor and collection helpers are
 removed; internal inspection and benchmark checks now use snapshots and
 indexed tables.
@@ -360,13 +361,13 @@ reference remains for differential parity on sparse, rectangular and
 supplied-input graphs. Python tests retain boundary conversion, diagnostics,
 non-mutation, and model/solver integration checks.
 
-This matcher **does not** select execution routes. PR 17 instead uses the
-existing weighted rustworkx algorithm directly in Rust for local and expanded
-execution matching. Coordinate execution matching remains unchanged. Native
-expansion state owns qualified rows and unresolved boundaries; Python opens
-child implementations, queries cached scopes and maps native source IDs to
-original objects. No change to mathematical realisability, numerical backends
-or public APIs is introduced.
+Execution search lazily builds its weighted matching graph from the
+well-determined region of the same qualified topology. Validation counts
+all unknown incidences on transform rows, while execution candidates use
+only the declared output. Compact candidate IDs preserve attribute order,
+source-row order and edge insertion order. Python opens child implementations,
+queries cached scopes, maps native source IDs to original objects and
+formats diagnostics.
 
 ## Native execution candidate matching
 

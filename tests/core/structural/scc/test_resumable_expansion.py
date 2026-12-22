@@ -49,7 +49,7 @@ def test_initial_scope_stays_opaque_and_cannot_be_finalized(monkeypatch: pytest.
     assert snapshot.unresolved[0].boundary.available == frozenset({"a"})
     assert snapshot.unresolved[0].boundary.required == frozenset({"b"})
     with pytest.raises(BiltAnalysisError, match="unresolved"):
-        snapshot.incidence_table()
+        expansion.incidence()
 
 
 def test_expansion_preserves_source_identity_and_prior_snapshot() -> None:
@@ -103,7 +103,7 @@ def test_shared_children_can_be_expanded_in_either_order(*, reverse: bool) -> No
     final = expansion.expand(paths[1])
     rows = [row for row in final.constraints if row.operation is relation]
     assert {row.path for row in rows} == {("left",), ("right",)}
-    partition, _ = validate_snapshot(final)
+    partition, _ = validate_snapshot(final, expansion.incidence())
     assert not partition.underdetermined
     assert not partition.overdetermined
 
@@ -123,7 +123,7 @@ def test_child_discovery_revisits_parent_connections_and_merges_ports() -> None:
     final = expansion.expand(("child",))
     assert {row.operation for row in final.constraints} == {supply, conflict, relation}
     with pytest.raises(BiltOverconstrainedError):
-        validate_snapshot(final)
+        validate_snapshot(final, expansion.incidence())
 
 
 def test_exposing_a_child_input_discovers_a_previously_hidden_parent_equation() -> None:
@@ -143,7 +143,7 @@ def test_supplied_target_needs_no_child_expansion() -> None:
     snapshot = expansion.snapshot()
     assert snapshot.complete
     assert snapshot.constraints == ()
-    assert snapshot.incidence_table() == ({}, [])
+    assert expansion.incidence().attributes() == []
 
 
 @pytest.mark.parametrize("output", ("missing", "child.missing"))
@@ -154,7 +154,7 @@ def test_absent_target_is_preserved_without_querying_local_graph(output: str) ->
     assert snapshot.query_count == 0
     assert snapshot.attributes == frozenset({output})
     with pytest.raises(BiltUnderconstrainedError, match=output):
-        validate_snapshot(expansion.finish())
+        validate_snapshot(expansion.finish(), expansion.incidence())
 
 
 def test_nested_queries_only_visit_graphs_containing_the_attribute(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,6 +191,6 @@ def test_nested_queries_only_visit_graphs_containing_the_attribute(monkeypatch: 
     expected_queries = 6  # Root boundary, three outer names, and two leaf names.
     assert snapshot.query_count == len(queried) == expected_queries
     assert snapshot.expanded_paths == frozenset({("outer",), ("outer", "inner")})
-    partition, _ = validate_snapshot(snapshot)
+    partition, _ = validate_snapshot(snapshot, expansion.incidence())
     assert not partition.underdetermined
     assert not partition.overdetermined

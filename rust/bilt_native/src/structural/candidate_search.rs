@@ -293,8 +293,13 @@ mod tests {
     fn failure_of_an_unselected_edge_retries_before_branching() {
         let graph = graph(3, vec![(0, 1, 2), (0, 2, 1)]);
         let mut search = NativeCandidateSearch::new(&graph, Some(0));
-        let first = search.next_candidate(vec![]).unwrap();
-        assert_eq!(search.next_candidate(vec![(0, 2)]), Some(first));
+        for failed in [vec![], vec![(0, 2)]] {
+            let matching = search.next_candidate(failed).unwrap();
+            assert_eq!(
+                matching.into_iter().map(canonical).collect::<Vec<_>>(),
+                vec![(0, 1)]
+            );
+        }
         assert!(search.next_candidate(vec![(0, 2)]).is_none());
     }
 

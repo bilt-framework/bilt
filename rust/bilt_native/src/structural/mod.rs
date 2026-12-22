@@ -5,6 +5,7 @@
 mod candidate_search;
 mod candidates;
 mod coupling;
+mod expanded_incidence;
 mod expansion;
 mod forward_producers;
 mod incidence;
@@ -14,6 +15,7 @@ mod settlement;
 pub(crate) use candidate_search::NativeCandidateSearch;
 pub(crate) use candidates::NativeMatchingGraph;
 pub(crate) use coupling::coupled_components;
+pub(crate) use expanded_incidence::NativeExpandedIncidence;
 pub(crate) use expansion::NativeStructuralExpansion;
 pub(crate) use forward_producers::{project_child_boundaries, NativeForwardProducers};
 pub(crate) use incidence::NativeIncidence;

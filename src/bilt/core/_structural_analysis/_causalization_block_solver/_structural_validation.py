@@ -10,11 +10,12 @@ from bilt.core._structural_analysis._causalization_block_solver._expand_structur
     StructuralExpansion,
 )
 
-from ._dm import DMPartition, partition_ids
+from ._dm import DMPartition
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
+    from bilt._native import NativeExpandedIncidence
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
         FullIncidenceGraph,
     )
@@ -26,6 +27,7 @@ class ValidatedStructure:
 
     snapshot: ExpansionSnapshot
     well_determined: ExpansionSnapshot
+    incidence: NativeExpandedIncidence
 
 
 def validate_local_structure(incidence: FullIncidenceGraph, supplied: frozenset[int]) -> DMPartition:
@@ -58,18 +60,19 @@ def _validate_partition(
 
 
 def validate_snapshot(
-    snapshot: ExpansionSnapshot, *, required: str | None = None
+    snapshot: ExpansionSnapshot, incidence: NativeExpandedIncidence, *, required: str | None = None
 ) -> tuple[DMPartition, dict[str, int]]:
-    """Validate complete indexed expanded incidence, without materialising a graph."""
-    attributes, edges = snapshot.incidence_table()
+    """Validate the completed native incidence and format qualified diagnostics."""
+    names = incidence.attributes()
+    attributes = {name: node for node, name in enumerate(names)}
     attribute_nodes = frozenset(attributes.values())
-    names = tuple(attributes)
     row_start = len(names)
 
     def label(node: int) -> str:
         return names[node] if node < row_start else snapshot.constraints[node - row_start].label
 
-    partition = partition_ids(list(range(row_start + len(snapshot.constraints))), list(attribute_nodes), edges, [])
+    under, well, over = incidence.partition()
+    partition = DMPartition(frozenset(under), frozenset(well), frozenset(over))
     required_nodes = attribute_nodes if required is None else frozenset({attributes[required]})
     _validate_partition(partition, attribute_nodes, required_nodes, label)
     return partition, attributes
@@ -91,9 +94,11 @@ def validate_request_structure(
     if output in available:
         return None
 
-    snapshot = StructuralExpansion(incidence, available, output).finish()
+    expansion = StructuralExpansion(incidence, available, output)
+    snapshot = expansion.finish()
+    expanded_incidence = expansion.incidence()
     try:
-        partition, attributes = validate_snapshot(snapshot, required=output)
+        partition, attributes = validate_snapshot(snapshot, expanded_incidence, required=output)
     except (BiltUnderconstrainedError, BiltOverconstrainedError) as error:
         message = f"Cannot compute {output} from available inputs {sorted(available)}. {error}"
         raise type(error)(message) from error
@@ -108,6 +113,7 @@ def validate_request_structure(
     )
     return ValidatedStructure(
         snapshot=snapshot,
+        incidence=expanded_incidence,
         well_determined=dataclasses.replace(
             snapshot,
             attributes=well_attributes | snapshot.available,
