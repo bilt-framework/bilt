@@ -4,12 +4,12 @@ import importlib
 import typing
 
 from bilt._backend._python import PYTHON_BACKEND
+from bilt._evaluation_batch import evaluation_batch
 from bilt._preview import preview
 from bilt._solve_options import solve_options
 from bilt.core._differential_operators import at
 from bilt.core._equation import equation
 from bilt.core._interface import Interface
-from bilt.core._structural_analysis._causalization_block_solver._structural_cache import evaluation_batch
 from bilt.core._symbolic_derivatives import grad, hessian, jacobian
 from bilt.core._system import Implementation, field, system
 from bilt.core._tensors._partial_tensor import PartialTensor

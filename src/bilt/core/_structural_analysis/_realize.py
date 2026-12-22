@@ -8,6 +8,7 @@ import typing
 from bilt._backend._callable import BackendCallable, BackendOutput
 from bilt._backend._case import BackendCase
 from bilt._backend._errors import BiltBackendError
+from bilt._backend._python import PYTHON_BACKEND
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError, BiltEquationDomainRequirementError
 from bilt.core._evaluation_context import current_evaluation
@@ -261,24 +262,22 @@ def _equation_to_callable(
             symbol_domains=symbol_domains,
             canonical_order=current_evaluation().canonical_order,
         )
-        function_ast = tree_to_functiondef(
-            lowered.tree,
-            name=plan_step.output,
-            parameter_order=equation.__bilt_parameters__,
-        )
-    except (BiltIsolationError, BiltSymbolicLoweringError, BiltTensorDomainError) as error:
-        return RealizationFailure(
-            failed_plan_step=plan_step,
-            cause=error,
-        )
 
-    callable_ = _guarded_transpile(
-        _NameMangler().visit(function_ast),
-        plan_step,
-        backend,
-    )
-    if isinstance(callable_, RealizationFailure):
-        return callable_
+        def make_definition() -> ast.FunctionDef:
+            function = tree_to_functiondef(
+                lowered.tree,
+                name=plan_step.output,
+                parameter_order=equation.__bilt_parameters__,
+            )
+            return _NameMangler().visit(function)
+
+        if backend is PYTHON_BACKEND:
+            key = lowered.tree, plan_step.output, equation.__bilt_parameters__
+            callable_ = PYTHON_BACKEND.transpile_equation(key, make_definition)
+        else:
+            callable_ = backend.transpile(make_definition())
+    except (BiltBackendError, BiltIsolationError, BiltSymbolicLoweringError, BiltTensorDomainError) as error:
+        return RealizationFailure(failed_plan_step=plan_step, cause=error)
 
     return dataclasses.replace(
         callable_,
