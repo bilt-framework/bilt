@@ -13,7 +13,7 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_scop
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers
+    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativeMatchingGraph
     from bilt.core._equation import BasicEquation
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._sub_system import SubSystemConstituent
@@ -164,6 +164,11 @@ class StructuralExpansion:
     def forward_producers(self) -> NativeForwardProducers | None:
         """Start producer inference without partitioning a completed expansion."""
         return self._native.forward_producers()
+
+    def prefer_producers(self, graph: NativeMatchingGraph, forward: NativeForwardProducers | None) -> None:
+        """Apply producer preferences to a candidate graph for the root model."""
+        if forward is not None:
+            self._native.prefer_producers(forward, graph)
 
     def preferred_child_boundaries(self, forward: NativeForwardProducers, output: str) -> dict[str, frozenset[str]]:
         """Project the inferred routes onto the immediate children of this expansion."""

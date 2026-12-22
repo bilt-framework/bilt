@@ -24,7 +24,6 @@ from bilt.core._structural_analysis._causalization_block_solver._full_incidence_
 from bilt.core._structural_analysis._causalization_block_solver._matching import (
     LocalCandidate,
     build_matching_graph,
-    prefer_producers,
 )
 from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
     infer_producers,
@@ -207,7 +206,7 @@ class CausalizationStructuralAnalyzer:
         if not boundaries:
             return None
         graph = build_matching_graph(self.full_incidence_graph, available)
-        prefer_producers(graph, producers)
+        structure.expansion.prefer_producers(graph.native, producers)
         assignments = next(search.candidate_assignments(graph, self._failures, output=request.output), None)
         if assignments is None:
             return None
@@ -449,5 +448,6 @@ class CausalizationStructuralAnalyzer:
                 # must leave their existing execution search available.
                 return
         else:
-            producers = infer_producers(structure.expansion, structure.incidence)
-        prefer_producers(graph, producers)
+            expansion = structure.expansion
+            producers = infer_producers(expansion, structure.incidence)
+        expansion.prefer_producers(graph.native, producers)

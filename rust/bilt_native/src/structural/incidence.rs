@@ -173,11 +173,19 @@ impl Incidence {
         self.attribute_ids.get(name).copied()
     }
 
+    pub(super) fn named_source(&self, node: usize) -> Option<(&str, usize)> {
+        let (name, source) = self.named_nodes.as_ref()?.get(node)?;
+        Some((name, *source))
+    }
+
+    pub(super) fn child_instance_id(&self, name: &str) -> Option<usize> {
+        self.child_rows.get(name).copied()
+    }
+
     pub(super) fn is_child_port(&self, child: &str, port: &str) -> bool {
-        self.child_rows
-            .get(child)
+        self.child_instance_id(child)
             .zip(self.attribute_id(port))
-            .is_some_and(|(&row, id)| self.rows[row].attributes.contains(&id))
+            .is_some_and(|(row, id)| self.rows[row].attributes.contains(&id))
     }
 
     pub(super) fn has_names(&self) -> bool {
