@@ -1,47 +1,38 @@
 //! Request-local forward propagation and child-boundary projection.
-//! Source identities, qualified names and symbolic classification stay in Python.
+//! Symbolic classification and source objects stay in Python.
 
+use super::expanded_incidence::{ExpandedIncidenceRow, RowDirection};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use std::sync::Arc;
 
-type ForwardRow = (Vec<usize>, Option<(usize, Vec<usize>)>);
 type Assignment = (usize, usize);
+type ForwardHints = (Vec<(String, usize)>, Vec<usize>);
 type BoundaryRow = Option<(Vec<usize>, Option<usize>)>;
 type Boundary = (usize, Vec<usize>);
 
 #[pyclass(module = "bilt._native")]
 pub(crate) struct NativeForwardProducers {
-    rows: Vec<ForwardRow>,
+    attributes: Arc<[String]>,
+    rows: Arc<[ExpandedIncidenceRow]>,
     reached: Vec<bool>,
     pending: Vec<usize>,
 }
 
 impl NativeForwardProducers {
-    fn from_rows(
-        attribute_count: usize,
-        rows: Vec<ForwardRow>,
-        available: Vec<usize>,
-    ) -> Result<Self, &'static str> {
-        if available.iter().any(|&id| id >= attribute_count)
-            || rows.iter().any(|(attributes, direction)| {
-                attributes.iter().any(|&id| id >= attribute_count)
-                    || direction.as_ref().is_some_and(|(output, inputs)| {
-                        *output >= attribute_count || inputs.iter().any(|&id| id >= attribute_count)
-                    })
-            })
-        {
-            return Err("Forward producer table references an unknown attribute ID.");
-        }
-        let pending = (0..rows.len()).collect();
-        let mut reached = vec![false; attribute_count];
-        for id in available {
-            reached[id] = true;
-        }
-        Ok(Self {
+    pub(super) fn from_rows(
+        attributes: Arc<[String]>,
+        rows: Arc<[ExpandedIncidenceRow]>,
+        pending: Vec<usize>,
+    ) -> Self {
+        // Expanded rows already exclude the supplied inputs.
+        let reached = vec![false; attributes.len()];
+        Self {
+            attributes,
             rows,
             reached,
             pending,
-        })
+        }
     }
 
     /// Preserve the ordered sweep policy: earlier rows can unlock later
@@ -51,22 +42,29 @@ impl NativeForwardProducers {
         loop {
             let previous = self.pending.len();
             let mut deferred = Vec::new();
-            for row in self.pending.drain(..) {
-                let (attributes, direction) = &self.rows[row];
-                let mut unknown = attributes.iter().copied().filter(|&id| !self.reached[id]);
+            for offset in self.pending.drain(..) {
+                let row = &self.rows[offset];
+                let mut unknown = row
+                    .attributes
+                    .iter()
+                    .copied()
+                    .filter(|&id| !self.reached[id]);
                 let Some(output) = unknown.next() else {
                     continue;
                 };
-                if unknown.any(|id| id != output)
-                    || direction.as_ref().is_some_and(|(declared, inputs)| {
-                        *declared != output || inputs.iter().any(|&id| !self.reached[id])
-                    })
-                {
-                    deferred.push(row);
+                let can_produce = match row.direction {
+                    RowDirection::Equation => true,
+                    RowDirection::Transform {
+                        output: declared,
+                        reads_output,
+                    } => declared == Some(output) && !reads_output,
+                };
+                if !can_produce || unknown.next().is_some() {
+                    deferred.push(offset);
                     continue;
                 }
                 self.reached[output] = true;
-                assignments.push((output, row));
+                assignments.push((output, offset));
             }
             self.pending = deferred;
             if self.pending.is_empty() || self.pending.len() == previous {
@@ -74,31 +72,39 @@ impl NativeForwardProducers {
             }
         }
     }
-
-    fn accept_outputs(&mut self, outputs: &[usize]) -> Result<(), &'static str> {
-        if outputs.iter().any(|&id| id >= self.reached.len()) {
-            return Err("Accepted producer references an unknown attribute ID.");
-        }
-        for &output in outputs {
-            self.reached[output] = true;
-        }
-        Ok(())
-    }
 }
 
 #[pymethods]
 impl NativeForwardProducers {
-    #[new]
-    fn new(attribute_count: usize, rows: Vec<ForwardRow>, available: Vec<usize>) -> PyResult<Self> {
-        Self::from_rows(attribute_count, rows, available).map_err(PyValueError::new_err)
+    pub(super) fn propagate(&mut self) -> ForwardHints {
+        let assignments = self.propagate_ready();
+        let coupled_rows = self
+            .pending
+            .iter()
+            .copied()
+            .filter(|&row| matches!(self.rows[row].direction, RowDirection::Equation));
+        (
+            assignments
+                .into_iter()
+                .map(|(id, row)| (self.attributes[id].clone(), row))
+                .collect(),
+            coupled_rows.collect(),
+        )
     }
 
-    fn propagate(&mut self) -> (Vec<Assignment>, Vec<usize>) {
-        (self.propagate_ready(), self.pending.clone())
-    }
-
-    fn accept(&mut self, outputs: Vec<usize>) -> PyResult<()> {
-        self.accept_outputs(&outputs).map_err(PyValueError::new_err)
+    fn accept(&mut self, outputs: Vec<String>) -> PyResult<()> {
+        let ids = outputs
+            .iter()
+            .map(|name| {
+                self.attributes.binary_search(name).map_err(|_| {
+                    PyValueError::new_err("Accepted producer references an unknown attribute.")
+                })
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        for id in ids {
+            self.reached[id] = true;
+        }
+        Ok(())
     }
 }
 
@@ -190,42 +196,72 @@ fn project_boundary(
 mod tests {
     use super::*;
 
+    fn forward(attributes: &[&str], rows: Vec<ExpandedIncidenceRow>) -> NativeForwardProducers {
+        let pending = (0..rows.len()).collect();
+        let attributes = attributes.iter().map(|name| (*name).to_owned()).collect();
+        NativeForwardProducers::from_rows(attributes, rows.into(), pending)
+    }
+
+    fn equation(attributes: Vec<usize>) -> ExpandedIncidenceRow {
+        ExpandedIncidenceRow {
+            attributes,
+            direction: RowDirection::Equation,
+        }
+    }
+
+    fn transform(
+        attributes: Vec<usize>,
+        output: Option<usize>,
+        reads_output: bool,
+    ) -> ExpandedIncidenceRow {
+        ExpandedIncidenceRow {
+            attributes,
+            direction: RowDirection::Transform {
+                output,
+                reads_output,
+            },
+        }
+    }
+
     #[test]
-    fn preserves_sweep_order_and_supplied_values() {
+    fn preserves_sweep_order_and_original_row_offsets() {
         let rows = vec![
-            (vec![1, 2], None),
-            (vec![0, 1], None),
-            (vec![0, 2], None),
-            (vec![2, 3], None),
+            equation(vec![0, 1]),
+            equation(vec![0]),
+            equation(vec![1]),
+            equation(vec![1, 2]),
         ];
-        let mut hints = NativeForwardProducers::from_rows(4, rows, vec![0]).unwrap();
-        assert_eq!(hints.propagate_ready(), vec![(1, 1), (2, 2), (3, 3)]);
+        let mut hints = forward(&["a", "b", "c"], rows);
+        assert_eq!(hints.propagate_ready(), vec![(0, 1), (1, 2), (2, 3)]);
         assert!(hints.pending.is_empty());
     }
 
     #[test]
-    fn directed_transforms_wait_for_declared_inputs_and_never_run_backwards() {
+    fn directed_transforms_wait_for_inputs_and_never_run_backwards() {
         let rows = vec![
-            (vec![0, 1], Some((0, vec![1]))),
-            (vec![2], Some((2, vec![2]))),
-            (vec![3], Some((3, vec![4]))),
+            transform(vec![0], None, false),
+            transform(vec![1], Some(1), true),
+            transform(vec![2, 3], Some(2), false),
         ];
-        let mut hints = NativeForwardProducers::from_rows(5, rows, vec![0]).unwrap();
-        assert!(hints.propagate_ready().is_empty());
-        assert_eq!(hints.pending, vec![0, 1, 2]);
-        hints.accept_outputs(&[4]).unwrap();
-        assert_eq!(hints.propagate_ready(), vec![(3, 2)]);
+        let mut hints = forward(&["a", "b", "c", "d"], rows);
+        assert_eq!(hints.propagate(), (vec![], vec![]));
+        hints.accept(vec!["d".into()]).unwrap();
+        assert_eq!(hints.propagate(), (vec![("c".into(), 2)], vec![]));
         assert_eq!(hints.pending, vec![0, 1]);
-        assert!(hints.accept_outputs(&[5]).is_err());
+        assert!(hints.accept(vec!["unknown".into()]).is_err());
     }
 
     #[test]
     fn accepted_coupled_outputs_unlock_remaining_rows() {
-        let rows = vec![(vec![0, 1], None), (vec![0, 1], None), (vec![1, 2], None)];
-        let mut hints = NativeForwardProducers::from_rows(3, rows, vec![]).unwrap();
-        assert!(hints.propagate_ready().is_empty());
-        hints.accept_outputs(&[0, 1]).unwrap();
-        assert_eq!(hints.propagate_ready(), vec![(2, 2)]);
+        let rows = vec![
+            equation(vec![0, 1]),
+            equation(vec![0, 1]),
+            equation(vec![1, 2]),
+        ];
+        let mut hints = forward(&["a", "b", "c"], rows);
+        assert_eq!(hints.propagate(), (vec![], vec![0, 1, 2]));
+        hints.accept(vec!["a".into(), "b".into()]).unwrap();
+        assert_eq!(hints.propagate(), (vec![("c".into(), 2)], vec![]));
         assert!(hints.pending.is_empty());
     }
 
@@ -250,11 +286,6 @@ mod tests {
 
     #[test]
     fn validates_ids_without_python_runtime() {
-        assert!(NativeForwardProducers::from_rows(1, vec![(vec![1], None)], vec![]).is_err());
-        assert!(
-            NativeForwardProducers::from_rows(1, vec![(vec![0], Some((0, vec![1])))], vec![])
-                .is_err()
-        );
         assert!(project(&[Some((vec![0], Some(2)))], &[vec![0]], 0).is_err());
     }
 }

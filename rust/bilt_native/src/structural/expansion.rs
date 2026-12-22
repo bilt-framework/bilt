@@ -3,7 +3,7 @@
 
 use super::expanded_incidence::{ExpandedIncidenceRow, NativeExpandedIncidence, RowDirection};
 use super::incidence::Incidence;
-use super::{NativeIncidence, NativeLocalScope, NativeScopeCache};
+use super::{NativeForwardProducers, NativeIncidence, NativeLocalScope, NativeScopeCache};
 use pyo3::exceptions::{PyIndexError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -62,6 +62,7 @@ struct ExpandedRow {
     source_id: usize,
     attributes: BTreeSet<String>,
     output: Option<String>,
+    reads_output: bool,
 }
 
 struct Boundary {
@@ -198,38 +199,22 @@ impl NativeStructuralExpansion {
                 "Cannot build definitive structural incidence with unresolved subsystem boundaries or queries.",
             ));
         }
-        let attributes: Vec<_> = self
-            .attributes
-            .iter()
-            .filter(|name| !self.available.contains(*name))
-            .cloned()
-            .collect();
-        let ids: HashMap<_, _> = attributes
-            .iter()
-            .enumerate()
-            .map(|(id, name)| (name.as_str(), id))
-            .collect();
-        let mut rows = Vec::with_capacity(self.rows.len());
-        for row in &self.rows {
-            let mut attributes = Vec::with_capacity(row.attributes.len());
-            for name in &row.attributes {
-                if !self.available.contains(name) {
-                    attributes.push(
-                        *ids.get(name.as_str())
-                            .ok_or_else(|| PyKeyError::new_err(name.clone()))?,
-                    );
-                }
-            }
-            let direction = match &row.output {
-                None => RowDirection::Equation,
-                Some(output) => RowDirection::Transform(ids.get(output.as_str()).copied()),
-            };
-            rows.push(ExpandedIncidenceRow {
-                attributes,
-                direction,
-            });
-        }
+        let (attributes, rows) = self.indexed_rows()?;
         Ok(NativeExpandedIncidence::new(attributes, rows))
+    }
+
+    /// Prepare ordering hints without computing a structural partition.
+    fn forward_producers(&self) -> PyResult<Option<NativeForwardProducers>> {
+        if !self.boundaries.is_empty() || !self.pending.is_empty() {
+            return Ok(None);
+        }
+        let (attributes, rows) = self.indexed_rows()?;
+        let pending = (0..rows.len()).collect();
+        Ok(Some(NativeForwardProducers::from_rows(
+            attributes.into(),
+            rows.into(),
+            pending,
+        )))
     }
 
     fn rows(&self, offsets: Vec<usize>) -> PyResult<Vec<SnapshotRow>> {
@@ -271,6 +256,44 @@ impl NativeStructuralExpansion {
 }
 
 impl NativeStructuralExpansion {
+    fn indexed_rows(&self) -> PyResult<(Vec<String>, Vec<ExpandedIncidenceRow>)> {
+        let attributes: Vec<_> = self
+            .attributes
+            .iter()
+            .filter(|name| !self.available.contains(*name))
+            .cloned()
+            .collect();
+        let ids: HashMap<_, _> = attributes
+            .iter()
+            .enumerate()
+            .map(|(id, name)| (name.as_str(), id))
+            .collect();
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for row in &self.rows {
+            let mut attributes = Vec::with_capacity(row.attributes.len());
+            for name in &row.attributes {
+                if !self.available.contains(name) {
+                    attributes.push(
+                        *ids.get(name.as_str())
+                            .ok_or_else(|| PyKeyError::new_err(name.clone()))?,
+                    );
+                }
+            }
+            let direction = match &row.output {
+                None => RowDirection::Equation,
+                Some(output) => RowDirection::Transform {
+                    output: ids.get(output.as_str()).copied(),
+                    reads_output: row.reads_output,
+                },
+            };
+            rows.push(ExpandedIncidenceRow {
+                attributes,
+                direction,
+            });
+        }
+        Ok((attributes, rows))
+    }
+
     fn snapshot_row(&self, row: &ExpandedRow) -> SnapshotRow {
         (
             self.contexts[row.context].path.clone(),
@@ -313,6 +336,7 @@ impl NativeStructuralExpansion {
                 source_id,
                 attributes: row.attributes.iter().copied().map(qualify).collect(),
                 output: row.transform_output().map(qualify),
+                reads_output: row.reads_output,
             });
         }
 
@@ -451,6 +475,7 @@ mod tests {
             (0..first_row).collect(),
             specs,
             Some(nodes),
+            vec![],
         )
         .unwrap()
     }

@@ -1,79 +1,64 @@
 """Infer structural producer directions and project preferred child input boundaries."""
 
-__all__ = ["infer_producers", "infer_producers_from_rows", "preferred_child_boundaries"]
+__all__ = ["infer_producers", "preferred_child_boundaries"]
 
 import typing
 
-from bilt._native import NativeForwardProducers, NativeProducerHints, project_child_boundaries
+from bilt._native import NativeProducerHints, project_child_boundaries
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 from bilt.core._sub_system import SubSystemConstituent
-from bilt.core._transform import BasicTransform
 
 if typing.TYPE_CHECKING:
+    from bilt._native import NativeExpandedIncidence
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
         ExpandedConstraint,
-        ExpansionSnapshot,
+        StructuralExpansion,
     )
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
         FullIncidenceGraph,
     )
 
 
-def infer_producers(structure: ExpansionSnapshot) -> dict[str, ExpandedConstraint]:
-    """Infer promising directions from a complete snapshot, not proof of executability."""
-    if not structure.complete:
-        return {}
-    return infer_producers_from_rows(structure.constraints, structure.available)
-
-
-def infer_producers_from_rows(
-    constraints: tuple[ExpandedConstraint, ...], available: frozenset[str]
+def infer_producers(
+    expansion: StructuralExpansion,
+    incidence: NativeExpandedIncidence | None = None,
+    *,
+    well_determined: bool = False,
 ) -> dict[str, ExpandedConstraint]:
-    """Infer producer directions from an already resolved region of the expansion."""
-    reached = set(available)
-    names = sorted(reached | {name for row in constraints for name in row.attributes})
-    ids = {name: index for index, name in enumerate(names)}
+    """Infer promising directions from native rows, retaining source identity."""
+    forward = expansion.forward_producers() if incidence is None else incidence.forward_producers(well_determined)
+    if forward is None:
+        return {}
 
-    def intern(name: str) -> int:
-        if name not in ids:
-            ids[name] = len(names)
-            names.append(name)
-        return ids[name]
-
-    rows: list[tuple[list[int], tuple[int, list[int]] | None]] = []
-    for constraint in constraints:
-        direction = None
-        if isinstance(constraint.operation, BasicTransform):
-            declared = ".".join((*constraint.path, constraint.operation.__bilt_name__))
-            inputs = [".".join((*constraint.path, parameter)) for parameter in constraint.operation.__bilt_parameters__]
-            direction = (intern(declared), [intern(name) for name in inputs])
-        rows.append(([ids[name] for name in constraint.attributes], direction))
-
-    forward = NativeForwardProducers(len(names), rows, [ids[name] for name in reached])
+    reached = set(expansion.available)
     producers: dict[str, ExpandedConstraint] = {}
     while True:
         assignments, pending = forward.propagate()
-        for attribute, row in assignments:
-            name = names[attribute]
-            producers[name] = constraints[row]
+        can_couple = len(pending) > 1
+        offsets = [row for _, row in assignments]
+        if can_couple:
+            offsets.extend(pending)
+        constraints = expansion.constraints(offsets)
+        for (name, _), constraint in zip(assignments, constraints[: len(assignments)], strict=True):
+            producers[name] = constraint
             reached.add(name)
-        if not pending:
+        if not can_couple:
             break
-        coupled = _coupled_linear_producers([constraints[row] for row in pending], reached)
+        coupled = _coupled_linear_producers(constraints[len(assignments) :], reached)
         if not coupled:
             break
         producers.update(coupled)
         reached.update(coupled)
-        forward.accept([ids[name] for name in coupled])
+        forward.accept(list(coupled))
     return producers
 
 
 def _coupled_linear_producers(
-    constraints: list[ExpandedConstraint], reached: set[str]
+    constraints: tuple[ExpandedConstraint, ...], reached: set[str]
 ) -> dict[str, ExpandedConstraint]:
     """Prefer ready, supported linear blocks of any size.
 

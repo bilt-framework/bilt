@@ -109,7 +109,7 @@ def validate_request_structure(
     elif under:
         detail = BiltUnderconstrainedError(f"Underconstrained problem involving attributes: {', '.join(under)}.")
     else:
-        return ValidatedStructure(expansion, expanded_incidence, frozenset(available))
+        return ValidatedStructure(expansion, expanded_incidence, expansion.available)
 
     message = f"Cannot compute {output} from available inputs {sorted(available)}. {detail}"
     raise type(detail)(message) from detail
