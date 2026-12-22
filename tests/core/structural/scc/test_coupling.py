@@ -5,6 +5,7 @@ import pytest
 
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt._native import coupled_components
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
@@ -164,3 +165,9 @@ def test_directionally_unmatchable_square_scope_falls_back() -> None:
     # Two distinct sources both restricted to x cannot form a perfect assignment.
     snapshot = dataclasses.replace(snapshot, constraints=(*snapshot.constraints, snapshot.constraints[0]))
     assert not unavoidable_coupled_outputs(snapshot, "x")
+
+
+def test_invalid_native_region_raises_value_error() -> None:
+    """Check the Python exception translation, not native graph validation."""
+    with pytest.raises(ValueError, match="Invalid square coupling region ID"):
+        coupled_components([([1], None)], 0)

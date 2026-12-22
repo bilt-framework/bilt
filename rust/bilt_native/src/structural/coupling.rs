@@ -14,6 +14,13 @@ type Component = Vec<(usize, usize)>;
 /// means no proof; symbolic support is checked by the caller.
 #[pyfunction]
 pub(crate) fn coupled_components(rows: Vec<Row>, target: usize) -> PyResult<Vec<Component>> {
+    validate_region(&rows, target).map_err(PyValueError::new_err)?;
+    Ok(coupling(&rows, target))
+}
+
+/// Keep input validation independent of the Python interpreter, including
+/// when testing malformed regions.
+fn validate_region(rows: &[Row], target: usize) -> Result<(), &'static str> {
     let size = rows.len();
     if size > usize::MAX / 2
         || target >= size
@@ -21,9 +28,9 @@ pub(crate) fn coupled_components(rows: Vec<Row>, target: usize) -> PyResult<Vec<
             dependencies.iter().chain(direction).any(|&id| id >= size)
         })
     {
-        return Err(PyValueError::new_err("Invalid square coupling region ID."));
+        return Err("Invalid square coupling region ID.");
     }
-    Ok(coupling(&rows, target))
+    Ok(())
 }
 
 fn coupling(rows: &[Row], target: usize) -> Vec<Component> {
@@ -93,9 +100,10 @@ mod tests {
 
     #[test]
     fn invalid_ids_are_rejected() {
-        assert!(coupled_components(vec![(vec![1], None)], 0).is_err());
-        assert!(coupled_components(vec![(vec![0], Some(1))], 0).is_err());
-        assert!(coupled_components(vec![], 0).is_err());
+        assert!(validate_region(&[(vec![1], None)], 0).is_err());
+        assert!(validate_region(&[(vec![0], Some(1))], 0).is_err());
+        assert!(validate_region(&[], 0).is_err());
+        assert!(validate_region(&[(vec![0], Some(0))], 0).is_ok());
     }
 
     #[test]
