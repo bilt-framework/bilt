@@ -6,8 +6,12 @@ import dataclasses
 import functools
 import typing
 
+from bilt._native import NativeStructuralExpansion
 from bilt.core._errors import BiltAnalysisError
-from bilt.core._structural_analysis._causalization_block_solver._structural_scope import inspect_structure
+from bilt.core._structural_analysis._causalization_block_solver._structural_scope import (
+    StructuralBoundary,
+    inspect_structure,
+)
 from bilt.core._transform import BasicTransform
 
 if typing.TYPE_CHECKING:
@@ -15,10 +19,8 @@ if typing.TYPE_CHECKING:
 
     from bilt.core._equation import BasicEquation
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-    from bilt.core._structural_analysis._causalization_block_solver._structural_scope import (
-        StructuralBoundary,
-        StructuralScope,
-    )
+    from bilt.core._structural_analysis._causalization_block_solver._structural_scope import StructuralScope
+    from bilt.core._sub_system import SubSystemConstituent
 
 
 @dataclasses.dataclass(frozen=True)
@@ -83,8 +85,7 @@ class _Context:
         [collections.abc.Set[str], collections.abc.Set[str]],
         StructuralScope,
     ]
-    attribute_names: frozenset[str]
-    ancestors: frozenset[int]
+    sources: dict[int, object]
 
 
 class StructuralExpansion:
@@ -96,31 +97,41 @@ class StructuralExpansion:
     """
 
     def __init__(self, incidence: FullIncidenceGraph, available: collections.abc.Set[str], output: str) -> None:
-        self.available = frozenset(available)
         self.contexts: dict[tuple[str, ...], _Context] = {
-            (): _Context(
-                functools.partial(inspect_structure, incidence), frozenset(incidence.attribute_nodes), frozenset()
-            )
+            (): _Context(functools.partial(inspect_structure, incidence), _source_map(incidence.constituents))
         }
-        self.attributes: set[str] = set()
-        self.rows: dict[tuple[tuple[str, ...], int], ExpandedConstraint] = {}
-        self.boundaries: dict[tuple[str, ...], StructuralBoundary] = {}
-        self.pending: list[tuple[tuple[str, ...], str]] = []
-        self.scheduled: set[tuple[tuple[str, ...], str]] = set()
-        self.query_count = 0
-
-        self._add_attributes({output})
+        self._native = NativeStructuralExpansion(sorted(incidence.attribute_nodes), sorted(available), output)
         self._drain()
 
     def snapshot(self) -> ExpansionSnapshot:
         """Capture discovered constraints and unresolved boundaries without opening children."""
+        attributes, available, rows, boundaries, expanded_paths, query_count = self._native.snapshot()
         return ExpansionSnapshot(
-            constraints=tuple(self.rows.values()),
-            attributes=frozenset(self.attributes),
-            available=self.available,
-            expanded_paths=frozenset(self.contexts) - {()},
-            query_count=self.query_count,
-            unresolved=tuple(UnresolvedBoundary(path, self.boundaries[path]) for path in sorted(self.boundaries)),
+            constraints=tuple(
+                ExpandedConstraint(
+                    tuple(path),
+                    typing.cast("BasicEquation | BasicTransform", self.contexts[tuple(path)].sources[source_id]),
+                    frozenset(attributes),
+                )
+                for path, source_id, attributes in rows
+            ),
+            attributes=frozenset(attributes),
+            available=frozenset(available),
+            expanded_paths=frozenset(map(tuple, expanded_paths)),
+            query_count=query_count,
+            unresolved=tuple(
+                UnresolvedBoundary(
+                    tuple(path),
+                    StructuralBoundary(
+                        operation=typing.cast(
+                            "SubSystemConstituent", self.contexts[tuple(path[:-1])].sources[source_id]
+                        ),
+                        available=frozenset(available),
+                        required=frozenset(required),
+                    ),
+                )
+                for path, source_id, available, required in boundaries
+            ),
         )
 
     def expand(self, path: tuple[str, ...]) -> ExpansionSnapshot:
@@ -133,93 +144,54 @@ class StructuralExpansion:
         return self.snapshot()
 
     def _expand(self, path: tuple[str, ...]) -> None:
-        if path not in self.contexts:
-            boundary = self.boundaries[path]
-            self._open(path[:-1], boundary)
-            del self.boundaries[path]
-            self._drain()
+        native_path = list(path)
+        if self._native.is_expanded(native_path):
+            return
+        source_id = self._native.boundary_source_id(native_path)
+        parent = self.contexts[path[:-1]]
+        operation = typing.cast("SubSystemConstituent", parent.sources[source_id])
+        implementation = operation.implementation
+        try:
+            self._native.check_expand(native_path, id(implementation))
+        except ValueError as error:
+            raise BiltAnalysisError(str(error)) from error
+        analysis = implementation.structural_analysis()
+        self._native.open_context(native_path, id(implementation), sorted(analysis.attribute_names))
+        self.contexts[path] = _Context(analysis.inspect, _source_map(analysis.incidence.constituents))
+        self._drain()
 
     def finish(self) -> ExpansionSnapshot:
         """Expand every encountered boundary without building a graph view."""
-        while self.boundaries:
-            self._expand(min(self.boundaries))
+        while paths := self._native.boundary_paths():
+            self._expand(tuple(paths[0]))
         return self.snapshot()
 
     def _drain(self) -> None:
-        while self.pending:
-            namespace = self.pending[-1][0]
-            required: set[str] = set()
-            remaining: list[tuple[tuple[str, ...], str]] = []
-            for path, attribute in self.pending:
-                if path == namespace:
-                    required.add(attribute)
-                else:
-                    remaining.append((path, attribute))
-            self.pending = remaining
-
-            prefix = _prefix(namespace)
-            supplied = {name[len(prefix) :] for name in self.available if name.startswith(prefix)}
-            scope = self.contexts[namespace].query(supplied, required)
-            self.query_count += 1
-            self._merge(namespace, scope)
-
-    def _merge(self, namespace: tuple[str, ...], scope: StructuralScope) -> None:
-        prefix = _prefix(namespace)
-        self._add_attributes({prefix + attribute for attribute in scope.attributes})
-        for constraint in scope.constraints:
-            connected = set(constraint.__bilt_parameters__)
-            if isinstance(constraint, BasicTransform):
-                connected.add(constraint.__bilt_name__)
-            self.rows[namespace, id(constraint)] = ExpandedConstraint(
-                namespace, constraint, frozenset(prefix + attribute for attribute in connected)
-            )
-        for boundary in scope.boundaries:
-            path = (*namespace, boundary.operation.__bilt_name__)
-            if path in self.contexts:
-                continue
-            previous = self.boundaries.get(path)
-            self.boundaries[path] = (
-                boundary
-                if previous is None
-                else dataclasses.replace(boundary, required=previous.required | boundary.required)
-            )
-
-    def _open(self, namespace: tuple[str, ...], boundary: StructuralBoundary) -> None:
-        path = (*namespace, boundary.operation.__bilt_name__)
-        if path in self.contexts:
-            return
-        implementation = boundary.operation.implementation
-        ancestors = self.contexts[namespace].ancestors
-        if id(implementation) in ancestors:
-            message = f"Recursive subsystem containment at {'.'.join(path)!r} is not supported."
-            raise BiltAnalysisError(message)
-        analysis = implementation.structural_analysis()
-        self.contexts[path] = _Context(analysis.inspect, analysis.attribute_names, ancestors | {id(implementation)})
-        # Expansion can expose ports referenced by parent or sibling constraints.
-        # Replay existing attributes into the new child context, too.
-        for attribute in sorted(self.attributes):
-            self._schedule(path, attribute)
-
-    def _add_attributes(self, attributes: collections.abc.Set[str]) -> None:
-        for attribute in sorted(attributes - self.attributes):
-            self.attributes.add(attribute)
-            for namespace in self.contexts:
-                self._schedule(namespace, attribute)
-
-    def _schedule(self, namespace: tuple[str, ...], attribute: str) -> None:
-        prefix = _prefix(namespace)
-        if attribute in self.available or not attribute.startswith(prefix):
-            return
-        local_attribute = attribute[len(prefix) :]
-        # Descendant internals need revisiting here only if this local graph
-        # actually references them. Unknown requested names remain in attributes.
-        if local_attribute not in self.contexts[namespace].attribute_names:
-            return
-        job = namespace, local_attribute
-        if job not in self.scheduled:
-            self.scheduled.add(job)
-            self.pending.append(job)
+        while query := self._native.next_query():
+            namespace, supplied, required = query
+            path = tuple(namespace)
+            scope = self.contexts[path].query(set(supplied), set(required))
+            rows = []
+            for constraint in scope.constraints:
+                connected = set(constraint.__bilt_parameters__)
+                if isinstance(constraint, BasicTransform):
+                    connected.add(constraint.__bilt_name__)
+                rows.append((id(constraint), sorted(connected)))
+            boundaries = [
+                (
+                    id(boundary.operation),
+                    boundary.operation.__bilt_name__,
+                    sorted(boundary.available),
+                    sorted(boundary.required),
+                )
+                for boundary in scope.boundaries
+            ]
+            self._native.merge_scope(namespace, rows, boundaries, sorted(scope.attributes))
 
 
 def _prefix(namespace: tuple[str, ...]) -> str:
     return ".".join((*namespace, "")) if namespace else ""
+
+
+def _source_map(constituents: typing.Iterable[object]) -> dict[int, object]:
+    return {id(constituent): constituent for constituent in constituents}
