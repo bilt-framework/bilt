@@ -61,7 +61,11 @@ class FullIncidenceGraph:
         self.planning_names = tuple(sorted(attribute_nodes))
         self.planning_ids = MappingProxyType({name: rank for rank, name in enumerate(self.planning_names)})
         self.native = NativeIncidence(
-            len(payloads), [attribute_nodes[name] for name in self.planning_names], rows, named_nodes
+            len(payloads),
+            [attribute_nodes[name] for name in self.planning_names],
+            rows,
+            named_nodes,
+            self.self_reading_transforms,
         )
 
     def payload(self, node: int) -> str | BiltModelConstituent:

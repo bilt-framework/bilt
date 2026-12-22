@@ -2,10 +2,11 @@
 
 use super::coupling::{coupling, Component};
 use super::matching::{decompose_dense, Partition};
-use super::NativeMatchingGraph;
+use super::{NativeForwardProducers, NativeMatchingGraph};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 pub(super) struct ExpandedIncidenceRow {
     pub(super) attributes: Vec<usize>,
@@ -14,13 +15,16 @@ pub(super) struct ExpandedIncidenceRow {
 
 pub(super) enum RowDirection {
     Equation,
-    Transform(Option<usize>),
+    Transform {
+        output: Option<usize>,
+        reads_output: bool,
+    },
 }
 
 #[pyclass(module = "bilt._native")]
 pub(crate) struct NativeExpandedIncidence {
-    attributes: Vec<String>,
-    rows: Vec<ExpandedIncidenceRow>,
+    attributes: Arc<[String]>,
+    rows: Arc<[ExpandedIncidenceRow]>,
     partition: Partition,
 }
 
@@ -31,8 +35,8 @@ impl NativeExpandedIncidence {
             rows.iter().map(|row| row.attributes.as_slice()),
         );
         Self {
-            attributes,
-            rows,
+            attributes: attributes.into(),
+            rows: rows.into(),
             partition,
         }
     }
@@ -63,7 +67,7 @@ impl NativeExpandedIncidence {
             let row = &self.rows[row - self.attributes.len()];
             let direction = match row.direction {
                 RowDirection::Equation => None,
-                RowDirection::Transform(output) => Some(compact(output?)?),
+                RowDirection::Transform { output, .. } => Some(compact(output?)?),
             };
             let dependencies = if dense {
                 Cow::Borrowed(row.attributes.as_slice())
@@ -90,7 +94,7 @@ impl NativeExpandedIncidence {
 #[pymethods]
 impl NativeExpandedIncidence {
     fn attributes(&self) -> Vec<String> {
-        self.attributes.clone()
+        self.attributes.to_vec()
     }
 
     fn partition(&self) -> Partition {
@@ -155,6 +159,24 @@ impl NativeExpandedIncidence {
             .collect()
     }
 
+    #[pyo3(signature = (well_determined=false))]
+    fn forward_producers(&self, well_determined: bool) -> NativeForwardProducers {
+        let pending = if well_determined {
+            self.well_determined()
+                .1
+                .iter()
+                .map(|&id| id - self.attributes.len())
+                .collect()
+        } else {
+            (0..self.rows.len()).collect()
+        };
+        NativeForwardProducers::from_rows(
+            Arc::clone(&self.attributes),
+            Arc::clone(&self.rows),
+            pending,
+        )
+    }
+
     /// Compact the well-determined region, preserving attribute and source
     /// order and the previous candidate edge insertion order.
     pub(super) fn matching_graph(&self) -> PyResult<(NativeMatchingGraph, Vec<String>)> {
@@ -178,7 +200,7 @@ impl NativeExpandedIncidence {
             let node = attributes.len() + index;
             let candidates = match &row.direction {
                 RowDirection::Equation => row.attributes.as_slice(),
-                RowDirection::Transform(output) => output.as_slice(),
+                RowDirection::Transform { output, .. } => output.as_slice(),
             };
             for &attribute in candidates {
                 if let Some(candidate) = candidate_ids[attribute] {
@@ -227,6 +249,31 @@ mod tests {
     }
 
     #[test]
+    fn forward_producers_share_source_offsets_in_full_and_well_determined_regions() {
+        let equation = |attributes| ExpandedIncidenceRow {
+            attributes,
+            direction: RowDirection::Equation,
+        };
+        let incidence = NativeExpandedIncidence::new(
+            ["a", "b", "x", "y"].map(String::from).to_vec(),
+            vec![
+                equation(vec![0, 1]),
+                equation(vec![2]),
+                equation(vec![2, 3]),
+            ],
+        );
+        let expected = vec![("x".into(), 1), ("y".into(), 2)];
+        assert_eq!(
+            incidence.forward_producers(false).propagate(),
+            (expected.clone(), vec![0])
+        );
+        assert_eq!(
+            incidence.forward_producers(true).propagate(),
+            (expected, vec![])
+        );
+    }
+
+    #[test]
     fn projects_rectangular_coupling_back_to_original_rows() {
         let mut incidence = NativeExpandedIncidence::new(
             ["a", "b", "c", "d"].map(String::from).to_vec(),
@@ -237,11 +284,17 @@ mod tests {
                 },
                 ExpandedIncidenceRow {
                     attributes: vec![1, 2],
-                    direction: RowDirection::Transform(Some(1)),
+                    direction: RowDirection::Transform {
+                        output: Some(1),
+                        reads_output: false,
+                    },
                 },
                 ExpandedIncidenceRow {
                     attributes: vec![1, 2],
-                    direction: RowDirection::Transform(Some(2)),
+                    direction: RowDirection::Transform {
+                        output: Some(2),
+                        reads_output: false,
+                    },
                 },
             ],
         );
@@ -253,7 +306,9 @@ mod tests {
 
         // Exercise the defensive check on a projected region with an
         // external dependency whose producer was omitted.
-        incidence.rows[1].attributes.insert(0, 0);
+        Arc::get_mut(&mut incidence.rows).unwrap()[1]
+            .attributes
+            .insert(0, 0);
         assert!(incidence.prove_coupling(1).is_none());
     }
 }

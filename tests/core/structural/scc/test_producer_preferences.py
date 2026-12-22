@@ -1,4 +1,3 @@
-import dataclasses
 import typing
 
 import pytest
@@ -122,8 +121,8 @@ def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reve
     graph = matching.build_matching_graph(incidence, available)
     original = list(graph.edge_list())
     expansion = StructuralExpansion(incidence, available, "outlet")
-    expansion.finish()
-    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
+    expansion.complete()
+    matching.prefer_producers(graph, infer_producers(expansion))
     assignments = matching.find_matching(graph)
     assert assignments["left.outlet"].__bilt_name__ == "left"
     assert assignments["right.inlet"] is connection
@@ -172,7 +171,7 @@ def test_unresolved_expansion_does_not_supply_hints() -> None:
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, {"inlet"}, "outlet")
     assert not expansion.snapshot().complete
-    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
+    matching.prefer_producers(graph, infer_producers(expansion))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -205,13 +204,8 @@ def test_transform_inputs_are_not_propagated_backwards() -> None:
     graph = matching.build_matching_graph(incidence, {"supplied"})
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, {"supplied"}, "result")
-    expansion.finish()
-    snapshot = expansion.snapshot()
-    snapshot = dataclasses.replace(
-        snapshot,
-        constraints=(ExpandedConstraint((), supplied, frozenset({"supplied", "unknown"})), *snapshot.constraints),
-    )
-    matching.prefer_producers(graph, infer_producers(snapshot))
+    expansion.complete()
+    matching.prefer_producers(graph, infer_producers(expansion))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -243,8 +237,8 @@ def test_self_dependent_transform_is_not_a_forward_source() -> None:
     graph = matching.build_matching_graph(incidence, set())
     original = list(graph.weighted_edge_list())
     expansion = StructuralExpansion(incidence, set(), "result")
-    expansion.finish()
-    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
+    expansion.complete()
+    matching.prefer_producers(graph, infer_producers(expansion))
     assert list(graph.weighted_edge_list()) == original
 
 
@@ -273,8 +267,8 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
     available = {"inlet", "heat", "flow", "capacity"}
     graph = matching.build_matching_graph(incidence, available)
     expansion = StructuralExpansion(incidence, available, "outlet")
-    expansion.finish()
-    matching.prefer_producers(graph, infer_producers(expansion.snapshot()))
+    expansion.complete()
+    matching.prefer_producers(graph, infer_producers(expansion))
     failures: dict[PlanStep, RealizationFailure] = {}
     candidates = search.candidate_assignments(graph, failures, output="outlet")
     assert next(candidates)["right.inlet"] is connection
@@ -316,6 +310,10 @@ def _child_chain() -> tuple[Implementation, Implementation]:
     return parent, child
 
 
+def _refuse_snapshot(*_: object, **__: object) -> typing.Never:
+    pytest.fail("Initial matching and the preferred-child fallback must use native rows.")
+
+
 @pytest.mark.parametrize(
     ("preferred_inputs", "refused", "expected_compilations"),
     (
@@ -330,6 +328,7 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
     refused: frozenset[str] | None,
     expected_compilations: list[frozenset[str]],
 ) -> None:
+    monkeypatch.setattr(StructuralExpansion, "snapshot", _refuse_snapshot)
     parent, child = _child_chain()
     original_hint = solver.preferred_child_boundaries
     original_plan = solver.planning.plan_blocks

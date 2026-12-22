@@ -13,7 +13,7 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_scop
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativeExpandedIncidence
+    from bilt._native import NativeExpandedIncidence, NativeForwardProducers
     from bilt.core._equation import BasicEquation
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._sub_system import SubSystemConstituent
@@ -73,7 +73,9 @@ class StructuralExpansion:
 
     def __init__(self, incidence: FullIncidenceGraph, available: collections.abc.Set[str], output: str) -> None:
         self.contexts: dict[tuple[str, ...], FullIncidenceGraph] = {(): incidence}
-        self._native = NativeStructuralExpansion(incidence.native, sorted(available), output)
+        self._resolved: dict[int, ExpandedConstraint] = {}
+        self.available = frozenset(available)
+        self._native = NativeStructuralExpansion(incidence.native, sorted(self.available), output)
         self._next_child = self._native.advance(get_structural_cache())
 
     def snapshot(self, *, resolved: dict[int, ExpandedConstraint] | None = None) -> ExpansionSnapshot:
@@ -109,7 +111,11 @@ class StructuralExpansion:
 
     def constraints(self, offsets: list[int]) -> tuple[ExpandedConstraint, ...]:
         """Resolve selected native source rows in the requested order."""
-        return tuple(self._constraint(*row) for row in self._native.rows(offsets))
+        missing = list(dict.fromkeys(offset for offset in offsets if offset not in self._resolved))
+        if missing:
+            rows = self._native.rows(missing)
+            self._resolved.update((offset, self._constraint(*row)) for offset, row in zip(missing, rows, strict=True))
+        return tuple(self._resolved[offset] for offset in offsets)
 
     def _constraint(self, path: list[str], source_id: int, attributes: list[str]) -> ExpandedConstraint:
         namespace = tuple(path)
@@ -154,6 +160,10 @@ class StructuralExpansion:
         while self._next_child is not None:
             path, source_id = self._next_child
             self._expand(tuple(path), source_id)
+
+    def forward_producers(self) -> NativeForwardProducers | None:
+        """Start producer inference without partitioning a completed expansion."""
+        return self._native.forward_producers()
 
     def incidence(self) -> NativeExpandedIncidence:
         """Index the completed scope in native source-row order."""

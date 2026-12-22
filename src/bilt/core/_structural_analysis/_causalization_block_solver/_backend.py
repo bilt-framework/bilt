@@ -28,7 +28,6 @@ from bilt.core._structural_analysis._causalization_block_solver._matching import
 )
 from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
     infer_producers,
-    infer_producers_from_rows,
     preferred_child_boundaries,
 )
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import (
@@ -204,7 +203,7 @@ class CausalizationStructuralAnalyzer:
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure | None:
         """Try one structurally preferred matching before speculative route discovery."""
-        producers = infer_producers_from_rows(structure.well_constraints, structure.available)
+        producers = infer_producers(structure.expansion, structure.incidence, well_determined=True)
         boundaries = preferred_child_boundaries(self.full_incidence_graph, producers, request.output)
         if not boundaries:
             return None
@@ -444,11 +443,12 @@ class CausalizationStructuralAnalyzer:
                 return
             try:
                 expansion = StructuralExpansion(self.full_incidence_graph, available, output)
-                snapshot = expansion.finish()
+                expansion.complete()
+                producers = infer_producers(expansion)
             except BiltAnalysisError:
                 # Route queries are not definitive validation. A failed hint
                 # must leave their existing execution search available.
                 return
         else:
-            snapshot = structure.snapshot
-        prefer_producers(graph, infer_producers(snapshot))
+            producers = infer_producers(structure.expansion, structure.incidence)
+        prefer_producers(graph, producers)

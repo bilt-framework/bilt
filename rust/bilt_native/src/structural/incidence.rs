@@ -26,6 +26,7 @@ pub(super) struct Row {
     pub(super) attributes: Vec<usize>,
     planning_attributes: Vec<usize>,
     kind: RowKind,
+    pub(super) reads_output: bool,
 }
 
 impl Row {
@@ -110,6 +111,7 @@ impl Incidence {
                 attributes,
                 planning_attributes,
                 kind,
+                reads_output: false,
             });
         }
         Ok(Self {
@@ -477,12 +479,13 @@ pub(crate) struct NativeIncidence {
 #[pymethods]
 impl NativeIncidence {
     #[new]
-    #[pyo3(signature = (node_count, attributes, rows, named_nodes=None))]
+    #[pyo3(signature = (node_count, attributes, rows, named_nodes=None, self_reading_transforms=Vec::new()))]
     pub(super) fn new(
         node_count: usize,
         attributes: Vec<usize>,
         rows: Vec<RowSpec>,
         named_nodes: Option<NamedNodes>,
+        self_reading_transforms: Vec<usize>,
     ) -> PyResult<Self> {
         let mut topology =
             Incidence::new(node_count, attributes, rows).map_err(PyValueError::new_err)?;
@@ -490,6 +493,18 @@ impl NativeIncidence {
             topology
                 .set_named_nodes(nodes)
                 .map_err(PyValueError::new_err)?;
+        }
+        for id in self_reading_transforms {
+            let row = topology
+                .row_indices
+                .get(id)
+                .and_then(|&index| index)
+                .map(|index| &mut topology.rows[index])
+                .filter(|row| matches!(row.kind, RowKind::Transform(_)))
+                .ok_or_else(|| {
+                    PyValueError::new_err("Self-reading incidence row must be a transform.")
+                })?;
+            row.reads_output = true;
         }
         Ok(Self {
             topology: Arc::new(topology),
@@ -617,6 +632,7 @@ mod tests {
                 vec![0, 1, 2],
                 vec![(3, vec![0, 1, 2], None, false)],
                 None,
+                vec![],
             )
             .unwrap()
         };
@@ -645,7 +661,7 @@ mod tests {
 
     #[test]
     fn scope_cache_reuses_empty_and_supplied_results_until_the_batch_ends() {
-        let model = NativeIncidence::new(1, vec![0], vec![], None).unwrap();
+        let model = NativeIncidence::new(1, vec![0], vec![], None, vec![]).unwrap();
         let cache = NativeScopeCache::new();
         for (targets, expected) in [(vec![], vec![]), (vec![0], vec![0])] {
             let original = model
