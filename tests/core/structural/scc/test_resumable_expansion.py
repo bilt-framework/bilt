@@ -61,23 +61,7 @@ def test_expansion_preserves_source_identity_and_prior_snapshot() -> None:
         expansion.expand(("unknown",))
 
 
-def test_nested_child_remains_unresolved_after_opening_its_parent() -> None:
-    inner = _child("inner")
-
-    @equation
-    def connection(b: float, inner: Ports) -> bool:
-        return b == inner.b
-
-    outer = SubSystemConstituent("outer", Implementation(Ports, [inner, connection]))
-    expansion = StructuralExpansion(FullIncidenceGraph([outer]), {"outer.inner.a"}, "outer.b")
-    first = expansion.expand(("outer",))
-    assert [item.path for item in first.unresolved] == [("outer", "inner")]
-    assert [row.operation for row in first.constraints] == [connection]
-    assert expansion.expand(("outer", "inner")).complete
-
-
-@pytest.mark.parametrize("reverse", (False, True))
-def test_shared_children_can_be_expanded_in_either_order(*, reverse: bool) -> None:
+def test_expansion_keeps_shared_child_instance_paths() -> None:
     implementation = Implementation(Ports, [relation])
     left = SubSystemConstituent("left", implementation)
     right = SubSystemConstituent("right", implementation)
@@ -87,33 +71,13 @@ def test_shared_children_can_be_expanded_in_either_order(*, reverse: bool) -> No
         return answer == left.b + right.b
 
     expansion = StructuralExpansion(FullIncidenceGraph([left, right, combined]), {"left.a", "right.a"}, "answer")
-    paths = [("left",), ("right",)]
-    if reverse:
-        paths.reverse()
-    first = expansion.expand(paths[0])
-    assert [item.path for item in first.unresolved] == [paths[1]]
-    final = expansion.expand(paths[1])
+    expansion.expand(("left",))
+    final = expansion.expand(("right",))
     rows = [row for row in final.constraints if row.operation is relation]
     assert {row.path for row in rows} == {("left",), ("right",)}
-    under, _, over = expansion.incidence().partition()
-    assert not under
-    assert not over
 
 
-def test_supplied_target_needs_no_child_expansion() -> None:
-    expansion = StructuralExpansion(FullIncidenceGraph([_child()]), {"child.b"}, "child.b")
-    snapshot = expansion.snapshot()
-    assert snapshot.complete
-    assert snapshot.constraints == ()
-    assert expansion.incidence().attributes() == []
-
-
-@pytest.mark.parametrize("output", ("missing", "child.missing"))
-def test_absent_target_is_reported(output: str) -> None:
+def test_absent_child_target_is_reported_with_qualified_name() -> None:
     incidence = FullIncidenceGraph([_child()])
-    expansion = StructuralExpansion(incidence, set(), output)
-    snapshot = expansion.snapshot()
-    assert snapshot.complete
-    assert snapshot.attributes == frozenset({output})
-    with pytest.raises(BiltUnderconstrainedError, match=output):
-        validate_request_structure(incidence, set(), output)
+    with pytest.raises(BiltUnderconstrainedError, match=r"child\.missing"):
+        validate_request_structure(incidence, set(), "child.missing")

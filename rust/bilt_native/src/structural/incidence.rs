@@ -855,6 +855,122 @@ mod tests {
     }
 
     #[test]
+    fn small_interleaved_incidence_matches_scope_and_candidate_oracles() {
+        use std::collections::BTreeSet;
+
+        fn scope_oracle(rows: &[RowSpec], supplied: &[usize], targets: &[usize]) -> Scope {
+            let mut visible: BTreeSet<_> = targets.iter().copied().collect();
+            let enabled = |deps: &[usize], output: Option<usize>, ports: &BTreeSet<usize>| {
+                deps.iter().any(|port| {
+                    ports.contains(port)
+                        && !supplied.contains(port)
+                        && output.is_none_or(|id| id == *port)
+                })
+            };
+            loop {
+                let previous = visible.len();
+                for (_, deps, output, child) in rows {
+                    if !child && enabled(deps, *output, &visible) {
+                        visible.extend(deps);
+                    }
+                }
+                if visible.len() == previous {
+                    break;
+                }
+            }
+
+            let selected = rows
+                .iter()
+                .filter_map(|(row, deps, output, child)| {
+                    (!child && enabled(deps, *output, &visible)).then_some(*row)
+                })
+                .collect();
+            let boundaries = rows
+                .iter()
+                .filter_map(|(row, deps, _, child)| {
+                    if !child {
+                        return None;
+                    }
+                    let available = deps
+                        .iter()
+                        .copied()
+                        .filter(|id| supplied.contains(id))
+                        .collect();
+                    let required: Vec<_> = visible
+                        .iter()
+                        .copied()
+                        .filter(|id| deps.contains(id) && !supplied.contains(id))
+                        .collect();
+                    (!required.is_empty()).then_some((*row, available, required))
+                })
+                .collect();
+            (selected, boundaries, visible.into_iter().collect())
+        }
+
+        let attributes = [4, 0, 2];
+        let mut variants = Vec::new();
+        for mask in 0..8 {
+            let ports: Vec<_> = attributes
+                .into_iter()
+                .enumerate()
+                .filter_map(|(rank, id)| (mask & (1 << rank) != 0).then_some(id))
+                .collect();
+            variants.push((ports.clone(), None, false));
+            variants.push((ports.clone(), None, true));
+            variants.extend(ports.iter().map(|&id| (ports.clone(), Some(id), false)));
+        }
+
+        for (first, (left, forced_left, child_left)) in variants.iter().enumerate() {
+            for (right, forced_right, child_right) in &variants {
+                let rows = vec![
+                    (3, left.clone(), *forced_left, *child_left),
+                    (1, right.clone(), *forced_right, *child_right),
+                ];
+                let topology = Incidence::new(5, attributes.to_vec(), rows.clone()).unwrap();
+                let self_reading = if first % 2 == 0 && forced_left.is_some() {
+                    vec![3]
+                } else {
+                    vec![]
+                };
+                for supplied in [vec![], vec![0], vec![2, 4]] {
+                    for targets in [vec![], vec![0], vec![2, 2], vec![4, 0]] {
+                        assert_eq!(
+                            topology.scope(&supplied, &targets),
+                            scope_oracle(&rows, &supplied, &targets)
+                        );
+                    }
+                    let graph = topology.candidates(&supplied, &self_reading);
+                    let actual: BTreeSet<_> = graph
+                        .weighted_edges()
+                        .into_iter()
+                        .map(|(a, b, weight)| {
+                            let (row, child_port) = graph.payload(a).unwrap();
+                            let (port, _) = graph.payload(b).unwrap();
+                            (row, port, child_port, weight)
+                        })
+                        .collect();
+                    let mut expected = BTreeSet::new();
+                    for (row, ports, output, child) in &rows {
+                        for &port in ports {
+                            if supplied.contains(&port) || output.is_some_and(|id| id != port) {
+                                continue;
+                            }
+                            let ready = !child
+                                && !self_reading.contains(row)
+                                && ports
+                                    .iter()
+                                    .all(|&dep| dep == port || supplied.contains(&dep));
+                            expected.insert((*row, port, child.then_some(port), i128::from(ready)));
+                        }
+                    }
+                    assert_eq!(graph.weighted_edges().len(), expected.len());
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rejects_malformed_topology() {
         assert!(Incidence::new(2, vec![0], vec![(0, vec![0], None, false)]).is_err());
         assert!(Incidence::new(2, vec![0], vec![(1, vec![1], None, false)]).is_err());

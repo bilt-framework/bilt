@@ -1,3 +1,4 @@
+mod realization;
 mod structural;
 mod symbolic;
 
@@ -11,6 +12,7 @@ fn hello_from_rust() -> &'static str {
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(hello_from_rust, m)?)?;
+    m.add_function(wrap_pyfunction!(realization::realize_ordered, m)?)?;
     m.add_class::<symbolic::NativeDag>()?;
     m.add_class::<structural::NativeIncidence>()?;
     m.add_class::<structural::NativeLocalScope>()?;

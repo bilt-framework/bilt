@@ -5,14 +5,10 @@ import pytest
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt._native import coupled_components
-from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver._coupling import coupled_ancestors
-from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
-    StructuralExpansion,
-)
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
@@ -100,8 +96,7 @@ def test_transform_directions_are_respected() -> None:
     assert not _coupled([total, y], {"a"}, "x")
 
 
-@pytest.mark.parametrize("nested", (False, True))
-def test_directional_feedback_is_coupled(*, nested: bool) -> None:
+def test_qualified_transform_feedback_retains_port_names() -> None:
     @transform
     def x(y: float) -> float:
         return y + 1
@@ -110,52 +105,8 @@ def test_directional_feedback_is_coupled(*, nested: bool) -> None:
     def y(x: float) -> float:
         return x + 1
 
-    if nested:
-        child = SubSystemConstituent("child", Implementation(Ports, [x, y]))
-        assert _coupled([child], set(), "child.x") == frozenset({"child.x", "child.y"})
-    else:
-        assert _coupled([x, y], set(), "x") == frozenset({"x", "y"})
-
-
-def test_downstream_coupled_block_does_not_reject_target() -> None:
-    @equation
-    def source(x: float, a: float) -> bool:
-        return x == a
-
-    @equation
-    def first(x: float, y: float, z: float) -> bool:
-        return y + z == x
-
-    @equation
-    def second(y: float, z: float) -> bool:
-        return y - z == 1
-
-    assert not _coupled([source, first, second], {"a"}, "x")
-    assert _coupled([source, first, second], {"a"}, "y") == frozenset({"y", "z"})
-
-
-def test_rectangular_scope_with_acyclic_target_is_not_coupled() -> None:
-    @equation
-    def source(x: float, a: float) -> bool:
-        return x == a
-
-    @equation
-    def branch(y: float, x: float, z: float) -> bool:
-        return y == x + z
-
-    assert not _coupled([source, branch], {"a"}, "x")
-
-
-def test_incomplete_expansion_is_not_proof_of_coupling() -> None:
-    child = SubSystemConstituent("inner", Implementation(Ports, [total, difference]))
-    expansion = StructuralExpansion(FullIncidenceGraph([child]), {"inner.a", "inner.b"}, "inner.x")
-    snapshot = expansion.snapshot()
-    assert not snapshot.complete
-    with pytest.raises(BiltAnalysisError, match="unresolved"):
-        expansion.incidence()
-    expansion.expand(("inner",))
-    blocks = expansion.incidence().coupled_ancestors("inner.x")
-    assert [{name for name, _ in block} for block in blocks] == [{"inner.x", "inner.y"}]
+    child = SubSystemConstituent("child", Implementation(Ports, [x, y]))
+    assert _coupled([child], set(), "child.x") == frozenset({"child.x", "child.y"})
 
 
 def test_invalid_native_region_raises_value_error() -> None:

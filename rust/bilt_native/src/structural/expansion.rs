@@ -778,6 +778,36 @@ mod tests {
     }
 
     #[test]
+    fn sibling_contexts_can_open_in_reverse_order() {
+        let root = model(
+            &["answer", "left.a", "left.b", "right.a", "right.b"],
+            &[
+                ("left", &[1, 2], None),
+                ("right", &[3, 4], None),
+                ("", &[0, 2, 4], None),
+            ],
+        );
+        let child = model(&["a", "b"], &[("", &[0, 1], None)]);
+        let mut expansion = NativeStructuralExpansion::new(
+            &root,
+            vec!["left.a".into(), "right.a".into()],
+            "answer".into(),
+        )
+        .unwrap();
+        let left = vec!["left".to_owned()];
+        let right = vec!["right".to_owned()];
+        assert_eq!(expansion.advance(None), Some((left.clone(), 5)));
+        assert_eq!(
+            expansion.open_context(right, 9, &child, None).unwrap(),
+            Some((left.clone(), 5))
+        );
+        assert_eq!(expansion.open_context(left, 9, &child, None).unwrap(), None);
+        let incidence = expansion.incidence().unwrap();
+        assert_eq!(incidence.well_determined().0.len(), 3);
+        assert_eq!(incidence.well_determined().1.len(), 3);
+    }
+
+    #[test]
     fn merges_required_ports_for_the_same_unopened_child() {
         let root = model(
             &["child.a", "child.b", "child.c"],

@@ -277,6 +277,83 @@ mod tests {
     }
 
     #[test]
+    fn diagnostics_report_the_first_missing_producer_in_stack_order() {
+        let rows = [Some(vec![1, 2]), None, None];
+        assert_eq!(dependency_plan(&rows, &[], &[0]), (vec![], Some(2)));
+        assert_eq!(dependency_plan(&rows, &[2], &[0]), (vec![], Some(1)));
+        assert_eq!(dependency_plan(&rows, &[], &[1]), (vec![], Some(1)));
+        assert_eq!(dependency_plan(&rows, &[1], &[1]), (vec![], None));
+    }
+
+    #[test]
+    fn small_dependency_graphs_match_tarjan_and_ready_set_ordering() {
+        use rustworkx_core::petgraph::{algo::tarjan_scc, graphmap::DiGraphMap};
+        use std::collections::BTreeSet;
+
+        for mask in 0..512 {
+            let rows: Vec<_> = (0..3)
+                .map(|id| {
+                    Some(
+                        (0..3)
+                            .filter(|&dep| mask & (1 << (id * 3 + dep)) != 0)
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect();
+            for supplied in [vec![], vec![0], vec![1, 2]] {
+                for targets in [[0, 0], [2, 1], [1, 1]] {
+                    let mut selected = BTreeSet::new();
+                    let mut pending = targets.to_vec();
+                    while let Some(id) = pending.pop() {
+                        if !supplied.contains(&id) && selected.insert(id) {
+                            pending.extend(rows[id].as_ref().unwrap());
+                        }
+                    }
+                    let mut graph = DiGraphMap::<usize, ()>::new();
+                    for &id in &selected {
+                        graph.add_node(id);
+                        for &dep in rows[id].as_ref().unwrap() {
+                            if selected.contains(&dep) {
+                                graph.add_edge(dep, id, ());
+                            }
+                        }
+                    }
+                    let mut groups = tarjan_scc(&graph);
+                    for group in &mut groups {
+                        group.sort_unstable();
+                    }
+                    groups.sort_unstable();
+                    let mut ready = BTreeSet::from_iter(supplied.iter().copied());
+                    let mut expected = Vec::new();
+                    while !groups.is_empty() {
+                        let index = groups
+                            .iter()
+                            .position(|group| {
+                                group.iter().all(|&id| {
+                                    rows[id]
+                                        .as_ref()
+                                        .unwrap()
+                                        .iter()
+                                        .all(|dep| ready.contains(dep) || group.contains(dep))
+                                })
+                            })
+                            .unwrap();
+                        let members = groups.remove(index);
+                        let cyclic =
+                            members.len() > 1 || graph.contains_edge(members[0], members[0]);
+                        ready.extend(members.iter().copied());
+                        expected.push((members, cyclic));
+                    }
+                    assert_eq!(
+                        dependency_plan(&rows, &supplied, &targets),
+                        (expected, None)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn deep_chain_and_cycle_are_iterative() {
         let size: usize = 20_000;
         let mut rows: Vec<_> = (0..size)

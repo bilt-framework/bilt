@@ -323,10 +323,10 @@ mod tests {
         assert!(Bipartite::new(vec![0], vec![], vec![], vec![0]).is_err());
     }
 
-    /// Exhaustively check every labelled 3x3 bipartite graph against an
-    /// independent exhaustive search of possible assignments.
+    /// A vertex is exposed in some maximum matching exactly when deleting
+    /// it leaves the optimum unchanged. Its neighbors belong to its DM region.
     #[test]
-    fn all_small_graphs_have_maximum_cardinality() {
+    fn small_graphs_match_exhaustive_cardinality_and_partition() {
         fn maximum(edges: &[(usize, usize)], left: usize, used: u8) -> usize {
             if left == 3 {
                 return 0;
@@ -340,23 +340,73 @@ mod tests {
             }
             best
         }
-        for mask in 0..(1 << 9) {
+
+        let ids = [17, 2, 8, 27, 4, 90];
+        for mask in 0..512 {
             let edges: Vec<_> = (0..9)
                 .filter(|index| mask & (1 << index) != 0)
                 .map(|index| (index / 3, 3 + index % 3))
                 .collect();
-            let graph =
-                Bipartite::new((0..6).collect(), vec![0, 1, 2], edges.clone(), vec![]).unwrap();
-            let mates = graph.maximum_matching();
-            assert_eq!(mates.iter().flatten().count() / 2, maximum(&edges, 0, 0));
-            for (id, mate) in mates.iter().enumerate() {
-                if let Some(mate) = mate {
-                    assert_eq!(mates[*mate], Some(id));
-                    assert!(graph.adjacent[id].contains(mate));
+            for supplied in [vec![], vec![1], vec![0, 2]] {
+                let active: Vec<_> = edges
+                    .iter()
+                    .copied()
+                    .filter(|(a, _)| !supplied.contains(a))
+                    .collect();
+                let graph = Bipartite::new(
+                    ids.to_vec(),
+                    ids[..3].to_vec(),
+                    edges.iter().map(|&(a, b)| (ids[a], ids[b])).collect(),
+                    supplied.iter().map(|&id| ids[id]).collect(),
+                )
+                .unwrap();
+                let best = maximum(&active, 0, 0);
+                let mates = graph.maximum_matching();
+                assert_eq!(mates.iter().flatten().count() / 2, best);
+                for (id, mate) in mates.iter().enumerate() {
+                    if let Some(mate) = mate {
+                        assert_eq!(mates[*mate], Some(id));
+                        assert!(graph.adjacent[id].contains(mate));
+                    }
                 }
+
+                let exposed = |id| {
+                    let remaining: Vec<_> = active
+                        .iter()
+                        .copied()
+                        .filter(|&(a, b)| a != id && b != id)
+                        .collect();
+                    maximum(&remaining, 0, 0) == best
+                };
+                let mut under = Vec::new();
+                let mut well = Vec::new();
+                let mut over = Vec::new();
+                for id in (0..6).filter(|id| !supplied.contains(id)) {
+                    let is_under = if id < 3 {
+                        exposed(id)
+                    } else {
+                        active.iter().any(|&(a, b)| b == id && exposed(a))
+                    };
+                    let is_over = if id >= 3 {
+                        exposed(id)
+                    } else {
+                        active.iter().any(|&(a, b)| a == id && exposed(b))
+                    };
+                    assert!(!(is_under && is_over));
+                    if is_under {
+                        under.push(ids[id]);
+                    } else if is_over {
+                        over.push(ids[id]);
+                    } else {
+                        well.push(ids[id]);
+                    }
+                }
+                assert_eq!(
+                    graph.partition(),
+                    (under, well, over),
+                    "mask {mask}, supplied {supplied:?}"
+                );
             }
-            let (under, well, over) = graph.partition();
-            assert_eq!(under.len() + well.len() + over.len(), 6);
         }
     }
 
