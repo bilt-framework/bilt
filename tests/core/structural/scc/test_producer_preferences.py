@@ -5,7 +5,7 @@ import pytest
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._python._backend import PYTHON_BACKEND
-from bilt._native import NativeMatchingGraph
+from bilt._native import NativeIncidence, NativeMatchingGraph
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
@@ -32,9 +32,10 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import Backend, BackendCallable
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativeLocalCandidateSearch
+    from bilt._native import NativeLocalCandidateSearch, NativePlanningSession
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate, MatchingGraph
+    from bilt.core._structural_analysis._causalization_block_solver._search import SessionCandidates
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.core._structural_analysis._realize import RealizationFailure
@@ -164,7 +165,7 @@ def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reve
 
 
 def _refuse_graph_payloads(*_: object, **__: object) -> typing.Never:
-    pytest.fail("Local candidate search must not export the matching graph payloads.")
+    pytest.fail("Local planning must use the request session.")
 
 
 @pytest.mark.parametrize("depth", (1, 2, 3))
@@ -179,7 +180,7 @@ def test_nested_series_uses_first_candidates_in_each_query(
 
     def first_only(
         incidence: FullIncidenceGraph,
-        session: NativeLocalCandidateSearch | None,
+        session: NativeLocalCandidateSearch | SessionCandidates | None,
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
     ) -> collections.abc.Iterator[LocalCandidate]:
         candidates = original(incidence, session, failures)
@@ -191,6 +192,7 @@ def test_nested_series_uses_first_candidates_in_each_query(
 
     monkeypatch.setattr(search, "candidate_assignments", first_only)
     monkeypatch.setattr(NativeMatchingGraph, "payloads", _refuse_graph_payloads)
+    monkeypatch.setattr(NativeIncidence, "settle_matching", _refuse_graph_payloads)
     implementation = _nested(depth)
     values = {"heat": 12_000.0, "flow": 2.0, "capacity": 4_000.0}
     values["inlet" if output == "outlet" else "outlet"] = 10.0 if output == "outlet" else 11.5
@@ -398,7 +400,9 @@ def test_preferred_boundary_traverses_nested_rows_to_a_supplied_port() -> None:
     structure = validate_request_structure(incidence, {"child.a"}, "answer")
     assert structure is not None
 
-    producers, boundaries = preferred_child_boundaries(structure.expansion, structure.incidence, "answer")
+    boundaries = preferred_child_boundaries(structure.expansion, structure.session, "answer")
+    producers = infer_producers(structure.expansion, structure.incidence)
+    assert producers is not None
 
     (source,) = structure.expansion.constraints([dict(producers.assignments())["child.inner.b"]])
     assert source.operation is relation
@@ -454,13 +458,13 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
         )
 
     def prefer(
-        expansion: StructuralExpansion, incidence: NativeExpandedIncidence, output: str
-    ) -> tuple[NativeForwardProducers, dict[str, frozenset[str]]]:
-        producers, boundaries = original_hint(expansion, incidence, output)
+        expansion: StructuralExpansion, session: NativePlanningSession, output: str
+    ) -> dict[str, frozenset[str]]:
+        boundaries = original_hint(expansion, session, output)
         if boundaries and output == "answer":
             assert boundaries["child.c"] == frozenset({"child.b"})
             boundaries["child.c"] = preferred_inputs
-        return producers, boundaries
+        return boundaries
 
     def record_required(
         operation: SubSystemConstituent,

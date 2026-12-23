@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 type Path = Vec<String>;
-type ChildRequest = (Path, usize);
+pub(super) type ChildRequest = (Path, usize);
 type SnapshotRow = (Path, usize, Vec<String>);
 type SnapshotBoundary = (Path, usize, Vec<String>, Vec<String>);
 type Snapshot = (
@@ -122,7 +122,11 @@ pub(crate) struct NativeStructuralExpansion {
 #[pymethods]
 impl NativeStructuralExpansion {
     #[new]
-    fn new(root: &NativeIncidence, available: Vec<String>, output: String) -> PyResult<Self> {
+    pub(super) fn new(
+        root: &NativeIncidence,
+        available: Vec<String>,
+        output: String,
+    ) -> PyResult<Self> {
         let available = available.into_iter().collect();
         let root = Context::new(
             Vec::new(),
@@ -148,7 +152,7 @@ impl NativeStructuralExpansion {
 
     /// Finish all queries for open contexts before requesting the first child.
     #[pyo3(signature = (cache=None))]
-    fn advance(&mut self, cache: Option<&NativeScopeCache>) -> Option<ChildRequest> {
+    pub(super) fn advance(&mut self, cache: Option<&NativeScopeCache>) -> Option<ChildRequest> {
         while let Some((context, targets)) = self.next_query() {
             let model = &self.contexts[context];
             let local = match cache {
@@ -210,7 +214,7 @@ impl NativeStructuralExpansion {
         Ok(self.advance(cache))
     }
 
-    fn incidence(&self) -> PyResult<NativeExpandedIncidence> {
+    pub(super) fn incidence(&self) -> PyResult<NativeExpandedIncidence> {
         if !self.boundaries.is_empty() || !self.pending.is_empty() {
             return Err(PyValueError::new_err(
                 "Cannot build definitive structural incidence with unresolved subsystem boundaries or queries.",
@@ -221,7 +225,7 @@ impl NativeStructuralExpansion {
     }
 
     /// Prepare ordering hints without computing a structural partition.
-    fn forward_producers(&self) -> PyResult<Option<NativeForwardProducers>> {
+    pub(super) fn forward_producers(&self) -> PyResult<Option<NativeForwardProducers>> {
         if !self.boundaries.is_empty() || !self.pending.is_empty() {
             return Ok(None);
         }
@@ -236,7 +240,7 @@ impl NativeStructuralExpansion {
 
     /// Follow the selected producer rows and project their dependencies onto
     /// immediate child ports. The original rows include supplied inputs.
-    fn preferred_child_boundaries(
+    pub(super) fn preferred_child_boundaries(
         &self,
         forward: &NativeForwardProducers,
         output: &str,

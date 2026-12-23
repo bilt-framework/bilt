@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 use std::sync::Arc;
 
 type Assignment = (usize, usize);
-type ForwardHints = (Vec<String>, Vec<usize>);
+pub(super) type ForwardHints = (Vec<String>, Vec<usize>);
 const UNASSIGNED: usize = usize::MAX;
 
 #[pyclass(module = "bilt._native")]

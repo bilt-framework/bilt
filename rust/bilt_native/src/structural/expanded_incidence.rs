@@ -22,10 +22,11 @@ pub(super) enum RowDirection {
 }
 
 #[pyclass(module = "bilt._native")]
+#[derive(Clone)]
 pub(crate) struct NativeExpandedIncidence {
-    attributes: Arc<[String]>,
-    rows: Arc<[ExpandedIncidenceRow]>,
-    partition: Partition,
+    pub(super) attributes: Arc<[String]>,
+    pub(super) rows: Arc<[ExpandedIncidenceRow]>,
+    partition: Arc<Partition>,
 }
 
 impl NativeExpandedIncidence {
@@ -37,11 +38,11 @@ impl NativeExpandedIncidence {
         Self {
             attributes: attributes.into(),
             rows: rows.into(),
-            partition,
+            partition: Arc::new(partition),
         }
     }
 
-    fn well_determined(&self) -> (&[usize], &[usize]) {
+    pub(super) fn well_determined(&self) -> (&[usize], &[usize]) {
         let well = &self.partition.1;
         well.split_at(well.partition_point(|&id| id < self.attributes.len()))
     }
@@ -89,6 +90,36 @@ impl NativeExpandedIncidence {
         }
         Some(blocks)
     }
+
+    pub(super) fn indexed_matching_graph(&self) -> PyResult<NativeMatchingGraph> {
+        let (attributes, rows) = self.well_determined();
+        let well_count = attributes.len() + rows.len();
+        if well_count >= u32::MAX as usize {
+            return Err(PyValueError::new_err(
+                "Matching node count exceeds index capacity.",
+            ));
+        }
+        let attribute_count = self.attributes.len();
+        let mut candidate_ids = vec![None; attribute_count];
+        for (candidate, &attribute) in attributes.iter().enumerate() {
+            candidate_ids[attribute] = Some(candidate);
+        }
+        let mut graph = NativeMatchingGraph::empty(well_count);
+        for (index, &row_id) in rows.iter().enumerate() {
+            let row = &self.rows[row_id - attribute_count];
+            let node = attributes.len() + index;
+            let candidates = match &row.direction {
+                RowDirection::Equation => row.attributes.as_slice(),
+                RowDirection::Transform { output, .. } => output.as_slice(),
+            };
+            for &attribute in candidates {
+                if let Some(candidate) = candidate_ids[attribute] {
+                    graph.insert_edge(node, candidate, 1);
+                }
+            }
+        }
+        Ok(graph)
+    }
 }
 
 #[pymethods]
@@ -98,17 +129,17 @@ impl NativeExpandedIncidence {
     }
 
     fn partition(&self) -> Partition {
-        self.partition.clone()
+        (*self.partition).clone()
     }
 
     /// Report overconstrained source offsets or underconstrained attribute
     /// names, with overconstraint taking precedence.
-    fn validation_issues(&self, target: &str) -> PyResult<(Vec<usize>, Vec<String>)> {
+    pub(super) fn validation_issues(&self, target: &str) -> PyResult<(Vec<usize>, Vec<String>)> {
         let target = self
             .attributes
             .binary_search_by(|name| name.as_str().cmp(target))
             .map_err(|_| PyValueError::new_err(format!("Unknown expansion target '{target}'.")))?;
-        let (under, _, over) = &self.partition;
+        let (under, _, over) = self.partition.as_ref();
         let attribute_count = self.attributes.len();
         if !over.is_empty() {
             let rows = &over[over.partition_point(|&id| id < attribute_count)..];
@@ -143,7 +174,7 @@ impl NativeExpandedIncidence {
 
     /// Return target ancestors with their qualified names and source-row
     /// offsets in the full expansion snapshot.
-    fn coupled_ancestors(&self, target: &str) -> Vec<Vec<(String, usize)>> {
+    pub(super) fn coupled_ancestors(&self, target: &str) -> Vec<Vec<(String, usize)>> {
         self.attributes
             .binary_search_by(|name| name.as_str().cmp(target))
             .ok()
@@ -160,7 +191,7 @@ impl NativeExpandedIncidence {
     }
 
     #[pyo3(signature = (well_determined=false))]
-    fn forward_producers(&self, well_determined: bool) -> NativeForwardProducers {
+    pub(super) fn forward_producers(&self, well_determined: bool) -> NativeForwardProducers {
         let pending = if well_determined {
             self.well_determined()
                 .1
@@ -180,35 +211,13 @@ impl NativeExpandedIncidence {
     /// Compact the well-determined region, preserving attribute and source
     /// order and the previous candidate edge insertion order.
     pub(super) fn matching_graph(&self) -> PyResult<(NativeMatchingGraph, Vec<String>)> {
-        let (attributes, rows) = self.well_determined();
-        let well_count = attributes.len() + rows.len();
-        if well_count >= u32::MAX as usize {
-            return Err(PyValueError::new_err(
-                "Matching node count exceeds index capacity.",
-            ));
-        }
-        let attribute_count = self.attributes.len();
-        let mut candidate_ids = vec![None; attribute_count];
-        let mut names = Vec::with_capacity(attributes.len());
-        for (candidate, &attribute) in attributes.iter().enumerate() {
-            candidate_ids[attribute] = Some(candidate);
-            names.push(self.attributes[attribute].clone());
-        }
-        let mut graph = NativeMatchingGraph::empty(well_count);
-        for (index, &row_id) in rows.iter().enumerate() {
-            let row = &self.rows[row_id - attribute_count];
-            let node = attributes.len() + index;
-            let candidates = match &row.direction {
-                RowDirection::Equation => row.attributes.as_slice(),
-                RowDirection::Transform { output, .. } => output.as_slice(),
-            };
-            for &attribute in candidates {
-                if let Some(candidate) = candidate_ids[attribute] {
-                    graph.insert_edge(node, candidate, 1);
-                }
-            }
-        }
-        Ok((graph, names))
+        let names = self
+            .well_determined()
+            .0
+            .iter()
+            .map(|&attribute| self.attributes[attribute].clone())
+            .collect();
+        Ok((self.indexed_matching_graph()?, names))
     }
 }
 

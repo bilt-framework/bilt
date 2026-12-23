@@ -7,10 +7,10 @@ use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-type Edge = (usize, usize);
+pub(super) type Edge = (usize, usize);
 type LocalRows = HashMap<usize, (usize, Vec<usize>)>;
 
-fn canonical((a, b): Edge) -> Edge {
+pub(super) fn canonical((a, b): Edge) -> Edge {
     (a.min(b), a.max(b))
 }
 
@@ -38,7 +38,7 @@ impl NativeCandidateSearch {
 }
 
 impl NativeCandidateSearch {
-    fn from_graph(graph: NativeMatchingGraph, target: Option<usize>) -> Self {
+    pub(super) fn from_graph(graph: NativeMatchingGraph, target: Option<usize>) -> Self {
         Self {
             target,
             pending: vec![graph],
@@ -48,6 +48,10 @@ impl NativeCandidateSearch {
         }
     }
 
+    pub(super) fn target(&self) -> Option<usize> {
+        self.target
+    }
+
     fn graph(&self) -> Option<&NativeMatchingGraph> {
         self.current
             .as_ref()
@@ -55,7 +59,10 @@ impl NativeCandidateSearch {
             .or_else(|| self.pending.last())
     }
 
-    fn advance(&mut self, failed: &HashSet<Edge>) -> Option<(&NativeMatchingGraph, &[Edge])> {
+    pub(super) fn advance(
+        &mut self,
+        failed: &HashSet<Edge>,
+    ) -> Option<(&NativeMatchingGraph, &[Edge])> {
         if let Some((graph, matching)) = self.current.take() {
             let edges = graph.edges();
             if edges.iter().any(|&edge| failed.contains(&canonical(edge))) {

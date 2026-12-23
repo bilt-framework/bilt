@@ -182,6 +182,18 @@ impl Incidence {
         self.attribute_nodes.get(rank).copied()
     }
 
+    pub(super) fn attribute_rank(&self, name: &str) -> Option<usize> {
+        self.attribute_ranks[self.attribute_id(name)?]
+    }
+
+    pub(super) fn self_reading_rows(&self) -> Vec<usize> {
+        self.rows
+            .iter()
+            .filter(|row| row.reads_output)
+            .map(|row| row.node)
+            .collect()
+    }
+
     pub(super) fn source_id(&self, node: usize) -> Option<usize> {
         self.row_indices.get(node).copied().flatten()?;
         Some(self.named_source(node).map_or(node, |(_, source)| source))
@@ -222,7 +234,7 @@ impl Incidence {
         }
     }
 
-    fn settlement_rows(
+    pub(super) fn settlement_rows(
         &self,
         assignments: Vec<(usize, usize)>,
         self_reading: &[usize],
@@ -586,43 +598,17 @@ impl NativeIncidence {
     #[pyo3(signature = (supplied, target, preferences=None))]
     fn local_candidate_search(
         &self,
-        mut supplied: Vec<usize>,
+        supplied: Vec<usize>,
         target: Option<usize>,
         preferences: Option<(
             PyRef<'_, NativeStructuralExpansion>,
             PyRef<'_, NativeForwardProducers>,
         )>,
     ) -> PyResult<NativeLocalCandidateSearch> {
-        let node = |rank| {
-            self.topology
-                .attribute_node(rank)
-                .ok_or_else(|| PyValueError::new_err("Invalid matching boundary rank."))
-        };
-        for rank in &mut supplied {
-            *rank = node(*rank)?;
-        }
-        let target = target.map(node).transpose()?;
-        let self_reading: Vec<_> = self
-            .topology
-            .rows
-            .iter()
-            .filter(|row| row.reads_output)
-            .map(|row| row.node)
-            .collect();
-        let mut graph = self.topology.candidates(&supplied, &self_reading);
-        if let Some((expansion, forward)) = preferences {
-            if !expansion.has_root(&self.topology) {
-                return Err(PyValueError::new_err(
-                    "Matching preferences belong to a different model.",
-                ));
-            }
-            expansion.prefer_producers(&forward, &mut graph);
-        }
-        Ok(NativeLocalCandidateSearch::new(
-            Arc::clone(&self.topology),
-            graph,
-            target,
-        ))
+        let preferences = preferences
+            .as_ref()
+            .map(|(expansion, forward)| (&**expansion, &**forward));
+        self.start_local_search(supplied, target, preferences)
     }
 
     fn settle_matching(
@@ -661,6 +647,38 @@ impl NativeIncidence {
 }
 
 impl NativeIncidence {
+    pub(super) fn start_local_search(
+        &self,
+        mut supplied: Vec<usize>,
+        target: Option<usize>,
+        preferences: Option<(&NativeStructuralExpansion, &NativeForwardProducers)>,
+    ) -> PyResult<NativeLocalCandidateSearch> {
+        let node = |rank| {
+            self.topology
+                .attribute_node(rank)
+                .ok_or_else(|| PyValueError::new_err("Invalid matching boundary rank."))
+        };
+        for rank in &mut supplied {
+            *rank = node(*rank)?;
+        }
+        let target = target.map(node).transpose()?;
+        let self_reading = self.topology.self_reading_rows();
+        let mut graph = self.topology.candidates(&supplied, &self_reading);
+        if let Some((expansion, forward)) = preferences {
+            if !expansion.has_root(&self.topology) {
+                return Err(PyValueError::new_err(
+                    "Matching preferences belong to a different model.",
+                ));
+            }
+            expansion.prefer_producers(forward, &mut graph);
+        }
+        Ok(NativeLocalCandidateSearch::new(
+            Arc::clone(&self.topology),
+            graph,
+            target,
+        ))
+    }
+
     fn query_scope(&self, supplied: &[usize], targets: &[usize]) -> PyResult<Scope> {
         self.validate_scope_ids(supplied, targets)?;
         Ok(self.topology.scope(supplied, targets))

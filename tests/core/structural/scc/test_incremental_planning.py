@@ -17,7 +17,10 @@ if typing.TYPE_CHECKING:
 
     from bilt._native import NativeLocalCandidateSearch
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-    from bilt.core._structural_analysis._causalization_block_solver._search import MatchingPreferences
+    from bilt.core._structural_analysis._causalization_block_solver._search import (
+        MatchingPreferences,
+        SessionCandidates,
+    )
 
 
 @transform
@@ -53,8 +56,8 @@ def test_second_output_reuses_prior_matching_without_graph_build(monkeypatch: py
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         output: str | None,
-        preferences: MatchingPreferences | None = None,
-    ) -> NativeLocalCandidateSearch | None:
+        preferences: MatchingPreferences | SessionCandidates | None = None,
+    ) -> NativeLocalCandidateSearch | SessionCandidates | None:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available, output, preferences)
 
@@ -74,8 +77,8 @@ def test_seed_failure_falls_back_to_current_target_search(monkeypatch: pytest.Mo
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         output: str | None,
-        preferences: MatchingPreferences | None = None,
-    ) -> NativeLocalCandidateSearch | None:
+        preferences: MatchingPreferences | SessionCandidates | None = None,
+    ) -> NativeLocalCandidateSearch | SessionCandidates | None:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available, output, preferences)
 
@@ -100,8 +103,8 @@ def test_changed_supplied_boundary_does_not_reuse_matching(monkeypatch: pytest.M
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         output: str | None,
-        preferences: MatchingPreferences | None = None,
-    ) -> NativeLocalCandidateSearch | None:
+        preferences: MatchingPreferences | SessionCandidates | None = None,
+    ) -> NativeLocalCandidateSearch | SessionCandidates | None:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available, output, preferences)
 

@@ -13,7 +13,7 @@ from bilt.core._structural_analysis._qualified_block import QualifiedBlock, Qual
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpandedConstraint
+    from bilt.core._structural_analysis._causalization_block_solver._candidate_search import ExpandedPlan
     from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
 
 
@@ -24,10 +24,28 @@ def matching_graph(structure: ValidatedStructure) -> MatchingGraph:
     return MatchingGraph(native, dict(enumerate(payloads)))
 
 
-def matching_step(graph: MatchingGraph, first: int, second: int) -> QualifiedStep:
-    attribute, row = (first, second) if isinstance(graph[first], str) else (second, first)
-    constraint = typing.cast("ExpandedConstraint", graph[row])
-    return QualifiedStep(constraint.operation, constraint.path, typing.cast("str", graph[attribute]))
+def plan_candidate(
+    structure: ValidatedStructure, candidate: ExpandedPlan, *, allow_nonlinear: bool = False
+) -> tuple[tuple[QualifiedStep | QualifiedBlock, ...], dict[QualifiedStep, tuple[int, int]]]:
+    """Decode and classify the ordered target closure returned by the session."""
+    blocks, missing, _ = candidate
+    if missing is not None:
+        message = f"No expanded primitive producer for {missing!r}."
+        raise BiltExecutionPlanError(message)
+
+    offsets = list(dict.fromkeys(row for block, _ in blocks for _, row, _ in block))
+    constraints = dict(zip(offsets, structure.expansion.constraints(offsets), strict=True))
+    directions: dict[QualifiedStep, tuple[int, int]] = {}
+    ordered = []
+    for block, cyclic in blocks:
+        steps = []
+        for attribute, row, output in block:
+            constraint = constraints[row]
+            step = QualifiedStep(constraint.operation, constraint.path, output)
+            directions[step] = (attribute, row)
+            steps.append(step)
+        ordered.append(_make_block(tuple(steps), cyclic=cyclic, allow_nonlinear=allow_nonlinear))
+    return tuple(ordered), directions
 
 
 def plan_blocks(

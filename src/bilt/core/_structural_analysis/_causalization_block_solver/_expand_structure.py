@@ -13,7 +13,7 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_scop
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativeMatchingGraph
+    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativeMatchingGraph, NativePlanningSession
     from bilt.core._equation import BasicEquation
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._sub_system import SubSystemConstituent
@@ -71,11 +71,23 @@ class StructuralExpansion:
     This state is request-local and never consults matching or execution failures.
     """
 
-    def __init__(self, incidence: FullIncidenceGraph, available: collections.abc.Set[str], output: str) -> None:
+    def __init__(
+        self,
+        incidence: FullIncidenceGraph,
+        available: collections.abc.Set[str],
+        output: str,
+        *,
+        session: NativePlanningSession | None = None,
+    ) -> None:
         self.contexts: dict[tuple[str, ...], FullIncidenceGraph] = {(): incidence}
         self._resolved: dict[int, ExpandedConstraint] = {}
         self.available = frozenset(available)
-        self._native = NativeStructuralExpansion(incidence.native, sorted(self.available), output)
+        self._session = session
+        self._native = (
+            NativeStructuralExpansion(incidence.native, sorted(self.available), output)
+            if session is None
+            else session.start_scope(output)
+        )
         self._next_child = self._native.advance(get_structural_cache())
 
     def snapshot(self, *, resolved: dict[int, ExpandedConstraint] | None = None) -> ExpansionSnapshot:
@@ -182,7 +194,7 @@ class StructuralExpansion:
     def incidence(self) -> NativeExpandedIncidence:
         """Index the completed scope in native source-row order."""
         try:
-            return self._native.incidence()
+            return self._native.incidence() if self._session is None else self._session.expanded_incidence()
         except ValueError as error:
             raise BiltAnalysisError(str(error)) from error
 

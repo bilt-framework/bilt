@@ -6,9 +6,9 @@ use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 pub(super) type Row = (usize, Vec<usize>, Vec<usize>, bool);
-type RouteRequest = (String, usize, Vec<usize>, String);
+pub(super) type RouteRequest = (String, usize, Vec<usize>, String);
 type SettledStep = (usize, usize, Vec<usize>, Option<Vec<usize>>);
-type PlannedBlock = (Vec<(usize, usize, Option<Vec<usize>>)>, bool);
+pub(super) type PlannedBlock = (Vec<(usize, usize, Option<Vec<usize>>)>, bool);
 
 #[derive(Clone)]
 enum ChildPhase {
@@ -136,7 +136,7 @@ impl NativeTargetSettlement {
     }
 
     /// Advance until Python must answer one child-route query or settlement ends.
-    fn next_action(&mut self) -> PyResult<Option<RouteRequest>> {
+    pub(super) fn next_action(&mut self) -> PyResult<Option<RouteRequest>> {
         if self.pending_route.is_some() {
             return Err(PyValueError::new_err(
                 "A child-route query must be resumed before requesting another action.",
@@ -392,7 +392,7 @@ impl NativeTargetSettlement {
     }
 
     /// Resume the most recent route request with consumed parent attribute IDs.
-    fn resume_child_route(&mut self, inputs: Option<Vec<usize>>) -> PyResult<()> {
+    pub(super) fn resume_child_route(&mut self, inputs: Option<Vec<usize>>) -> PyResult<()> {
         let Some(output) = self.pending_route.take() else {
             return Err(PyValueError::new_err(
                 "No child-route query is awaiting a response.",
@@ -445,7 +445,7 @@ impl NativeTargetSettlement {
         (steps, rejected)
     }
 
-    fn ordered_blocks(&self) -> (Vec<PlannedBlock>, Option<usize>) {
+    pub(super) fn ordered_blocks(&self) -> (Vec<PlannedBlock>, Option<usize>) {
         let mut dependencies = vec![None; self.rows.len()];
         for (&output, (_, _, consumed, _)) in &self.steps {
             dependencies[output] = Some(consumed.clone());
@@ -468,7 +468,7 @@ impl NativeTargetSettlement {
         (blocks, missing)
     }
 
-    fn resolution_entries(&self) -> usize {
+    pub(super) fn resolution_entries(&self) -> usize {
         self.resolution_entries
     }
 }

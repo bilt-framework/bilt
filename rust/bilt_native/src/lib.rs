@@ -18,6 +18,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<structural::NativeMatchingGraph>()?;
     m.add_class::<structural::NativeCandidateSearch>()?;
     m.add_class::<structural::NativeLocalCandidateSearch>()?;
+    m.add_class::<structural::NativePlanningSession>()?;
     m.add_class::<structural::NativeTargetSettlement>()?;
     m.add_class::<structural::NativeStructuralExpansion>()?;
     m.add_class::<structural::NativeExpandedIncidence>()?;

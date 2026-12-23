@@ -10,7 +10,7 @@ from bilt.core._structural_analysis._plan import PlanStep
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativeMatchingGraph
+    from bilt._native import NativeMatchingGraph, NativePlanningSession
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpandedConstraint
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
@@ -21,9 +21,20 @@ type Payload = str | BiltModelConstituent | PlanStep | ExpandedConstraint
 class LocalCandidate(Mapping[str, "BiltModelConstituent"]):
     """Selected model row IDs keyed by the native planner's attribute ranks."""
 
-    def __init__(self, incidence: FullIncidenceGraph, pairs: list[tuple[int, int]]) -> None:
+    def __init__(
+        self,
+        incidence: FullIncidenceGraph,
+        pairs: list[tuple[int, int]],
+        *,
+        session: NativePlanningSession | None = None,
+        preferred: bool = False,
+        seed: bool = False,
+    ) -> None:
         self.incidence = incidence
         self._rows = dict(pairs)
+        self.session = session
+        self.preferred = preferred
+        self.seed = seed
 
     def __getitem__(self, name: str) -> BiltModelConstituent:
         return self.incidence.constituent(self._rows[self.incidence.planning_ids[name]])

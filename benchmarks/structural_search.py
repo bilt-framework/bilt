@@ -36,7 +36,8 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
     from bilt import Implementation
-    from bilt._native import NativeCandidateSearch, NativeLocalCandidateSearch, NativeTargetSettlement
+    from bilt._native import NativePlanningSession, NativeTargetSettlement
+    from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
 
 
 @dataclasses.dataclass(frozen=True)
@@ -195,19 +196,14 @@ def _counted_operation(
     return call
 
 
-def _counted_matching(
-    counts: Counter[str], budget: int | None
-) -> Callable[
-    [NativeCandidateSearch | NativeLocalCandidateSearch, list[tuple[int, int]]], list[tuple[int, int]] | None
-]:
-    original = scc_search.next_matching
+def _counted_matching[Engine, Result](
+    counts: Counter[str], budget: int | None, function: Callable[[Engine, list[tuple[int, int]]], Result | None]
+) -> Callable[[Engine, list[tuple[int, int]]], Result | None]:
     label = "execution_matching_calls"
 
-    @functools.wraps(original)
-    def call(
-        search: NativeCandidateSearch | NativeLocalCandidateSearch, failed: list[tuple[int, int]]
-    ) -> list[tuple[int, int]] | None:
-        result = original(search, failed)
+    @functools.wraps(function)
+    def call(search: Engine, failed: list[tuple[int, int]]) -> Result | None:
+        result = function(search, failed)
         if result is not None:
             if budget is not None and counts[label] >= budget:
                 raise SearchWorkBudgetError(label)
@@ -217,25 +213,58 @@ def _counted_matching(
     return call
 
 
-def _counted_native_resolution(
+def _counted_native_resolution[Result](
     counts: Counter[str],
-    function: Callable[[NativeTargetSettlement], tuple[str, int, list[int], str] | None],
-) -> Callable[[NativeTargetSettlement], tuple[str, int, list[int], str] | None]:
+    function: Callable[..., Result],
+    action: Callable[[Result], tuple[str, int, list[int], str] | None],
+) -> Callable[..., Result]:
     label = "dependency_resolution_entries"
-    previous: dict[int, int] = {}
 
     @functools.wraps(function)
-    def call(engine: NativeTargetSettlement) -> tuple[str, int, list[int], str] | None:
-        result = function(engine)
-        current = engine.resolution_entries()
-        delta = current - previous.get(id(engine), 0)
-        counts[label] += delta
-        previous[id(engine)] = current
-        if result is not None and result[0] == "budget_exceeded":
+    def call(engine: NativeTargetSettlement | NativePlanningSession, *args: object, **kwargs: object) -> Result:
+        before = engine.resolution_entries()
+        result = function(engine, *args, **kwargs)
+        counts[label] += engine.resolution_entries() - before
+        route = action(result)
+        if route is not None and route[0] == "budget_exceeded":
             raise SearchWorkBudgetError(label)
         return result
 
     return call
+
+
+def _patch_settlement_counters(stack: ExitStack, counts: Counter[str]) -> None:
+    for name in ("start_local_plan", "resume_local_plan"):
+        function = getattr(scc_settlement, name)
+        stack.enter_context(
+            patch.object(scc_settlement, name, _counted_native_resolution(counts, function, lambda result: result[0]))
+        )
+    stack.enter_context(
+        patch.object(
+            scc_settlement,
+            "next_settlement_action",
+            _counted_native_resolution(counts, scc_settlement.next_settlement_action, lambda result: result),
+        )
+    )
+
+
+def _counted_expanded_plan(counts: Counter[str]) -> Callable[..., object]:
+    expanded_plan = scc_expanded_planning.plan_candidate
+
+    @functools.wraps(expanded_plan)
+    def checked_expanded_plan(
+        structure: ValidatedStructure, candidate: scc_search.ExpandedPlan, *, allow_nonlinear: bool = False
+    ) -> object:
+        counts["candidate_checks"] += 1
+        if not candidate[2]:
+            counts["candidates_without_target_assignment"] += 1
+        try:
+            return expanded_plan(structure, candidate, allow_nonlinear=allow_nonlinear)
+        except BiltAnalysisError:
+            counts["planning_rejections"] += 1
+            raise
+
+    return checked_expanded_plan
 
 
 def instrument(
@@ -272,18 +301,19 @@ def instrument(
         ):
             stack.enter_context(patch.object(owner, name, counted(label, getattr(owner, name))))
 
+        _patch_settlement_counters(stack, counts)
         stack.enter_context(
             patch.object(
-                scc_settlement.NativeTargetSettlement,
-                "next_action",
-                _counted_native_resolution(
-                    counts,
-                    scc_settlement.NativeTargetSettlement.next_action,
-                ),
+                scc_search, "next_matching", _counted_matching(counts, matching_budget, scc_search.next_matching)
             )
         )
-
-        stack.enter_context(patch.object(scc_search, "next_matching", _counted_matching(counts, matching_budget)))
+        stack.enter_context(
+            patch.object(
+                scc_expanded_search,
+                "next_expanded_plan",
+                _counted_matching(counts, matching_budget, scc_expanded_search.next_expanded_plan),
+            )
+        )
 
         def checked_plan(function: Callable[..., object]) -> Callable[..., object]:
             @functools.wraps(function)
@@ -300,9 +330,7 @@ def instrument(
             return plan
 
         stack.enter_context(patch.object(scc_planning, "plan_blocks", checked_plan(scc_planning.plan_blocks)))
-        stack.enter_context(
-            patch.object(scc_expanded_planning, "plan_blocks", checked_plan(scc_expanded_planning.plan_blocks))
-        )
+        stack.enter_context(patch.object(scc_expanded_planning, "plan_candidate", _counted_expanded_plan(counts)))
     else:
         stack.enter_context(
             patch.object(BipartiteGraph, "search", counted("recursive_search_calls", BipartiteGraph.search))

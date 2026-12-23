@@ -10,6 +10,7 @@ mod expansion;
 mod forward_producers;
 mod incidence;
 mod matching;
+mod planning_session;
 mod producer_hints;
 mod settlement;
 pub(crate) use candidate_search::{NativeCandidateSearch, NativeLocalCandidateSearch};
@@ -20,6 +21,7 @@ pub(crate) use expansion::NativeStructuralExpansion;
 pub(crate) use forward_producers::NativeForwardProducers;
 pub(crate) use incidence::{NativeIncidence, NativeLocalScope, NativeScopeCache};
 pub(crate) use matching::decompose_incidence;
+pub(crate) use planning_session::NativePlanningSession;
 pub(crate) use producer_hints::NativeProducerHints;
 pub(crate) use settlement::NativeTargetSettlement;
 
