@@ -117,7 +117,7 @@ failure = object()
             let inputs = PyDict::new(py);
             let compile = backend.getattr("compile").unwrap();
             let result = realize_ordered(py, 3, &inputs, &compile).unwrap();
-            assert!(result.is(&backend.getattr("failure").unwrap()));
+            assert!(result.is(backend.getattr("failure").unwrap()));
             assert!(inputs.is_empty());
 
             let empty = realize_ordered(py, 0, &inputs, &compile).unwrap();
