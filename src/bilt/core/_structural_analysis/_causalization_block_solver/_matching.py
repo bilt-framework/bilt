@@ -8,7 +8,7 @@ from collections.abc import Mapping
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativePlanningSession
+    from bilt._native import NativeLocalMatching, NativePlanningSession
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 
@@ -19,17 +19,14 @@ class LocalCandidate(Mapping[str, "BiltModelConstituent"]):
     def __init__(
         self,
         incidence: FullIncidenceGraph,
-        pairs: list[tuple[int, int]],
+        matching: NativeLocalMatching,
         *,
         session: NativePlanningSession,
-        preferred: bool = False,
-        seed: bool = False,
     ) -> None:
         self.incidence = incidence
-        self._rows = dict(pairs)
+        self.matching = matching
+        self._rows = dict(matching.pairs())
         self.session = session
-        self.preferred = preferred
-        self.seed = seed
 
     def __getitem__(self, name: str) -> BiltModelConstituent:
         return self.incidence.constituent(self._rows[self.incidence.planning_ids[name]])
@@ -39,6 +36,3 @@ class LocalCandidate(Mapping[str, "BiltModelConstituent"]):
 
     def __len__(self) -> int:
         return len(self._rows)
-
-    def pairs(self) -> list[tuple[int, int]]:
-        return list(self._rows.items())

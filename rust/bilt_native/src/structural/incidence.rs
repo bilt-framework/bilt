@@ -236,11 +236,11 @@ impl Incidence {
 
     pub(super) fn settlement_rows(
         &self,
-        assignments: Vec<(usize, usize)>,
+        assignments: &[(usize, usize)],
         self_reading: &[usize],
     ) -> Result<Vec<Option<SettlementRow>>, &'static str> {
         let mut rows = vec![None; self.attribute_nodes.len()];
-        for (output, source) in assignments {
+        for &(output, source) in assignments {
             let index = self
                 .row_indices
                 .get(source)
@@ -753,7 +753,7 @@ mod tests {
         let child = incidence.rank_pair(&graph, child_candidate, 4).unwrap();
         assert_eq!((transform, child), ((2, 0), (3, 3)));
         let rows = incidence
-            .settlement_rows(vec![transform, child], &[0])
+            .settlement_rows(&[transform, child], &[0])
             .unwrap();
         assert_eq!(
             rows,

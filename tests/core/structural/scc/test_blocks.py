@@ -1,6 +1,6 @@
 import pytest
 
-from bilt import transform
+from bilt import equation, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt._native import NativePlanningSession
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
@@ -45,3 +45,21 @@ def test_missing_route_diagnostics_remain_specific_to_the_caller() -> None:
     candidate = next(candidate_assignments(incidence, session, {}))
     with pytest.raises(BiltExecutionPlanError, match="No supported joint execution route for 'b'"):
         plan_blocks_many(candidate, set(), ("c",), backend=PYTHON_BACKEND)
+
+
+def test_planning_a_retained_candidate_uses_its_original_source() -> None:
+    @equation
+    def alternative(b: float, c: float) -> bool:
+        return c == 2 * b
+
+    available = {"b"}
+    incidence = FullIncidenceGraph([c, alternative])
+    planning = NativePlanningSession(incidence.native, ["b"])
+    search = start_local_search(incidence, available, "c", SessionCandidates(planning, preferred=False))
+    candidates = candidate_assignments(incidence, search, {})
+    first = next(candidates)
+    second = next(candidates)
+    assert first["c"] is not second["c"]
+
+    blocks = plan_blocks_many(first, available, ("c",), backend=PYTHON_BACKEND)
+    assert blocks[0].steps[0].operation is first["c"]

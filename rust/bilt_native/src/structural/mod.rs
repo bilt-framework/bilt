@@ -21,7 +21,7 @@ pub(crate) use expansion::NativeStructuralExpansion;
 pub(crate) use forward_producers::NativeForwardProducers;
 pub(crate) use incidence::{NativeIncidence, NativeLocalScope, NativeScopeCache};
 pub(crate) use matching::decompose_incidence;
-pub(crate) use planning_session::NativePlanningSession;
+pub(crate) use planning_session::{NativeLocalMatching, NativePlanningSession};
 pub(crate) use producer_hints::NativeProducerHints;
 pub(crate) use settlement::NativeTargetSettlement;
 

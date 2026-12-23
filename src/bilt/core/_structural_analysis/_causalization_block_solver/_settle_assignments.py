@@ -23,7 +23,7 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend._base_backend import Backend
-    from bilt._native import NativePlanningSession, _LocalPlanProgress
+    from bilt._native import NativeLocalMatching, NativePlanningSession, _LocalPlanProgress
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 
@@ -85,11 +85,10 @@ def settled_blocks(
     engine = assignments.session
     action, blocks, missing = start_local_plan(
         engine,
+        assignments.matching,
         [ids[name] for name in targets if name in ids],
         _indexed_boundaries(ids, preferred_boundaries),
         settlement_route_policy(),
-        preferred=assignments.preferred,
-        seed=assignments.pairs() if assignments.seed else None,
     )
     while action is not None:
         inputs = _resolve_route_action(action, assignments, available, backend, ordered_names=names, ids=ids)
@@ -119,16 +118,14 @@ def _indexed_boundaries(
     ]
 
 
-def start_local_plan(  # noqa: PLR0913 - native settlement arguments
+def start_local_plan(
     session: NativePlanningSession,
+    matching: NativeLocalMatching,
     targets: list[int],
     boundaries: list[tuple[int, list[int]]],
     options: tuple[bool, int | None],
-    *,
-    preferred: bool,
-    seed: list[tuple[int, int]] | None,
 ) -> _LocalPlanProgress:
-    return session.start_plan(preferred, seed, targets, boundaries, options)
+    return session.start_plan(matching, targets, boundaries, options)
 
 
 def resume_local_plan(session: NativePlanningSession, inputs: list[int] | None) -> _LocalPlanProgress:

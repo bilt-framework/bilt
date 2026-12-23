@@ -55,6 +55,7 @@ from bilt.symbolic._compiler_session import symbolic_compiler_scope
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCase
+    from bilt._native import NativeLocalMatching
     from bilt.core._evaluation_request import EvaluationRequest
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
@@ -80,7 +81,7 @@ class CausalizationStructuralAnalyzer:
         self._failures: dict[PlanStep, RealizationFailure] = {}
         # A successful matching is only a starting point for later targets.
         # Structural validation and realisation still run for every request.
-        self._last_matching: tuple[frozenset[tuple[str, Domain]], list[tuple[int, int]]] | None = None
+        self._last_matching: tuple[frozenset[tuple[str, Domain]], NativeLocalMatching] | None = None
 
     def analyse(self, request: EvaluationRequest) -> BackendCase:
         """Find and realise a plan, sharing request caches across nested analysis."""
@@ -240,7 +241,7 @@ class CausalizationStructuralAnalyzer:
             # Invalidate dependent parent answers before the next route query.
             invalidate_route_cache()
         else:
-            self._last_matching = frozenset(request.input_domains.items()), assignments.pairs()
+            self._last_matching = frozenset(request.input_domains.items()), assignments.matching
         return result
 
     def _matching_candidates(
@@ -260,7 +261,7 @@ class CausalizationStructuralAnalyzer:
         incidence = self.full_incidence_graph
         last = self._last_matching
         if last is not None and last[0] == signature:
-            assignments = LocalCandidate(incidence, last[1], session=session, seed=True)
+            assignments = LocalCandidate(incidence, last[1], session=session)
             if not self._failures or not any(
                 PlanStep(operation=operation, output=name) in self._failures for name, operation in assignments.items()
             ):

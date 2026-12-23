@@ -11,7 +11,7 @@ from bilt.core._structural_analysis._causalization_block_solver._matching import
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativePlanningSession
+    from bilt._native import NativeLocalMatching, NativePlanningSession
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._structural_analysis._plan import PlanStep
     from bilt.core._structural_analysis._realize import RealizationFailure
@@ -22,7 +22,7 @@ class SessionCandidates:
     session: NativePlanningSession
     preferred: bool
 
-    def next_candidate(self, rejected: list[tuple[int, int]]) -> list[tuple[int, int]] | None:
+    def next_candidate(self, rejected: list[tuple[int, int]]) -> NativeLocalMatching | None:
         return self.session.next_local_candidate(self.preferred, rejected)
 
 
@@ -65,4 +65,4 @@ def candidate_assignments(
         matching = _candidate_search.next_matching(session, rejected)
         if matching is None:
             return
-        yield LocalCandidate(incidence, matching, session=session.session, preferred=session.preferred)
+        yield LocalCandidate(incidence, matching, session=session.session)

@@ -6,6 +6,7 @@ import pytest
 
 from bilt import transform
 from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt._native import NativeLocalMatching
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
@@ -90,7 +91,8 @@ def test_seed_failure_falls_back_to_current_target_search(monkeypatch: pytest.Mo
     seed = [
         (incidence.planning_ids[operation.__bilt_name__], incidence.source_id(operation)) for operation in (base, left)
     ]
-    analyser._last_matching = (signature, [(rank, source) for rank, source in seed if source is not None])  # noqa: SLF001
+    matching = NativeLocalMatching([(rank, source) for rank, source in seed if source is not None])
+    analyser._last_matching = (signature, matching)  # noqa: SLF001
     assert _evaluate(analyser, "right", {"a": 3.0}) == pytest.approx(12.0)
     expected_builds = 2
     assert len(builds) == expected_builds

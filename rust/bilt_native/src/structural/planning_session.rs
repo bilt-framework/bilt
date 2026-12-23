@@ -18,10 +18,20 @@ type QualifiedBlock = (Vec<QualifiedAssignment>, bool);
 type LocalProgress = (Option<RouteRequest>, Vec<PlannedBlock>, Option<usize>);
 pub(super) type ExpandedPlan = (Vec<QualifiedBlock>, Option<String>, bool);
 
-#[derive(Default)]
-struct LocalSearch {
-    candidates: Option<NativeLocalCandidateSearch>,
-    selected: Option<Vec<Edge>>,
+/// Keep the ranked source rows attached to the candidate that exposed them.
+#[pyclass(frozen, module = "bilt._native")]
+pub(crate) struct NativeLocalMatching(Vec<Edge>);
+
+#[pymethods]
+impl NativeLocalMatching {
+    #[new]
+    fn new(assignments: Vec<Edge>) -> Self {
+        Self(assignments)
+    }
+
+    fn pairs(&self) -> Vec<Edge> {
+        self.0.clone()
+    }
 }
 
 #[pyclass(module = "bilt._native")]
@@ -33,8 +43,8 @@ pub(crate) struct NativePlanningSession {
     incidence: Option<NativeExpandedIncidence>,
     forward: Option<NativeForwardProducers>,
     preferred: Option<NativeForwardProducers>,
-    local_search: LocalSearch,
-    preferred_search: LocalSearch,
+    local_search: Option<NativeLocalCandidateSearch>,
+    preferred_search: Option<NativeLocalCandidateSearch>,
     expanded_search: Option<NativeCandidateSearch>,
     settlement: Option<NativeTargetSettlement>,
     completed_resolution_entries: usize,
@@ -58,8 +68,8 @@ impl NativePlanningSession {
             incidence: None,
             forward: None,
             preferred: None,
-            local_search: LocalSearch::default(),
-            preferred_search: LocalSearch::default(),
+            local_search: None,
+            preferred_search: None,
             expanded_search: None,
             settlement: None,
             completed_resolution_entries: 0,
@@ -158,34 +168,32 @@ impl NativePlanningSession {
             scope.as_deref().zip(forward.as_ref()),
         )?;
         drop(scope);
-        *self.local(preferred) = LocalSearch {
-            candidates: Some(candidates),
-            selected: None,
-        };
+        *self.local(preferred) = Some(candidates);
         Ok(())
     }
 
-    fn next_local_candidate(&mut self, preferred: bool, rejected: Vec<Edge>) -> Option<Vec<Edge>> {
-        let local = self.local(preferred);
-        local.selected = local.candidates.as_mut()?.next_candidate(rejected);
-        local.selected.clone()
+    fn next_local_candidate(
+        &mut self,
+        preferred: bool,
+        rejected: Vec<Edge>,
+    ) -> Option<NativeLocalMatching> {
+        self.local(preferred)
+            .as_mut()?
+            .next_candidate(rejected)
+            .map(NativeLocalMatching)
     }
 
     fn start_plan(
         &mut self,
-        preferred: bool,
-        seed: Option<Vec<Edge>>,
+        matching: &NativeLocalMatching,
         targets: Vec<usize>,
         boundaries: Vec<(usize, Vec<usize>)>,
         options: (bool, Option<usize>),
     ) -> PyResult<LocalProgress> {
-        let assignments = seed
-            .or_else(|| self.local(preferred).selected.clone())
-            .ok_or_else(|| PyValueError::new_err("Settlement requires a selected matching."))?;
         let rows = self
             .root
             .topology
-            .settlement_rows(assignments, &self.root.topology.self_reading_rows())
+            .settlement_rows(&matching.0, &self.root.topology.self_reading_rows())
             .map_err(PyValueError::new_err)?;
         let settlement = NativeTargetSettlement::new(
             rows,
@@ -321,7 +329,7 @@ impl NativePlanningSession {
         }
     }
 
-    fn local(&mut self, preferred: bool) -> &mut LocalSearch {
+    fn local(&mut self, preferred: bool) -> &mut Option<NativeLocalCandidateSearch> {
         if preferred {
             &mut self.preferred_search
         } else {

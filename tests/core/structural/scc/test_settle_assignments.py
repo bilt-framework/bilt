@@ -5,7 +5,7 @@ import rustworkx as rx
 
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
-from bilt._native import NativePlanningSession
+from bilt._native import NativeLocalMatching, NativePlanningSession
 from bilt.core._structural_analysis._causalization_block_solver import _settle_assignments as settlement
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltOverconstrainedError
@@ -35,7 +35,7 @@ def _settle_route(
         assert source is not None
         pairs.append((incidence.planning_ids[output], source))
     session = NativePlanningSession(incidence.native, list(available))
-    candidate = LocalCandidate(incidence, pairs, session=session, seed=True)
+    candidate = LocalCandidate(incidence, NativeLocalMatching(pairs), session=session)
     result = settlement.settled_blocks(
         candidate, available, PYTHON_BACKEND, targets=(target,), preferred_boundaries=preferred_boundaries
     )
