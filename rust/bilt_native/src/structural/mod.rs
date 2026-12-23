@@ -12,7 +12,7 @@ mod incidence;
 mod matching;
 mod producer_hints;
 mod settlement;
-pub(crate) use candidate_search::NativeCandidateSearch;
+pub(crate) use candidate_search::{NativeCandidateSearch, NativeLocalCandidateSearch};
 pub(crate) use candidates::NativeMatchingGraph;
 pub(crate) use coupling::coupled_components;
 pub(crate) use expanded_incidence::NativeExpandedIncidence;

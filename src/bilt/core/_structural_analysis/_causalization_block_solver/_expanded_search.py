@@ -23,7 +23,7 @@ def candidate_assignments(
     graph: MatchingGraph, failures: set[QualifiedStep], output: str
 ) -> collections.abc.Iterator[dict[str, QualifiedStep]]:
     """Decode expanded native candidates, allowing every selected direction to branch."""
-    for matching in candidate_pairs(graph, failures, planning.matching_step, output=output, local=False):
+    for matching in candidate_pairs(graph, failures, planning.matching_step, output=output):
         yield {step.output: step for a, b in matching for step in (planning.matching_step(graph, a, b),)}
 
 

@@ -1,48 +1,63 @@
-"""Enumerate matching candidates and prune failed assignment choices."""
+"""Enumerate local matching candidates and pass model IDs across the native boundary."""
 
-__all__ = ["candidate_assignments"]
+__all__ = ["candidate_assignments", "start_local_search"]
 
 import typing
 
-from bilt.core._structural_analysis._causalization_block_solver._candidate_search import candidate_pairs
-from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate, decode_matching
-from bilt.core._structural_analysis._plan import PlanStep
+from bilt.core._structural_analysis._causalization_block_solver import _candidate_search
+from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
+    from bilt._native import NativeForwardProducers, NativeLocalCandidateSearch, NativeStructuralExpansion
+    from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+    from bilt.core._structural_analysis._plan import PlanStep
     from bilt.core._structural_analysis._realize import RealizationFailure
 
+type MatchingPreferences = tuple[NativeStructuralExpansion, NativeForwardProducers]
 
-def _edge_step(graph: MatchingGraph, first: int, second: int) -> PlanStep:
-    """Identify the computation represented by a matching edge."""
-    if isinstance(graph[first], str):
-        attribute_node, constituent_node = first, second
-    else:
-        constituent_node, attribute_node = first, second
 
-    candidate = graph[constituent_node]
-    if isinstance(candidate, PlanStep):
-        return candidate
-
-    return PlanStep(
-        operation=typing.cast("BiltModelConstituent", candidate),
-        output=typing.cast("str", graph[attribute_node]),
+def start_local_search(
+    incidence: FullIncidenceGraph,
+    available: collections.abc.Set[str],
+    output: str | None,
+    preferences: MatchingPreferences | None = None,
+) -> NativeLocalCandidateSearch | None:
+    ranks = incidence.planning_ids
+    target = None
+    if output is not None and output not in available:
+        target = ranks.get(output)
+        if target is None:
+            return None
+    return incidence.native.local_candidate_search(
+        [ranks[name] for name in available if name in ranks],
+        target,
+        preferences,
     )
 
 
 def candidate_assignments(
-    graph: MatchingGraph,
+    incidence: FullIncidenceGraph,
+    session: NativeLocalCandidateSearch | None,
     failures: collections.abc.Mapping[PlanStep, RealizationFailure],
-    *,
-    output: str | None,
-) -> collections.abc.Iterator[collections.abc.Mapping[str, BiltModelConstituent]]:
-    """Carry native candidates forward using the original model row IDs."""
-    for matching in candidate_pairs(graph, failures, _edge_step, output=output, local=True):
-        incidence = graph.incidence
-        if incidence is None:
-            yield decode_matching(graph, matching)
-        else:
-            yield LocalCandidate(incidence, incidence.native.rank_matching(graph.native, matching))
+) -> collections.abc.Iterator[LocalCandidate]:
+    """Realisation failures use canonical source IDs; candidates use original rows."""
+    if session is None:
+        return
+    rejected: list[tuple[int, int]] = []
+    known_failures: set[PlanStep] = set()
+    while True:
+        current_failures = set(failures)
+        if known_failures != current_failures:
+            known_failures = current_failures
+            rejected = []
+            for step in known_failures:
+                source = incidence.source_id(step.operation)
+                output = incidence.planning_ids.get(step.output)
+                if source is not None and output is not None:
+                    rejected.append((source, output))
+        matching = _candidate_search.next_matching(session, rejected)
+        if matching is None:
+            return
+        yield LocalCandidate(incidence, matching)

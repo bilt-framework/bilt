@@ -1,10 +1,11 @@
 //! Resumable execution search over an indexed, request-local matching graph.
 //! Realisation feedback is supplied by the caller between candidates.
 
+use super::incidence::Incidence;
 use super::NativeMatchingGraph;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 type Edge = (usize, usize);
 type LocalRows = HashMap<usize, (usize, Vec<usize>)>;
@@ -27,25 +28,34 @@ impl NativeCandidateSearch {
     #[new]
     #[pyo3(signature = (graph, target))]
     fn new(graph: &NativeMatchingGraph, target: Option<usize>) -> Self {
+        Self::from_graph(graph.clone(), target)
+    }
+
+    fn next_candidate(&mut self, failed: Vec<Edge>) -> Option<Vec<Edge>> {
+        self.advance(&failed.into_iter().map(canonical).collect())
+            .map(|(_, matching)| matching.to_vec())
+    }
+}
+
+impl NativeCandidateSearch {
+    fn from_graph(graph: NativeMatchingGraph, target: Option<usize>) -> Self {
         Self {
             target,
-            pending: vec![graph.clone()],
+            pending: vec![graph],
             visited: HashSet::new(),
             current: None,
             local_rows: None,
         }
     }
 
-    /// Local rows carry original-operation identity and *all* unknown inputs,
-    /// including parameters which are not candidate edges (e.g. transforms).
-    /// Expanded search leaves this unset and explores all matched directions.
-    fn set_local_rows(&mut self, rows: LocalRows) -> PyResult<()> {
-        self.configure_local_rows(rows)
-            .map_err(PyValueError::new_err)
+    fn graph(&self) -> Option<&NativeMatchingGraph> {
+        self.current
+            .as_ref()
+            .map(|(graph, _)| graph)
+            .or_else(|| self.pending.last())
     }
 
-    fn next_candidate(&mut self, failed: Vec<Edge>) -> Option<Vec<Edge>> {
-        let failed: HashSet<_> = failed.into_iter().map(canonical).collect();
+    fn advance(&mut self, failed: &HashSet<Edge>) -> Option<(&NativeMatchingGraph, &[Edge])> {
         if let Some((graph, matching)) = self.current.take() {
             let edges = graph.edges();
             if edges.iter().any(|&edge| failed.contains(&canonical(edge))) {
@@ -61,7 +71,7 @@ impl NativeCandidateSearch {
             }
         }
         while let Some(mut graph) = self.pending.pop() {
-            for &(a, b) in &failed {
+            for &(a, b) in failed {
                 graph.drop_edge(a, b);
             }
             if self.target.is_some_and(|target| graph.degree(target) == 0) {
@@ -73,15 +83,17 @@ impl NativeCandidateSearch {
                 continue;
             }
             let matching = graph.match_pairs();
-            self.current = Some((graph, matching.clone()));
-            return Some(matching);
+            self.current = Some((graph, matching));
+            return self
+                .current
+                .as_ref()
+                .map(|(graph, matching)| (graph, matching.as_slice()));
         }
         None
     }
-}
 
-impl NativeCandidateSearch {
     // Keep validation independent of Python so native tests do not link libpython.
+    #[cfg(test)]
     fn configure_local_rows(&mut self, rows: LocalRows) -> Result<(), &'static str> {
         // The sidecar must identify exactly one operation endpoint per edge.
         if self
@@ -190,6 +202,105 @@ impl NativeCandidateSearch {
     }
 }
 
+/// Local search owns the indexed topology and translates between model IDs
+/// and matching-graph endpoints. Its branch metadata is needed only on retry.
+#[pyclass(module = "bilt._native")]
+pub(crate) struct NativeLocalCandidateSearch {
+    topology: Arc<Incidence>,
+    search: NativeCandidateSearch,
+    rejected: Vec<Edge>,
+    failed: HashSet<Edge>,
+}
+
+impl NativeLocalCandidateSearch {
+    pub(super) fn new(
+        topology: Arc<Incidence>,
+        graph: NativeMatchingGraph,
+        target: Option<usize>,
+    ) -> Self {
+        Self {
+            topology,
+            search: NativeCandidateSearch::from_graph(graph, target),
+            rejected: Vec::new(),
+            failed: HashSet::new(),
+        }
+    }
+
+    fn local_rows(&self, graph: &NativeMatchingGraph) -> LocalRows {
+        graph
+            .iter_payloads()
+            .filter_map(|(node, source, _)| {
+                let identity = self.topology.source_id(source)?;
+                let inputs = self
+                    .topology
+                    .row(source)
+                    .attributes
+                    .iter()
+                    .copied()
+                    .filter(|&attribute| graph.payload(attribute).is_some())
+                    .collect();
+                Some((node, (identity, inputs)))
+            })
+            .collect()
+    }
+
+    fn failed_edges(&self, graph: &NativeMatchingGraph, rejected: &[Edge]) -> HashSet<Edge> {
+        let mut outputs_by_source = HashMap::<usize, Vec<usize>>::new();
+        for &(source, output) in rejected {
+            if let Some(node) = self.topology.attribute_node(output) {
+                outputs_by_source.entry(source).or_default().push(node);
+            }
+        }
+        let mut failed = HashSet::new();
+        // Search branches remove edges but retain the same node payloads.
+        // Expanding failures by source therefore includes aliases in every branch.
+        for (node, source, child_output) in graph.iter_payloads() {
+            let Some(outputs) = self
+                .topology
+                .source_id(source)
+                .and_then(|id| outputs_by_source.get(&id))
+            else {
+                continue;
+            };
+            failed.extend(
+                outputs
+                    .iter()
+                    .copied()
+                    .filter(|output| child_output.is_none_or(|port| port == *output))
+                    .map(|output| canonical((node, output))),
+            );
+        }
+        failed
+    }
+}
+
+#[pymethods]
+impl NativeLocalCandidateSearch {
+    /// Reject canonical (source row, attribute rank) pairs and return
+    /// (attribute rank, source row) assignments for the local planner.
+    pub(super) fn next_candidate(&mut self, rejected: Vec<Edge>) -> Option<Vec<Edge>> {
+        let graph = self.search.graph()?;
+        if rejected != self.rejected {
+            self.failed = self.failed_edges(graph, &rejected);
+            self.rejected = rejected;
+        }
+        if self.search.local_rows.is_none() && self.search.current.is_some() {
+            self.search.local_rows = Some(self.local_rows(graph));
+        }
+        let (graph, matching) = self.search.advance(&self.failed)?;
+        Some(
+            matching
+                .iter()
+                .map(|&(first, second)| {
+                    self.topology
+                        .rank_pair(graph, first, second)
+                        .expect("local candidate graph contains model endpoints")
+                })
+                .collect(),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +356,65 @@ mod tests {
         assert!(NativeCandidateSearch::new(&graph, Some(0))
             .next_candidate(vec![(0, 1), (0, 2)])
             .is_none());
+    }
+
+    #[test]
+    fn indexed_local_search_matches_the_existing_retry_order() {
+        let nodes = [("", 0), ("x", 1), ("", 0), ("y", 3), ("", 4)]
+            .map(|(name, source)| (name.to_owned(), source))
+            .to_vec();
+        let model = super::super::NativeIncidence::new(
+            5,
+            vec![1, 3],
+            vec![
+                (0, vec![1, 3], None, false),
+                (2, vec![1, 3], None, false),
+                (4, vec![1], Some(1), false),
+            ],
+            Some(nodes),
+            vec![],
+        )
+        .unwrap();
+        let graph = graph(
+            5,
+            vec![(0, 1, 2), (0, 3, 0), (2, 1, 2), (2, 3, 0), (4, 1, 1)],
+        );
+        let mut reference = NativeCandidateSearch::new(&graph, Some(1));
+        reference
+            .configure_local_rows(HashMap::from([
+                (0, (0, vec![1, 3])),
+                (2, (0, vec![1, 3])),
+                (4, (4, vec![])),
+            ]))
+            .unwrap();
+        let mut local =
+            NativeLocalCandidateSearch::new(Arc::clone(&model.topology), graph.clone(), Some(1));
+
+        for (rejections, failed_edges) in [(vec![], vec![]), (vec![(0, 0)], vec![(0, 1), (2, 1)])] {
+            let map = |mut matching: Vec<Edge>| {
+                matching.sort_unstable();
+                matching
+            };
+            let expected = reference.next_candidate(failed_edges).map(|matching| {
+                map(matching
+                    .into_iter()
+                    .map(|(a, b)| model.topology.rank_pair(&graph, a, b).unwrap())
+                    .collect())
+            });
+            assert_eq!(local.next_candidate(rejections).map(map), expected);
+        }
+        let rejected = vec![(0, 0)];
+        while let Some(matching) = reference.next_candidate(vec![(0, 1), (2, 1)]) {
+            let mut actual = local.next_candidate(rejected.clone()).unwrap();
+            let mut expected: Vec<_> = matching
+                .into_iter()
+                .map(|(a, b)| model.topology.rank_pair(&graph, a, b).unwrap())
+                .collect();
+            actual.sort_unstable();
+            expected.sort_unstable();
+            assert_eq!(actual, expected);
+        }
+        assert!(local.next_candidate(rejected).is_none());
     }
 
     #[test]

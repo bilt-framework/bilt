@@ -56,6 +56,7 @@ class FullIncidenceGraph:
             rows.append((node, connected, output, is_child))
         self.attribute_nodes = MappingProxyType(attribute_nodes)
         self._payloads = tuple(payloads)
+        self._source_nodes = source_nodes
         # Matching keeps interleaved model IDs. Settlement and block ordering
         # use dense ranks in the same qualified-name order as the planner.
         self.planning_names = tuple(sorted(attribute_nodes))
@@ -73,6 +74,10 @@ class FullIncidenceGraph:
 
     def constituent(self, node: int) -> BiltModelConstituent:
         return typing.cast("BiltModelConstituent", self._payloads[node])
+
+    def source_id(self, operation: BiltModelConstituent) -> int | None:
+        """Return the canonical row ID for an original Python operation."""
+        return self._source_nodes.get(id(operation))
 
     def attribute(self, node: int) -> str:
         return typing.cast("str", self._payloads[node])

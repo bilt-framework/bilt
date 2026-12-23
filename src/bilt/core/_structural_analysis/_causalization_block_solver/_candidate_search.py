@@ -3,32 +3,20 @@
 import typing
 
 from bilt._native import NativeCandidateSearch
-from bilt.core._structural_analysis._plan import PlanStep
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.core._model_constituent import BiltModelConstituent
+    from bilt._native import NativeLocalCandidateSearch
     from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
 
 
 type Edge = tuple[int, int]
 
 
-def next_matching(search: NativeCandidateSearch, failed: list[Edge]) -> list[Edge] | None:
+def next_matching(search: NativeCandidateSearch | NativeLocalCandidateSearch, failed: list[Edge]) -> list[Edge] | None:
     """Advance the native search; an explicit boundary for benchmark counters."""
     return search.next_candidate(failed)
-
-
-def _local_rows(graph: MatchingGraph, attributes: dict[str, int]) -> dict[int, tuple[int, list[int]]]:
-    rows = {}
-    for node in graph.node_indices():
-        payload = graph[node]
-        if isinstance(payload, str):
-            continue
-        operation = payload.operation if isinstance(payload, PlanStep) else typing.cast("BiltModelConstituent", payload)
-        rows[node] = (id(operation), [attributes[name] for name in operation.__bilt_parameters__ if name in attributes])
-    return rows
 
 
 def candidate_pairs[Step](
@@ -37,7 +25,6 @@ def candidate_pairs[Step](
     edge_step: collections.abc.Callable[[MatchingGraph, int, int], Step],
     *,
     output: str | None,
-    local: bool,
 ) -> collections.abc.Iterator[list[Edge]]:
     attributes = {
         typing.cast("str", graph[node]): node for node in graph.node_indices() if isinstance(graph[node], str)
@@ -49,8 +36,6 @@ def candidate_pairs[Step](
     search = NativeCandidateSearch(graph.native, target)
     failed: list[Edge] = []
     known_failures: set[Step] = set()
-    # The common successful first candidate never needs branch metadata or
-    # the original edge list. Construct either only when retrying requires it.
     while True:
         current_failures = set(failures)
         if known_failures != current_failures:
@@ -60,6 +45,3 @@ def candidate_pairs[Step](
         if matching is None:
             return
         yield matching
-        if local:
-            search.set_local_rows(_local_rows(graph, attributes))
-            local = False

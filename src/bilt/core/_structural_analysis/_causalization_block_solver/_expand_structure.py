@@ -165,6 +165,11 @@ class StructuralExpansion:
         """Start producer inference without partitioning a completed expansion."""
         return self._native.forward_producers()
 
+    def matching_preferences(
+        self, forward: NativeForwardProducers
+    ) -> tuple[NativeStructuralExpansion, NativeForwardProducers]:
+        return self._native, forward
+
     def prefer_producers(self, graph: NativeMatchingGraph, forward: NativeForwardProducers | None) -> None:
         """Apply producer preferences to a candidate graph for the root model."""
         if forward is not None:

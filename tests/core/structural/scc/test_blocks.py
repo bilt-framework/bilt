@@ -10,9 +10,8 @@ from bilt.core._structural_analysis._causalization_block_solver import _settle_a
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._structural_analysis._causalization_block_solver._expanded_planning import plan_blocks as expanded_blocks
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._matching import build_matching_graph
 from bilt.core._structural_analysis._causalization_block_solver._planning import plan_blocks_many
-from bilt.core._structural_analysis._causalization_block_solver._search import candidate_assignments
+from bilt.core._structural_analysis._causalization_block_solver._search import candidate_assignments, start_local_search
 from bilt.core._structural_analysis._qualified_block import QualifiedStep
 
 
@@ -33,8 +32,9 @@ def d(b: float) -> float:
 
 def test_local_matching_flows_to_ordered_blocks_without_rebuilding_tables() -> None:
     available = {"a"}
-    graph = build_matching_graph(FullIncidenceGraph([d, c, b]), available)
-    candidate = next(candidate_assignments(graph, {}, output=None))
+    incidence = FullIncidenceGraph([d, c, b])
+    session = start_local_search(incidence, available, None)
+    candidate = next(candidate_assignments(incidence, session, {}))
     qualified = (QualifiedStep(b, ("child",), "child.b"), QualifiedStep(c, ("child",), "child.c"))
     with (
         patch.object(planning, "plan_dependencies", wraps=plan_dependencies) as native,
@@ -50,8 +50,9 @@ def test_local_matching_flows_to_ordered_blocks_without_rebuilding_tables() -> N
 
 
 def test_missing_route_diagnostics_remain_specific_to_the_caller() -> None:
-    graph = build_matching_graph(FullIncidenceGraph([c]), set())
-    candidate = next(candidate_assignments(graph, {}, output="c"))
+    incidence = FullIncidenceGraph([c])
+    session = start_local_search(incidence, set(), "c")
+    candidate = next(candidate_assignments(incidence, session, {}))
     with pytest.raises(BiltExecutionPlanError, match="No supported joint execution route for 'b'"):
         plan_blocks_many(candidate, set(), ("c",), backend=PYTHON_BACKEND)
     qualified = QualifiedStep(c, ("child",), "child.c")

@@ -26,6 +26,13 @@ impl NativeMatchingGraph {
         self.graph.node_weight(NodeIndex::new(node)).copied()
     }
 
+    pub(super) fn iter_payloads(&self) -> impl Iterator<Item = (usize, usize, Option<usize>)> + '_ {
+        self.graph.node_indices().map(|node| {
+            let (source, output) = self.graph[node];
+            (node.index(), source, output)
+        })
+    }
+
     pub(super) fn empty(node_count: usize) -> Self {
         let mut graph = StableUnGraph::with_capacity(node_count, 0);
         for id in 0..node_count {
@@ -137,13 +144,7 @@ impl NativeMatchingGraph {
     }
 
     pub(super) fn payloads(&self) -> Vec<(usize, usize, Option<usize>)> {
-        self.graph
-            .node_indices()
-            .map(|node| {
-                let (source, output) = self.graph[node];
-                (node.index(), source, output)
-            })
-            .collect()
+        self.iter_payloads().collect()
     }
 
     pub(super) fn edges(&self) -> Vec<(usize, usize)> {
