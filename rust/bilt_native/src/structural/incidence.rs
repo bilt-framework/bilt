@@ -4,7 +4,7 @@
 
 use super::candidates::NativeMatchingGraph;
 use super::matching::decompose_incidence;
-use super::settlement::{NativeTargetSettlement, Row as SettlementRow};
+use super::settlement::Row as SettlementRow;
 use super::{NativeForwardProducers, NativeLocalCandidateSearch, NativeStructuralExpansion};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -576,7 +576,7 @@ impl NativeIncidence {
         )
     }
 
-    fn matching_graph(
+    pub(super) fn matching_graph(
         &self,
         supplied: Vec<usize>,
         self_reading: Vec<usize>,
@@ -593,38 +593,6 @@ impl NativeIncidence {
             return Err(PyValueError::new_err("Invalid matching boundary IDs."));
         }
         Ok(self.topology.candidates(&supplied, &self_reading))
-    }
-
-    #[pyo3(signature = (supplied, target, preferences=None))]
-    fn local_candidate_search(
-        &self,
-        supplied: Vec<usize>,
-        target: Option<usize>,
-        preferences: Option<(
-            PyRef<'_, NativeStructuralExpansion>,
-            PyRef<'_, NativeForwardProducers>,
-        )>,
-    ) -> PyResult<NativeLocalCandidateSearch> {
-        let preferences = preferences
-            .as_ref()
-            .map(|(expansion, forward)| (&**expansion, &**forward));
-        self.start_local_search(supplied, target, preferences)
-    }
-
-    fn settle_matching(
-        &self,
-        assignments: Vec<(usize, usize)>,
-        available: Vec<usize>,
-        targets: Vec<usize>,
-        preferred: Vec<(usize, Vec<usize>)>,
-        self_reading: Vec<usize>,
-        options: (bool, Option<usize>),
-    ) -> PyResult<NativeTargetSettlement> {
-        let rows = self
-            .topology
-            .settlement_rows(assignments, &self_reading)
-            .map_err(PyValueError::new_err)?;
-        NativeTargetSettlement::new(rows, available, targets, preferred, options.0, options.1)
     }
 
     fn scope(&self, supplied: Vec<usize>, targets: Vec<usize>) -> PyResult<Scope> {

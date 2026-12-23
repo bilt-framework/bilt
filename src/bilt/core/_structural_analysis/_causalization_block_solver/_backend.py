@@ -80,9 +80,7 @@ class CausalizationStructuralAnalyzer:
         self._failures: dict[PlanStep, RealizationFailure] = {}
         # A successful matching is only a starting point for later targets.
         # Structural validation and realisation still run for every request.
-        self._last_matching: tuple[frozenset[tuple[str, Domain]], typing.Mapping[str, BiltModelConstituent]] | None = (
-            None
-        )
+        self._last_matching: tuple[frozenset[tuple[str, Domain]], list[tuple[int, int]]] | None = None
 
     def analyse(self, request: EvaluationRequest) -> BackendCase:
         """Find and realise a plan, sharing request caches across nested analysis."""
@@ -114,7 +112,7 @@ class CausalizationStructuralAnalyzer:
         self,
         request: EvaluationRequest,
         structure: ValidatedStructure,
-        candidates: typing.Iterator[typing.Mapping[str, BiltModelConstituent]],
+        candidates: typing.Iterator[LocalCandidate],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase:
         """Defer a provisional boundary until the preferred route gets a chance."""
@@ -146,7 +144,7 @@ class CausalizationStructuralAnalyzer:
     def _analyse_local(
         self,
         request: EvaluationRequest,
-        candidates: typing.Iterator[typing.Mapping[str, BiltModelConstituent]],
+        candidates: typing.Iterator[LocalCandidate],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
         *,
         initial_blocks: tuple[PlanBlock, ...] | None = None,
@@ -227,7 +225,7 @@ class CausalizationStructuralAnalyzer:
     def _realize_candidate(
         self,
         request: EvaluationRequest,
-        assignments: typing.Mapping[str, BiltModelConstituent],
+        assignments: LocalCandidate,
         blocks: tuple[PlanBlock, ...],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
@@ -242,12 +240,7 @@ class CausalizationStructuralAnalyzer:
             # Invalidate dependent parent answers before the next route query.
             invalidate_route_cache()
         else:
-            seed = (
-                LocalCandidate(assignments.incidence, assignments.pairs())
-                if isinstance(assignments, LocalCandidate)
-                else dict(assignments)
-            )
-            self._last_matching = frozenset(request.input_domains.items()), seed
+            self._last_matching = frozenset(request.input_domains.items()), assignments.pairs()
         return result
 
     def _matching_candidates(
@@ -257,26 +250,22 @@ class CausalizationStructuralAnalyzer:
         structure: ValidatedStructure | None,
         signature: frozenset[tuple[str, Domain]],
         session: NativePlanningSession,
-    ) -> typing.Iterator[typing.Mapping[str, BiltModelConstituent]]:
+    ) -> typing.Iterator[LocalCandidate]:
         """Try the last matching before rebuilding the graph for this target.
 
         Reusing an assignment never bypasses structural validation or plan
         realisation. A failed or incompatible seed resumes the normal search.
         Keep only one successful seed to bound retained state.
         """
+        incidence = self.full_incidence_graph
         last = self._last_matching
         if last is not None and last[0] == signature:
-            assignments = last[1]
+            assignments = LocalCandidate(incidence, last[1], session=session, seed=True)
             if not self._failures or not any(
                 PlanStep(operation=operation, output=name) in self._failures for name, operation in assignments.items()
             ):
-                yield (
-                    LocalCandidate(assignments.incidence, assignments.pairs(), session=session, seed=True)
-                    if isinstance(assignments, LocalCandidate)
-                    else assignments
-                )
+                yield assignments
 
-        incidence = self.full_incidence_graph
         self._prepare_child_producers(session, available, request.output, structure)
         preferences = search.SessionCandidates(session, preferred=False)
         candidates = search.start_local_search(incidence, available, request.output, preferences)

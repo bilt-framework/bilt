@@ -238,6 +238,45 @@ impl NativeStructuralExpansion {
         )))
     }
 
+    fn rows(&self, offsets: Vec<usize>) -> PyResult<Vec<SnapshotRow>> {
+        offsets
+            .into_iter()
+            .map(|offset| {
+                self.rows
+                    .get(offset)
+                    .map(|row| self.snapshot_row(row))
+                    .ok_or_else(|| PyIndexError::new_err(offset))
+            })
+            .collect()
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        (
+            self.attributes.iter().cloned().collect(),
+            self.available.iter().cloned().collect(),
+            self.rows.iter().map(|row| self.snapshot_row(row)).collect(),
+            self.boundaries
+                .iter()
+                .map(|(path, boundary)| {
+                    (
+                        path.clone(),
+                        boundary.source_id,
+                        boundary.available.iter().cloned().collect(),
+                        boundary.required.iter().cloned().collect(),
+                    )
+                })
+                .collect(),
+            self.contexts
+                .iter()
+                .skip(1)
+                .map(|context| context.path.clone())
+                .collect(),
+            self.query_count,
+        )
+    }
+}
+
+impl NativeStructuralExpansion {
     /// Follow the selected producer rows and project their dependencies onto
     /// immediate child ports. The original rows include supplied inputs.
     pub(super) fn preferred_child_boundaries(
@@ -297,45 +336,6 @@ impl NativeStructuralExpansion {
         });
     }
 
-    fn rows(&self, offsets: Vec<usize>) -> PyResult<Vec<SnapshotRow>> {
-        offsets
-            .into_iter()
-            .map(|offset| {
-                self.rows
-                    .get(offset)
-                    .map(|row| self.snapshot_row(row))
-                    .ok_or_else(|| PyIndexError::new_err(offset))
-            })
-            .collect()
-    }
-
-    fn snapshot(&self) -> Snapshot {
-        (
-            self.attributes.iter().cloned().collect(),
-            self.available.iter().cloned().collect(),
-            self.rows.iter().map(|row| self.snapshot_row(row)).collect(),
-            self.boundaries
-                .iter()
-                .map(|(path, boundary)| {
-                    (
-                        path.clone(),
-                        boundary.source_id,
-                        boundary.available.iter().cloned().collect(),
-                        boundary.required.iter().cloned().collect(),
-                    )
-                })
-                .collect(),
-            self.contexts
-                .iter()
-                .skip(1)
-                .map(|context| context.path.clone())
-                .collect(),
-            self.query_count,
-        )
-    }
-}
-
-impl NativeStructuralExpansion {
     pub(super) fn has_root(&self, topology: &Arc<Incidence>) -> bool {
         Arc::ptr_eq(&self.contexts[0].topology, topology)
     }
@@ -607,6 +607,49 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_expansion_has_no_forward_producers() {
+        let root = model(&["child.a", "child.b"], &[("child", &[0, 1], None)]);
+        let mut expansion =
+            NativeStructuralExpansion::new(&root, vec!["child.a".into()], "child.b".into())
+                .unwrap();
+        assert!(expansion.advance(None).is_some());
+        assert!(expansion.forward_producers().unwrap().is_none());
+    }
+
+    #[test]
+    fn producer_weights_follow_canonical_source_identity_without_removing_edges() {
+        let root = NativeIncidence::new(
+            5,
+            vec![0, 1],
+            vec![
+                (2, vec![0, 1], None, false),
+                (3, vec![0, 1], None, false),
+                (4, vec![0, 1], None, false),
+            ],
+            Some(vec![
+                ("a".into(), 0),
+                ("b".into(), 1),
+                ("".into(), 2),
+                ("".into(), 2),
+                ("".into(), 4),
+            ]),
+            vec![],
+        )
+        .unwrap();
+        let mut expansion =
+            NativeStructuralExpansion::new(&root, vec!["a".into()], "b".into()).unwrap();
+        assert_eq!(expansion.advance(None), None);
+        let mut forward = expansion.forward_producers().unwrap().unwrap();
+        forward.propagate();
+        let mut graph = root.matching_graph(vec![0], vec![]).unwrap();
+        expansion.prefer_producers(&forward, &mut graph);
+        assert_eq!(
+            graph.weighted_edges(),
+            vec![(2, 1, 2), (3, 1, 2), (4, 1, 1)]
+        );
+    }
+
+    #[test]
     fn advance_batches_new_targets_and_visits_each_attribute_once() {
         let root = model(&["a", "b", "c"], &[("", &[0, 1, 2], None)]);
         let mut expansion = NativeStructuralExpansion::new(&root, vec![], "c".into()).unwrap();
@@ -834,8 +877,9 @@ mod tests {
         let (path, _) = expansion.advance(None).unwrap();
         assert_eq!(expansion.open_context(path, 9, &child, None).unwrap(), None);
         let incidence = expansion.incidence().unwrap();
-        let (graph, attributes) = incidence.matching_graph().unwrap();
-        assert_eq!(attributes, ["child.x", "child.z"]);
+        assert_eq!(incidence.well_determined().0, &[0, 1]);
+        assert_eq!(incidence.attributes.as_ref(), ["child.x", "child.z"]);
+        let graph = incidence.indexed_matching_graph().unwrap();
         assert_eq!(graph.weighted_edges(), [(2, 0, 1), (3, 0, 1)]);
     }
 }

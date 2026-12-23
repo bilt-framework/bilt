@@ -5,7 +5,6 @@ __all__ = [
     "PreferredChildBoundaries",
     "child_boundary_probe",
     "is_child_boundary_probe",
-    "settle_assignments",
     "settled_blocks",
 ]
 
@@ -13,9 +12,7 @@ import typing
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from bilt._native import NativeTargetSettlement
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltOverconstrainedError
-from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import (
     validate_request_structure,
 )
@@ -28,6 +25,7 @@ if typing.TYPE_CHECKING:
     from bilt._backend._base_backend import Backend
     from bilt._native import NativePlanningSession, _LocalPlanProgress
     from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 
 
 type PreferredChildBoundaries = collections.abc.Mapping[str, frozenset[str]] | None
@@ -71,26 +69,8 @@ class DeferredChildBoundaryError(Exception):
     """The initial matching needs to consider a child input that is not established."""
 
 
-def settle_assignments(
-    assignments: collections.abc.Mapping[str, BiltModelConstituent],
-    available: collections.abc.Set[str],
-    backend: Backend,
-    *,
-    target: str,
-    preferred_boundaries: PreferredChildBoundaries = None,
-) -> tuple[tuple[PlanStep, ...], frozenset[str]]:
-    """Settle one target using the native request-local dependency state machine."""
-    engine, names, operation_at = _run_settlement(assignments, available, backend, (target,), preferred_boundaries)
-    settled, rejected = engine.results()
-    steps = tuple(
-        _plan_step(output, operation, child_inputs, names, operation_at)
-        for output, operation, _, child_inputs in settled
-    )
-    return steps, frozenset(names[index] for index in rejected)
-
-
 def settled_blocks(
-    assignments: collections.abc.Mapping[str, BiltModelConstituent],
+    assignments: LocalCandidate,
     available: collections.abc.Set[str],
     backend: Backend,
     *,
@@ -98,28 +78,22 @@ def settled_blocks(
     preferred_boundaries: PreferredChildBoundaries = None,
 ) -> PlannedBlocks | str:
     """Run settlement and order its dependency blocks before decoding the steps."""
-    if isinstance(assignments, LocalCandidate) and assignments.session is not None:
-        incidence = assignments.incidence
-        names = incidence.planning_names
-        ids = incidence.planning_ids
-        operation_at = incidence.constituent
-        engine = assignments.session
-        action, blocks, missing = start_local_plan(
-            engine,
-            [ids[name] for name in targets if name in ids],
-            _indexed_boundaries(ids, preferred_boundaries),
-            settlement_route_policy(),
-            preferred=assignments.preferred,
-            seed=assignments.pairs() if assignments.seed else None,
-        )
-        while action is not None:
-            inputs = _resolve_route_action(action, assignments, available, backend, ordered_names=names, ids=ids)
-            action, blocks, missing = resume_local_plan(engine, inputs)
-    else:
-        settlement, names, operation_at = _run_settlement(
-            assignments, available, backend, targets, preferred_boundaries
-        )
-        blocks, missing = settlement.ordered_blocks()
+    incidence = assignments.incidence
+    names = incidence.planning_names
+    ids = incidence.planning_ids
+    operation_at = incidence.constituent
+    engine = assignments.session
+    action, blocks, missing = start_local_plan(
+        engine,
+        [ids[name] for name in targets if name in ids],
+        _indexed_boundaries(ids, preferred_boundaries),
+        settlement_route_policy(),
+        preferred=assignments.preferred,
+        seed=assignments.pairs() if assignments.seed else None,
+    )
+    while action is not None:
+        inputs = _resolve_route_action(action, assignments, available, backend, ordered_names=names, ids=ids)
+        action, blocks, missing = resume_local_plan(engine, inputs)
     if missing is not None:
         return names[missing]
     return tuple(
@@ -132,46 +106,6 @@ def settled_blocks(
         )
         for steps, cyclic in blocks
     )
-
-
-def _run_settlement(
-    assignments: collections.abc.Mapping[str, BiltModelConstituent],
-    available: collections.abc.Set[str],
-    backend: Backend,
-    targets: tuple[str, ...],
-    preferred_boundaries: PreferredChildBoundaries,
-) -> tuple[
-    NativeTargetSettlement,
-    collections.abc.Sequence[str],
-    collections.abc.Callable[[int], BiltModelConstituent],
-]:
-    probe, budget = settlement_route_policy()
-    if isinstance(assignments, LocalCandidate):
-        incidence = assignments.incidence
-        ordered_names = incidence.planning_names
-        ids = incidence.planning_ids
-        operation_at = incidence.constituent
-        engine = incidence.native.settle_matching(
-            assignments.pairs(),
-            [ids[name] for name in available if name in ids],
-            [ids[name] for name in targets if name in ids],
-            _indexed_boundaries(ids, preferred_boundaries),
-            incidence.self_reading_transforms,
-            (probe, budget),
-        )
-    else:
-        ordered_names, ids, operations, rows, preferred = _build_settlement_table(
-            assignments, available, targets, preferred_boundaries
-        )
-        operation_at = operations.__getitem__
-        engine = NativeTargetSettlement(
-            rows, [ids[name] for name in available], [ids[name] for name in targets], preferred, probe, budget
-        )
-    while action := next_settlement_action(engine):
-        inputs = _resolve_route_action(action, assignments, available, backend, ordered_names=ordered_names, ids=ids)
-        engine.resume_child_route(inputs)
-
-    return engine, ordered_names, operation_at
 
 
 def _indexed_boundaries(
@@ -199,10 +133,6 @@ def start_local_plan(  # noqa: PLR0913 - native settlement arguments
 
 def resume_local_plan(session: NativePlanningSession, inputs: list[int] | None) -> _LocalPlanProgress:
     return session.resume_plan(inputs)
-
-
-def next_settlement_action(engine: NativeTargetSettlement) -> tuple[str, int, list[int], str] | None:
-    return engine.next_action()
 
 
 def _resolve_route_action(  # noqa: PLR0913 - Python route policy and source sidecar
@@ -249,53 +179,6 @@ def _plan_step(
         output=names[output],
         child_inputs=_child_inputs(source, inputs, names),
     )
-
-
-def _build_settlement_table(
-    assignments: collections.abc.Mapping[str, BiltModelConstituent],
-    available: collections.abc.Set[str],
-    targets: tuple[str, ...],
-    preferred_boundaries: PreferredChildBoundaries,
-) -> tuple[
-    list[str],
-    dict[str, int],
-    list[BiltModelConstituent],
-    list[tuple[int, list[int], list[int], bool] | None],
-    list[tuple[int, list[int]]],
-]:
-    names = set(available) | set(assignments)
-    for output, operation in assignments.items():
-        names.update(operation.__bilt_parameters__)
-        if not isinstance(operation, SubSystemConstituent):
-            names.update(PlanStep(operation=operation, output=output).consumed)
-    if preferred_boundaries is not None:
-        names.update(preferred_boundaries)
-        for boundary in preferred_boundaries.values():
-            names.update(boundary)
-    names.update(targets)
-    ordered_names = sorted(names)
-    ids = {name: index for index, name in enumerate(ordered_names)}
-
-    operation_ids: dict[int, int] = {}
-    operations: list[BiltModelConstituent] = []
-    rows: list[tuple[int, list[int], list[int], bool] | None] = [None] * len(ordered_names)
-    for output, operation in assignments.items():
-        operation_id = operation_ids.get(id(operation))
-        if operation_id is None:
-            operation_id = len(operations)
-            operation_ids[id(operation)] = operation_id
-            operations.append(operation)
-        is_child = isinstance(operation, SubSystemConstituent)
-        dependencies = [] if is_child else [ids[name] for name in PlanStep(operation=operation, output=output).consumed]
-        child_ports = [ids[name] for name in operation.__bilt_parameters__] if is_child else []
-        rows[ids[output]] = (operation_id, dependencies, child_ports, is_child)
-
-    preferred = (
-        []
-        if preferred_boundaries is None
-        else [(ids[output], [ids[name] for name in boundary]) for output, boundary in preferred_boundaries.items()]
-    )
-    return ordered_names, ids, operations, rows, preferred
 
 
 def _lookup_child_step(

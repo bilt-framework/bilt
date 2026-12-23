@@ -13,7 +13,7 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_scop
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativeMatchingGraph, NativePlanningSession
+    from bilt._native import NativeExpandedIncidence, NativePlanningSession
     from bilt.core._equation import BasicEquation
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._sub_system import SubSystemConstituent
@@ -82,7 +82,6 @@ class StructuralExpansion:
         self.contexts: dict[tuple[str, ...], FullIncidenceGraph] = {(): incidence}
         self._resolved: dict[int, ExpandedConstraint] = {}
         self.available = frozenset(available)
-        self._session = session
         self._native = (
             NativeStructuralExpansion(incidence.native, sorted(self.available), output)
             if session is None
@@ -173,28 +172,10 @@ class StructuralExpansion:
             path, source_id = self._next_child
             self._expand(tuple(path), source_id)
 
-    def forward_producers(self) -> NativeForwardProducers | None:
-        """Start producer inference without partitioning a completed expansion."""
-        return self._native.forward_producers()
-
-    def matching_preferences(
-        self, forward: NativeForwardProducers
-    ) -> tuple[NativeStructuralExpansion, NativeForwardProducers]:
-        return self._native, forward
-
-    def prefer_producers(self, graph: NativeMatchingGraph, forward: NativeForwardProducers | None) -> None:
-        """Apply producer preferences to a candidate graph for the root model."""
-        if forward is not None:
-            self._native.prefer_producers(forward, graph)
-
-    def preferred_child_boundaries(self, forward: NativeForwardProducers, output: str) -> dict[str, frozenset[str]]:
-        """Project the inferred routes onto the immediate children of this expansion."""
-        return {name: frozenset(ports) for name, ports in self._native.preferred_child_boundaries(forward, output)}
-
     def incidence(self) -> NativeExpandedIncidence:
         """Index the completed scope in native source-row order."""
         try:
-            return self._native.incidence() if self._session is None else self._session.expanded_incidence()
+            return self._native.incidence()
         except ValueError as error:
             raise BiltAnalysisError(str(error)) from error
 

@@ -9,9 +9,9 @@ if TYPE_CHECKING:
     from incidence_scope_reference import Row
 
 from bilt import Implementation, Interface, equation, field, system, transform
-from bilt._native import NativeIncidence
+from bilt._native import NativeIncidence, NativePlanningSession
+from bilt.core._structural_analysis._causalization_block_solver import _search as search
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._matching import build_matching_graph, find_matching
 from bilt.core._sub_system import SubSystemConstituent
 
 
@@ -70,6 +70,14 @@ def test_matching_preserves_child_and_parent_source_identity() -> None:
         return child.a == source
 
     incidence = FullIncidenceGraph([child, supply])
-    assignments = find_matching(build_matching_graph(incidence, {"source"}))
+
+    def assignments_for(available: set[str]) -> dict[str, object]:
+        planning = NativePlanningSession(incidence.native, list(available))
+        session = search.start_local_search(
+            incidence, available, None, search.SessionCandidates(planning, preferred=False)
+        )
+        return dict(next(search.candidate_assignments(incidence, session, {})))
+
+    assignments = assignments_for({"source"})
     assert assignments == {"child.a": supply, "child.b": child, "child.c": child}
-    assert find_matching(build_matching_graph(incidence, {"child.a", "child.b"}))["child.c"] is child
+    assert assignments_for({"child.a", "child.b"})["child.c"] is child

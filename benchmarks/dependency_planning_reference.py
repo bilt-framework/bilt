@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 import rustworkx as rx
 
+from bilt._native import plan_dependencies
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -42,3 +44,19 @@ def reference_dependency_plan(
         if membership[source] != membership[target]:
             condensed.add_edge(membership[source], membership[target], None)
     return tuple(rx.lexicographical_topological_sort(condensed, lambda block: block[0][0]))
+
+
+def native_dependency_plan(
+    steps: Mapping[str, tuple[str, ...]], available: set[str], targets: tuple[str, ...]
+) -> tuple[tuple[tuple[str, ...], bool], ...] | str:
+    """Adapt the reference benchmark fixture to the ranked Rust API."""
+    names = sorted(set(steps) | available | set(targets) | {name for inputs in steps.values() for name in inputs})
+    ranks = {name: rank for rank, name in enumerate(names)}
+    rows = [
+        [ranks[name] for name in steps[output]] if output in steps and output not in available else None
+        for output in names
+    ]
+    blocks, missing = plan_dependencies(rows, [ranks[name] for name in available], [ranks[name] for name in targets])
+    if missing is not None:
+        return names[missing]
+    return tuple((tuple(names[rank] for rank in block), cyclic) for block, cyclic in blocks)

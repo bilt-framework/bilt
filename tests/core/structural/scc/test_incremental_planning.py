@@ -15,10 +15,8 @@ from bilt.symbolic._domains import Domain
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import NativeLocalCandidateSearch
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._structural_analysis._causalization_block_solver._search import (
-        MatchingPreferences,
         SessionCandidates,
     )
 
@@ -56,8 +54,8 @@ def test_second_output_reuses_prior_matching_without_graph_build(monkeypatch: py
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         output: str | None,
-        preferences: MatchingPreferences | SessionCandidates | None = None,
-    ) -> NativeLocalCandidateSearch | SessionCandidates | None:
+        preferences: SessionCandidates,
+    ) -> SessionCandidates | None:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available, output, preferences)
 
@@ -77,8 +75,8 @@ def test_seed_failure_falls_back_to_current_target_search(monkeypatch: pytest.Mo
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         output: str | None,
-        preferences: MatchingPreferences | SessionCandidates | None = None,
-    ) -> NativeLocalCandidateSearch | SessionCandidates | None:
+        preferences: SessionCandidates,
+    ) -> SessionCandidates | None:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available, output, preferences)
 
@@ -88,7 +86,11 @@ def test_seed_failure_falls_back_to_current_target_search(monkeypatch: pytest.Mo
     # Simulate a successful previous route lacking a producer for the next output.
     # Normal matching search must recover rather than trusting that seed.
     signature = frozenset({("a", Domain.scalar())})
-    analyser._last_matching = (signature, {"base": base, "left": left})  # noqa: SLF001
+    incidence = analyser.full_incidence_graph
+    seed = [
+        (incidence.planning_ids[operation.__bilt_name__], incidence.source_id(operation)) for operation in (base, left)
+    ]
+    analyser._last_matching = (signature, [(rank, source) for rank, source in seed if source is not None])  # noqa: SLF001
     assert _evaluate(analyser, "right", {"a": 3.0}) == pytest.approx(12.0)
     expected_builds = 2
     assert len(builds) == expected_builds
@@ -103,8 +105,8 @@ def test_changed_supplied_boundary_does_not_reuse_matching(monkeypatch: pytest.M
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         output: str | None,
-        preferences: MatchingPreferences | SessionCandidates | None = None,
-    ) -> NativeLocalCandidateSearch | SessionCandidates | None:
+        preferences: SessionCandidates,
+    ) -> SessionCandidates | None:
         builds.append((incidence, frozenset(available)))
         return original(incidence, available, output, preferences)
 

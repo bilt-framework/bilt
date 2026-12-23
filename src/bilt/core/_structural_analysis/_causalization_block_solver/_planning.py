@@ -13,10 +13,8 @@ from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._plan import PlanBlock
 
 if typing.TYPE_CHECKING:
-    import collections.abc
-
     from bilt._backend import Backend
-    from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import (
         PlannedBlocks,
         PreferredChildBoundaries,
@@ -24,7 +22,7 @@ if typing.TYPE_CHECKING:
 
 
 def plan_blocks(  # noqa: PLR0913
-    assignments: collections.abc.Mapping[str, BiltModelConstituent],
+    assignments: LocalCandidate,
     available: set[str],
     output: str,
     *,
@@ -51,7 +49,7 @@ def plan_blocks(  # noqa: PLR0913
 
 
 def plan_blocks_many(
-    assignments: collections.abc.Mapping[str, BiltModelConstituent],
+    assignments: LocalCandidate,
     available: set[str],
     outputs: tuple[str, ...],
     *,

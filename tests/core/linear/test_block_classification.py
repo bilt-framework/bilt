@@ -4,16 +4,19 @@ import typing
 
 import pytest
 
-from bilt import Tensor, axis, equation, transform
+from bilt import Implementation, Interface, Tensor, axis, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._structural_analysis import _realize_block
 from bilt.core._structural_analysis._block_classification import classify_coupled_block
-from bilt.core._structural_analysis._causalization_block_solver._expanded_planning import plan_blocks
+from bilt.core._structural_analysis._causalization_block_solver._expanded_planning import plan_candidate
+from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError, LinearBlock
 from bilt.core._structural_analysis._linear_operator import LinearOperatorBlock
 from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation, QualifiedStep
+from bilt.core._sub_system import SubSystemConstituent
 from bilt.symbolic._algebra._affine import AffineAnalysisError
 from bilt.symbolic._domains import Domain
 
@@ -118,13 +121,25 @@ def test_realization_classifies_once_and_compiles_the_selected_formulation(
 
 
 def test_expanded_plan_orders_qualified_coupled_block_before_consumer() -> None:
-    path = ("inner",)
-    x = QualifiedStep(balance, path, "inner.x")
-    y = QualifiedStep(difference, path, "inner.y")
-    final = QualifiedStep(result, path, "inner.result")
-    steps = {step.output: step for step in (final, y, x)}
-    blocks = plan_blocks(steps, {"inner.p", "inner.q"}, final.output)
-    assert blocks == (
-        QualifiedBlock((QualifiedEquation(balance, path), QualifiedEquation(difference, path)), ("inner.x", "inner.y")),
-        final,
-    )
+    @system
+    class Inner(metaclass=Interface):
+        x: float = field()
+        y: float = field()
+        p: float = field()
+        q: float = field()
+        result: float = field()
+
+    child = SubSystemConstituent("inner", Implementation(Inner, [balance, difference, result]))
+    target = "inner.result"
+    structure = validate_request_structure(FullIncidenceGraph([child]), {"inner.p", "inner.q"}, target)
+    assert structure is not None
+    structure.session.start_expanded_search(target)
+    candidate = structure.session.next_expanded_plan([])
+    assert candidate is not None
+    blocks, _ = plan_candidate(structure, candidate)
+
+    coupled, final = blocks
+    assert isinstance(coupled, QualifiedBlock)
+    assert coupled.unknowns == ("inner.x", "inner.y")
+    assert set(coupled.rows) == {QualifiedEquation(balance, ("inner",)), QualifiedEquation(difference, ("inner",))}
+    assert final == QualifiedStep(result, ("inner",), target)

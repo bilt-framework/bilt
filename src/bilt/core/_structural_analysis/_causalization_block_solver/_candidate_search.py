@@ -3,16 +3,14 @@
 import typing
 
 if typing.TYPE_CHECKING:
-    from bilt._native import NativeCandidateSearch, NativeLocalCandidateSearch, NativePlanningSession
+    from bilt._native import NativePlanningSession
     from bilt.core._structural_analysis._causalization_block_solver._search import SessionCandidates
 
 type Edge = tuple[int, int]
 type ExpandedPlan = tuple[list[tuple[list[tuple[int, int, str]], bool]], str | None, bool]
 
 
-def next_matching(
-    search: NativeCandidateSearch | NativeLocalCandidateSearch | SessionCandidates, failed: list[Edge]
-) -> list[Edge] | None:
+def next_matching(search: SessionCandidates, failed: list[Edge]) -> list[Edge] | None:
     return search.next_candidate(failed)
 
 

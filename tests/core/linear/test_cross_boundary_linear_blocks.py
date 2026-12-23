@@ -20,14 +20,9 @@ from bilt import (
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._jax._backend import JAX_BACKEND
 from bilt._backend._python._backend import PYTHON_BACKEND
-from bilt._native import NativeCandidateSearch, NativeExpandedIncidence
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver import _coupling as coupling
-from bilt.core._structural_analysis._causalization_block_solver import _expanded_planning as expanded_planning
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
-from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpandedConstraint
-from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
-from bilt.core._structural_analysis._qualified_block import QualifiedStep
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.errors import BiltLinearSolveError
 from bilt.units.dimensions import LENGTH
@@ -93,41 +88,10 @@ def test_parent_feedback_and_child_balance_form_one_scalar_solve(
 
     monkeypatch.setattr(coupling, "coupled_ancestors", counted_proof)
     monkeypatch.setattr(solver, "preferred_child_boundaries", unexpected_local_search)
-    monkeypatch.setattr(NativeExpandedIncidence, "matching_graph", unexpected_local_search)
+    monkeypatch.setattr(solver.planning, "plan_blocks", unexpected_local_search)
     result = _crossing(reverse=reverse).evaluate({"inner.p": 10.0, "q": 2.0}, output, backend)
     assert result == pytest.approx(expected)
     assert targets == [output]
-
-
-def test_native_expanded_search_preserves_formulation_order_after_rejection() -> None:
-    available = {"inner.p", "q"}
-    target = "inner.x"
-    structure = validate_request_structure(_crossing().structural_analysis().incidence, available, target)
-    assert structure is not None
-    graph = expanded_planning.matching_graph(structure)
-    target_node = next(node for node in graph.node_indices() if graph[node] == target)
-    reference = NativeCandidateSearch(graph.native, target_node)
-    structure.session.start_expanded_search(target)
-    failed_edges: list[tuple[int, int]] = []
-    rejected: list[tuple[int, int]] = []
-    for _ in range(2):
-        pairs = reference.next_candidate(failed_edges)
-        assert pairs is not None
-        expected = {}
-        for first, second in pairs:
-            attribute, row = (first, second) if isinstance(graph[first], str) else (second, first)
-            source = graph[row]
-            output = graph[attribute]
-            assert isinstance(source, ExpandedConstraint)
-            assert isinstance(output, str)
-            expected[output] = QualifiedStep(source.operation, source.path, output)
-        candidate = structure.session.next_expanded_plan(rejected)
-        assert candidate is not None
-        blocks, directions = expanded_planning.plan_candidate(structure, candidate)
-        assert blocks == expanded_planning.plan_blocks(expected, available, target)
-        if not rejected:
-            rejected.append(directions[expected[target]])
-            failed_edges.append(next(edge for edge in pairs if target_node in edge))
 
 
 def test_parent_transform_can_supply_a_block_input_and_consume_its_result(backend: Backend) -> None:

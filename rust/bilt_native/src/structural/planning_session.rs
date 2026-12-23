@@ -83,10 +83,6 @@ impl NativePlanningSession {
         Ok(scope)
     }
 
-    fn expanded_incidence(&mut self, py: Python<'_>) -> PyResult<NativeExpandedIncidence> {
-        Ok(self.incidence(py)?.clone())
-    }
-
     fn validation_issues(
         &mut self,
         py: Python<'_>,
@@ -346,5 +342,75 @@ impl NativePlanningSession {
         self.settlement
             .as_mut()
             .ok_or_else(|| PyValueError::new_err("No target settlement is active."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structural::expanded_incidence::ExpandedIncidenceRow;
+
+    #[test]
+    fn qualified_retry_uses_full_ids_and_orders_the_coupled_block_first() {
+        let root = NativeIncidence::new(0, vec![], vec![], None, vec![]).unwrap();
+        let mut session = NativePlanningSession::new(&root, vec![]);
+        // An unrelated underdetermined region shifts both the attribute IDs
+        // and row offsets relative to the compact matching graph.
+        session.incidence = Some(NativeExpandedIncidence::new(
+            ["a", "b", "inner.x", "inner.y", "result"]
+                .map(str::to_owned)
+                .into(),
+            vec![
+                ExpandedIncidenceRow {
+                    attributes: vec![0, 1],
+                    direction: RowDirection::Equation,
+                },
+                ExpandedIncidenceRow {
+                    attributes: vec![2, 3],
+                    direction: RowDirection::Equation,
+                },
+                ExpandedIncidenceRow {
+                    attributes: vec![2, 3],
+                    direction: RowDirection::Equation,
+                },
+                ExpandedIncidenceRow {
+                    attributes: vec![2, 3, 4],
+                    direction: RowDirection::Transform {
+                        output: Some(4),
+                        reads_output: false,
+                    },
+                },
+            ],
+        ));
+
+        Python::initialize();
+        Python::attach(|py| session.start_expanded_search(py, "result")).unwrap();
+        let expected = |x, y| {
+            (
+                vec![
+                    (
+                        vec![(2, x, "inner.x".into()), (3, y, "inner.y".into())],
+                        true,
+                    ),
+                    (vec![(4, 3, "result".into())], false),
+                ],
+                None,
+                true,
+            )
+        };
+        let incidence = session.incidence.as_ref().unwrap();
+        let compact_pairs = incidence.indexed_matching_graph().unwrap().match_pairs();
+        let compact_source = compact_pairs
+            .into_iter()
+            .map(canonical)
+            .find_map(|(attribute, row)| (attribute == 0).then_some(row))
+            .unwrap();
+        let first_source = compact_source - 2;
+        let first = session.next_expanded_plan(vec![]).unwrap();
+        assert_eq!(first, expected(first_source, 3 - first_source));
+        assert_eq!(
+            session.next_expanded_plan(vec![(2, first_source)]),
+            Some(expected(3 - first_source, first_source))
+        );
     }
 }

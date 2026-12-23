@@ -8,13 +8,21 @@ from bilt.core._structural_analysis._causalization_block_solver._expand_structur
     StructuralExpansion,
 )
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._producer_hints import infer_producers
+from bilt.core._structural_analysis._causalization_block_solver._producer_hints import _infer_producers
 from bilt.core._sub_system import SubSystemConstituent
 
 
 def _inferred_constraints(expansion: StructuralExpansion) -> dict[str, ExpandedConstraint]:
-    forward = infer_producers(expansion)
+    expansion.complete()
+    forward = expansion._native.forward_producers()  # noqa: SLF001 - inspect source IDs from symbolic inference
     assert forward is not None
+
+    def advance(accepted: list[tuple[str, int]] | None) -> tuple[list[str], list[int]]:
+        if accepted is not None:
+            forward.accept(accepted)
+        return forward.propagate()
+
+    _infer_producers(expansion, advance)
     assignments = forward.assignments()
     rows = expansion.constraints([row for _, row in assignments])
     return {name: constraint for (name, _), constraint in zip(assignments, rows, strict=True)}

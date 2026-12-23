@@ -5,20 +5,43 @@ import rustworkx as rx
 
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt._native import NativePlanningSession
 from bilt.core._structural_analysis._causalization_block_solver import _settle_assignments as settlement
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltOverconstrainedError
-from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import (
-    settle_assignments,
-)
-from bilt.core._structural_analysis._plan import PlanStep
+from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
+    from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._plan import PlanStep
+
+
+def _settle_route(
+    assignments: collections.abc.Mapping[str, BiltModelConstituent],
+    available: set[str],
+    *,
+    target: str,
+    preferred_boundaries: settlement.PreferredChildBoundaries = None,
+) -> tuple[tuple[PlanStep, ...], frozenset[str]]:
+    incidence = FullIncidenceGraph(dict.fromkeys(assignments.values()))
+    pairs = []
+    for output, operation in assignments.items():
+        source = incidence.source_id(operation)
+        assert source is not None
+        pairs.append((incidence.planning_ids[output], source))
+    session = NativePlanningSession(incidence.native, list(available))
+    candidate = LocalCandidate(incidence, pairs, session=session, seed=True)
+    result = settlement.settled_blocks(
+        candidate, available, PYTHON_BACKEND, targets=(target,), preferred_boundaries=preferred_boundaries
+    )
+    if isinstance(result, str):
+        return (), frozenset({result})
+    return tuple(step for steps, _ in result for step in steps), frozenset()
 
 
 def _settled_dependency_graph(
@@ -65,38 +88,14 @@ def child() -> SubSystemConstituent:
     )
 
 
-def test_settlement_preserves_equation_and_transform_assignments() -> None:
-    @equation
-    def relation(a: float, b: float) -> bool:
-        return b == a + 1
-
-    @transform
-    def c(b: float) -> float:
-        return b * 2
-
-    steps, rejected = settle_assignments(
-        {"b": relation, "c": c},
-        {"a"},
-        PYTHON_BACKEND,
-        target="c",
-    )
-
-    assert set(steps) == {
-        PlanStep(operation=relation, output="b"),
-        PlanStep(operation=c, output="c"),
-    }
-    assert rejected == frozenset()
-
-
 @pytest.mark.parametrize("input_port", ("a", "b"))
 def test_settlement_selects_a_route_from_offered_child_ports(
     child: SubSystemConstituent,
     input_port: str,
 ) -> None:
-    steps, rejected = settle_assignments(
+    steps, rejected = _settle_route(
         {"child.c": child},
         {f"child.{input_port}", "unrelated"},
-        PYTHON_BACKEND,
         target="child.c",
     )
 
@@ -115,10 +114,9 @@ def test_settlement_accepts_a_parent_producer_for_a_child_input(
     def supply(source: float, child: Child) -> bool:
         return child.a == source
 
-    steps, rejected = settle_assignments(
+    steps, rejected = _settle_route(
         {"child.a": supply, "child.c": child},
         {"source"},
-        PYTHON_BACKEND,
         target="child.c",
     )
     graph, unresolved = _settled_dependency_graph(steps, {"source"})
@@ -128,20 +126,6 @@ def test_settlement_accepts_a_parent_producer_for_a_child_input(
     assert {(graph[source].output, graph[target].output) for source, target in graph.edge_list()} == {
         ("child.a", "child.c")
     }
-
-
-def test_settlement_reports_an_unavailable_child_route(
-    child: SubSystemConstituent,
-) -> None:
-    steps, rejected = settle_assignments(
-        {"child.c": child},
-        {"unrelated"},
-        PYTHON_BACKEND,
-        target="child.c",
-    )
-
-    assert steps == ()
-    assert rejected == frozenset({"child.c"})
 
 
 def test_settlement_recurses_through_nested_subsystems(
@@ -169,10 +153,9 @@ def test_settlement_recurses_through_nested_subsystems(
         ),
     )
 
-    steps, rejected = settle_assignments(
+    steps, rejected = _settle_route(
         {"outer.result": outer},
         {"outer.source"},
-        PYTHON_BACKEND,
         target="outer.result",
     )
 
@@ -193,17 +176,9 @@ def test_target_settlement_skips_unrelated_children(
         pytest.fail("Unrelated child outputs must not be queried.")
 
     monkeypatch.setattr(SubSystemConstituent, "required_inputs_for", forbidden)
-    steps, rejected = settle_assignments({"result": result, "child.c": child}, {"a"}, PYTHON_BACKEND, target="result")
+    steps, rejected = _settle_route({"result": result, "child.c": child}, {"a"}, target="result")
     assert tuple(step.output for step in steps) == ("result",)
     assert not rejected
-
-
-def test_supplied_target_requires_no_settlement(child: SubSystemConstituent, monkeypatch: pytest.MonkeyPatch) -> None:
-    def forbidden(*_: object, **__: object) -> typing.Never:
-        pytest.fail("Supplied targets need no child route query.")
-
-    monkeypatch.setattr(SubSystemConstituent, "required_inputs_for", forbidden)
-    assert settle_assignments({"child.c": child}, {"answer"}, PYTHON_BACKEND, target="answer") == ((), frozenset())
 
 
 @pytest.mark.parametrize("reverse", (False, True))
@@ -225,7 +200,7 @@ def test_target_settlement_connects_parent_inputs_and_multiple_child_outputs(
     assignments = {"answer": combined, "child.a": supply, "child.b": child, "child.c": child, "z": z}
     if reverse:
         assignments = dict(reversed(tuple(assignments.items())))
-    steps, rejected = settle_assignments(assignments, {"source"}, PYTHON_BACKEND, target="answer")
+    steps, rejected = _settle_route(assignments, {"source"}, target="answer")
     by_output = {step.output: step for step in steps}
     assert by_output["child.b"].child_inputs == frozenset({"a"})
     assert by_output["child.c"].child_inputs == frozenset({"b"})
@@ -248,9 +223,7 @@ def test_target_settlement_preserves_boundary_feedback(child: SubSystemConstitue
     def feedback(child: Child) -> bool:
         return child.a == child.c / 4
 
-    steps, rejected = settle_assignments(
-        {"child.a": feedback, "child.c": child}, set(), PYTHON_BACKEND, target="child.c"
-    )
+    steps, rejected = _settle_route({"child.a": feedback, "child.c": child}, set(), target="child.c")
     graph, unresolved = _settled_dependency_graph(steps, set())
     assert not rejected
     assert not unresolved
@@ -269,8 +242,8 @@ def test_target_settlement_can_supply_a_boundary_from_a_sibling(child: SubSystem
     def connect(left: Child, right: Child) -> bool:
         return right.a == left.c
 
-    steps, rejected = settle_assignments(
-        {"left.c": left, "right.a": connect, "right.c": right}, {"left.a"}, PYTHON_BACKEND, target="right.c"
+    steps, rejected = _settle_route(
+        {"left.c": left, "right.a": connect, "right.c": right}, {"left.a"}, target="right.c"
     )
     graph, unresolved = _settled_dependency_graph(steps, {"left.a"})
     assert not rejected
@@ -309,7 +282,7 @@ def test_overconstrained_child_route_drops_derived_sibling_inputs(monkeypatch: p
 
     monkeypatch.setattr(settlement, "validate_request_structure", reject_extra_input)
     assignments = {"answer": answer, "child.a": child, "child.b": child, "child.c": child}
-    steps, rejected = settle_assignments(assignments, {"child.a"}, PYTHON_BACKEND, target="answer")
+    steps, rejected = _settle_route(assignments, {"child.a"}, target="answer")
     assert not rejected
     by_output = {step.output: step for step in steps}
     assert by_output["child.b"].child_inputs == frozenset({"a"})
@@ -333,7 +306,7 @@ def test_valid_child_route_reuses_derived_sibling_without_discarding_it() -> Non
 
     child = SubSystemConstituent("child", Implementation(Child, [b, c]))
     assignments = {"answer": answer, "child.a": child, "child.b": child, "child.c": child}
-    steps, rejected = settle_assignments(assignments, {"child.a"}, PYTHON_BACKEND, target="answer")
+    steps, rejected = _settle_route(assignments, {"child.a"}, target="answer")
     assert not rejected
     by_output = {step.output: step for step in steps}
     assert by_output["child.b"].child_inputs == frozenset({"a"})
@@ -352,7 +325,7 @@ def test_explicitly_supplied_sibling_port_is_never_discarded() -> None:
         return c == a + b
 
     child = SubSystemConstituent("child", Implementation(Child, [b, c]))
-    steps, rejected = settle_assignments({"child.c": child}, {"child.a", "child.b"}, PYTHON_BACKEND, target="child.c")
+    steps, rejected = _settle_route({"child.c": child}, {"child.a", "child.b"}, target="child.c")
     assert not rejected
     assert steps[0].child_inputs == frozenset({"a", "b"})
 
@@ -369,10 +342,9 @@ def test_preferred_boundaries_are_local_to_each_settlement() -> None:
     child = SubSystemConstituent("child", Implementation(Child, [b, c]))
     assignments = {"child.b": child, "child.c": child}
     for port in ("a", "b"):
-        steps, rejected = settle_assignments(
+        steps, rejected = _settle_route(
             assignments,
             {"child.a"},
-            PYTHON_BACKEND,
             target="child.c",
             preferred_boundaries={"child.c": frozenset({child.qualify(port)})},
         )

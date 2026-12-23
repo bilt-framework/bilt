@@ -36,7 +36,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
     from bilt import Implementation
-    from bilt._native import NativePlanningSession, NativeTargetSettlement
+    from bilt._native import NativePlanningSession
     from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
 
 
@@ -221,7 +221,7 @@ def _counted_native_resolution[Result](
     label = "dependency_resolution_entries"
 
     @functools.wraps(function)
-    def call(engine: NativeTargetSettlement | NativePlanningSession, *args: object, **kwargs: object) -> Result:
+    def call(engine: NativePlanningSession, *args: object, **kwargs: object) -> Result:
         before = engine.resolution_entries()
         result = function(engine, *args, **kwargs)
         counts[label] += engine.resolution_entries() - before
@@ -239,13 +239,6 @@ def _patch_settlement_counters(stack: ExitStack, counts: Counter[str]) -> None:
         stack.enter_context(
             patch.object(scc_settlement, name, _counted_native_resolution(counts, function, lambda result: result[0]))
         )
-    stack.enter_context(
-        patch.object(
-            scc_settlement,
-            "next_settlement_action",
-            _counted_native_resolution(counts, scc_settlement.next_settlement_action, lambda result: result),
-        )
-    )
 
 
 def _counted_expanded_plan(counts: Counter[str]) -> Callable[..., object]:

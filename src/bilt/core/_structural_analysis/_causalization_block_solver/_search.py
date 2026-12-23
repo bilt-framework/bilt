@@ -11,17 +11,10 @@ from bilt.core._structural_analysis._causalization_block_solver._matching import
 if typing.TYPE_CHECKING:
     import collections.abc
 
-    from bilt._native import (
-        NativeForwardProducers,
-        NativeLocalCandidateSearch,
-        NativePlanningSession,
-        NativeStructuralExpansion,
-    )
+    from bilt._native import NativePlanningSession
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._structural_analysis._plan import PlanStep
     from bilt.core._structural_analysis._realize import RealizationFailure
-
-type MatchingPreferences = tuple[NativeStructuralExpansion, NativeForwardProducers]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,27 +30,21 @@ def start_local_search(
     incidence: FullIncidenceGraph,
     available: collections.abc.Set[str],
     output: str | None,
-    preferences: MatchingPreferences | SessionCandidates | None = None,
-) -> NativeLocalCandidateSearch | SessionCandidates | None:
+    preferences: SessionCandidates,
+) -> SessionCandidates | None:
     ranks = incidence.planning_ids
     target = None
     if output is not None and output not in available:
         target = ranks.get(output)
         if target is None:
             return None
-    if isinstance(preferences, SessionCandidates):
-        preferences.session.start_local_search(target, preferences.preferred)
-        return preferences
-    return incidence.native.local_candidate_search(
-        [ranks[name] for name in available if name in ranks],
-        target,
-        preferences,
-    )
+    preferences.session.start_local_search(target, preferences.preferred)
+    return preferences
 
 
 def candidate_assignments(
     incidence: FullIncidenceGraph,
-    session: NativeLocalCandidateSearch | SessionCandidates | None,
+    session: SessionCandidates | None,
     failures: collections.abc.Mapping[PlanStep, RealizationFailure],
 ) -> collections.abc.Iterator[LocalCandidate]:
     """Realisation failures use canonical source IDs; candidates use original rows."""
@@ -78,7 +65,4 @@ def candidate_assignments(
         matching = _candidate_search.next_matching(session, rejected)
         if matching is None:
             return
-        if isinstance(session, SessionCandidates):
-            yield LocalCandidate(incidence, matching, session=session.session, preferred=session.preferred)
-        else:
-            yield LocalCandidate(incidence, matching)
+        yield LocalCandidate(incidence, matching, session=session.session, preferred=session.preferred)

@@ -29,7 +29,6 @@ class ValidatedStructure:
     """The full validated scope and its well-determined execution-preflight region."""
 
     expansion: StructuralExpansion
-    available: frozenset[str]
     session: NativePlanningSession
 
     @cached_property
@@ -117,7 +116,7 @@ def validate_request_structure(
     elif under:
         detail = BiltUnderconstrainedError(f"Underconstrained problem involving attributes: {', '.join(under)}.")
     else:
-        return ValidatedStructure(expansion, expansion.available, session)
+        return ValidatedStructure(expansion, session)
 
     message = f"Cannot compute {output} from available inputs {sorted(available)}. {detail}"
     raise type(detail)(message) from detail

@@ -1,6 +1,6 @@
 """Infer structural producer directions and project preferred child input boundaries."""
 
-__all__ = ["infer_producers", "infer_session_producers", "preferred_child_boundaries"]
+__all__ = ["infer_session_producers", "preferred_child_boundaries"]
 
 import typing
 from functools import partial
@@ -15,7 +15,7 @@ from bilt.core._structural_analysis._qualified_block import QualifiedBlock, Qual
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativePlanningSession
+    from bilt._native import NativePlanningSession
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
         ExpandedConstraint,
         StructuralExpansion,
@@ -23,23 +23,6 @@ if typing.TYPE_CHECKING:
 
 
 _MIN_COUPLED_ROWS = 2
-
-
-def infer_producers(
-    expansion: StructuralExpansion,
-    incidence: NativeExpandedIncidence | None = None,
-) -> NativeForwardProducers | None:
-    """Infer producer directions while retaining the assignments in Rust."""
-    forward = expansion.forward_producers() if incidence is None else incidence.forward_producers()
-    if forward is not None:
-
-        def advance(accepted: list[tuple[str, int]] | None) -> tuple[list[str], list[int]]:
-            if accepted is not None:
-                forward.accept(accepted)
-            return forward.propagate()
-
-        _infer_producers(expansion, advance)
-    return forward
 
 
 def infer_session_producers(

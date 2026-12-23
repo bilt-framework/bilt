@@ -47,7 +47,6 @@ struct Frame {
     cycle_visits: usize,
 }
 
-#[pyclass(module = "bilt._native")]
 pub(crate) struct NativeTargetSettlement {
     rows: Vec<Option<Row>>,
     available: HashSet<usize>,
@@ -59,6 +58,7 @@ pub(crate) struct NativeTargetSettlement {
     defer_child_boundary: bool,
     resolution_budget: Option<usize>,
     established: HashSet<usize>,
+    #[cfg(test)]
     requested: HashSet<usize>,
     active: HashSet<usize>,
     stalled_at: HashMap<usize, usize>,
@@ -69,10 +69,7 @@ pub(crate) struct NativeTargetSettlement {
     resolution_entries: usize,
 }
 
-#[pymethods]
 impl NativeTargetSettlement {
-    #[new]
-    #[pyo3(signature = (rows, available, targets, preferred, defer_child_boundary=false, resolution_budget=None))]
     pub(super) fn new(
         rows: Vec<Option<Row>>,
         available: Vec<usize>,
@@ -124,6 +121,7 @@ impl NativeTargetSettlement {
             defer_child_boundary,
             resolution_budget,
             established: available,
+            #[cfg(test)]
             requested: HashSet::new(),
             active: HashSet::new(),
             stalled_at: HashMap::new(),
@@ -183,6 +181,7 @@ impl NativeTargetSettlement {
                         self.stack.pop();
                         continue;
                     }
+                    #[cfg(test)]
                     self.requested.insert(output);
                     let Some((operation, dependencies, ports, is_child)) =
                         self.rows[output].as_ref().cloned()
@@ -432,6 +431,7 @@ impl NativeTargetSettlement {
         Ok(())
     }
 
+    #[cfg(test)]
     fn results(&self) -> (Vec<SettledStep>, Vec<usize>) {
         let mut steps: Vec<_> = self.steps.values().cloned().collect();
         steps.sort_unstable_by_key(|step| step.0);

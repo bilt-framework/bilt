@@ -22,11 +22,10 @@ pub(super) enum RowDirection {
 }
 
 #[pyclass(module = "bilt._native")]
-#[derive(Clone)]
 pub(crate) struct NativeExpandedIncidence {
     pub(super) attributes: Arc<[String]>,
     pub(super) rows: Arc<[ExpandedIncidenceRow]>,
-    partition: Arc<Partition>,
+    partition: Partition,
 }
 
 impl NativeExpandedIncidence {
@@ -38,7 +37,7 @@ impl NativeExpandedIncidence {
         Self {
             attributes: attributes.into(),
             rows: rows.into(),
-            partition: Arc::new(partition),
+            partition,
         }
     }
 
@@ -129,7 +128,7 @@ impl NativeExpandedIncidence {
     }
 
     fn partition(&self) -> Partition {
-        (*self.partition).clone()
+        self.partition.clone()
     }
 
     /// Report overconstrained source offsets or underconstrained attribute
@@ -139,7 +138,7 @@ impl NativeExpandedIncidence {
             .attributes
             .binary_search_by(|name| name.as_str().cmp(target))
             .map_err(|_| PyValueError::new_err(format!("Unknown expansion target '{target}'.")))?;
-        let (under, _, over) = self.partition.as_ref();
+        let (under, _, over) = &self.partition;
         let attribute_count = self.attributes.len();
         if !over.is_empty() {
             let rows = &over[over.partition_point(|&id| id < attribute_count)..];
@@ -206,18 +205,6 @@ impl NativeExpandedIncidence {
             Arc::clone(&self.rows),
             pending,
         )
-    }
-
-    /// Compact the well-determined region, preserving attribute and source
-    /// order and the previous candidate edge insertion order.
-    pub(super) fn matching_graph(&self) -> PyResult<(NativeMatchingGraph, Vec<String>)> {
-        let names = self
-            .well_determined()
-            .0
-            .iter()
-            .map(|&attribute| self.attributes[attribute].clone())
-            .collect();
-        Ok((self.indexed_matching_graph()?, names))
     }
 }
 
