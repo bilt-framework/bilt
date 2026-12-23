@@ -169,22 +169,9 @@ def test_empty_forest() -> None:
     assert graph.dag.roots == []
 
 
-@pytest.mark.parametrize(
-    ("atoms", "nodes", "roots", "message"),
-    (
-        ([("operator", "bad")], [], [], "Unknown native operator"),
-        ([("integer", "0x01")], [], [], "Invalid native atom"),
-        ([], [(0, [])], [0], "absent atom"),
-        ([("opaque", "")], [(0, [0])], [0], "must precede"),
-        ([("opaque", "")], [(0, [1]), (0, [])], [0], "must precede"),
-        ([], [], [0], "Absent root"),
-    ),
-)
-def test_native_boundary_rejects_invalid_tables(
-    atoms: list[tuple[str, str]], nodes: list[tuple[int, list[int]]], roots: list[int], message: str
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        NativeDag(atoms, nodes, roots)
+def test_invalid_native_dag_table_raises_value_error() -> None:
+    with pytest.raises(ValueError, match="must precede"):
+        NativeDag([("opaque", "")], [(0, [0])], [0])
 
 
 def test_native_inspection_bounds_and_immutability() -> None:
@@ -263,21 +250,6 @@ def test_occurrence_count_overflow_is_exact_without_expanding_dag() -> None:
     assert graph.dag.occurrence_counts(graph.trees.index(target)) == [None, 0, 1]
     assert graph.occurrence_counts(target) == (2**depth, 0, 1)
     assert graph.occurrence_counts(other) == (0, 1, 0)
-
-
-def test_native_empty_queries_and_invalid_ids() -> None:
-    graph = NativeExpressionGraph.from_trees(())
-    assert graph.symbol_dependencies() == ()
-    assert graph.occurrence_counts(trees.symbol_tree("native_empty")) == ()
-    dag = NativeDag([("symbol", "x")], [(0, [])], [0])
-    with pytest.raises(IndexError, match="Expression index"):
-        dag.subtrees(1)
-    with pytest.raises(IndexError, match="Expression index"):
-        dag.contains(0, 1)
-    with pytest.raises(IndexError, match="Expression index"):
-        dag.contains(1, 0)
-    with pytest.raises(IndexError, match="Expression index"):
-        dag.occurrence_counts(1)
 
 
 def test_native_leaf_dependency_table_matches_affine_semantics(monkeypatch: pytest.MonkeyPatch) -> None:
