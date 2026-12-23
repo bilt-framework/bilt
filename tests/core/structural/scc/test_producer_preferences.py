@@ -5,6 +5,7 @@ import pytest
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt._native import NativeMatchingGraph
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
@@ -31,9 +32,9 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import Backend, BackendCallable
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers
+    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativeLocalCandidateSearch
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
+    from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate, MatchingGraph
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.core._structural_analysis._realize import RealizationFailure
@@ -162,6 +163,10 @@ def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reve
     assert assignments["outlet"] is discharge
 
 
+def _refuse_graph_payloads(*_: object, **__: object) -> typing.Never:
+    pytest.fail("Local candidate search must not export the matching graph payloads.")
+
+
 @pytest.mark.parametrize("depth", (1, 2, 3))
 @pytest.mark.parametrize("output", ("inlet", "outlet"))
 def test_nested_series_uses_first_candidates_in_each_query(
@@ -173,12 +178,11 @@ def test_nested_series_uses_first_candidates_in_each_query(
     original = search.candidate_assignments
 
     def first_only(
-        graph: MatchingGraph,
+        incidence: FullIncidenceGraph,
+        session: NativeLocalCandidateSearch | None,
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
-        *,
-        output: str | None,
-    ) -> collections.abc.Iterator[collections.abc.Mapping[str, BiltModelConstituent]]:
-        candidates = original(graph, failures, output=output)
+    ) -> collections.abc.Iterator[LocalCandidate]:
+        candidates = original(incidence, session, failures)
         first = next(candidates, None)
         if first is not None:
             yield first
@@ -186,6 +190,7 @@ def test_nested_series_uses_first_candidates_in_each_query(
         raise AssertionError(msg)
 
     monkeypatch.setattr(search, "candidate_assignments", first_only)
+    monkeypatch.setattr(NativeMatchingGraph, "payloads", _refuse_graph_payloads)
     implementation = _nested(depth)
     values = {"heat": 12_000.0, "flow": 2.0, "capacity": 4_000.0}
     values["inlet" if output == "outlet" else "outlet"] = 10.0 if output == "outlet" else 11.5
@@ -317,12 +322,13 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
 
     incidence = _nested(1).structural_analysis().incidence
     available = {"inlet", "heat", "flow", "capacity"}
-    graph = matching.build_matching_graph(incidence, available)
     expansion = StructuralExpansion(incidence, available, "outlet")
     expansion.complete()
-    expansion.prefer_producers(graph.native, infer_producers(expansion))
+    forward = infer_producers(expansion)
+    assert forward is not None
+    session = search.start_local_search(incidence, available, "outlet", expansion.matching_preferences(forward))
     failures: dict[PlanStep, RealizationFailure] = {}
-    candidates = search.candidate_assignments(graph, failures, output="outlet")
+    candidates = search.candidate_assignments(incidence, session, failures)
     preferred = dict(next(candidates))
     assert preferred["right.inlet"] is connection
     failed = PlanStep(operation=connection, output="right.inlet")

@@ -21,10 +21,7 @@ from bilt.core._structural_analysis._causalization_block_solver._expanded_search
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
     FullIncidenceGraph,
 )
-from bilt.core._structural_analysis._causalization_block_solver._matching import (
-    LocalCandidate,
-    build_matching_graph,
-)
+from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
     infer_producers,
     preferred_child_boundaries,
@@ -59,7 +56,7 @@ if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCase
     from bilt.core._evaluation_request import EvaluationRequest
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._matching import MatchingGraph
+    from bilt.core._structural_analysis._causalization_block_solver._search import MatchingPreferences
     from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
     from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.symbolic._domains import Domain
@@ -205,9 +202,10 @@ class CausalizationStructuralAnalyzer:
         producers, boundaries = preferred_child_boundaries(structure.expansion, structure.incidence, request.output)
         if not boundaries:
             return None
-        graph = build_matching_graph(self.full_incidence_graph, available)
-        structure.expansion.prefer_producers(graph.native, producers)
-        assignments = next(search.candidate_assignments(graph, self._failures, output=request.output), None)
+        incidence = self.full_incidence_graph
+        preferences = structure.expansion.matching_preferences(producers)
+        session = search.start_local_search(incidence, available, request.output, preferences)
+        assignments = next(search.candidate_assignments(incidence, session, self._failures), None)
         if assignments is None:
             return None
         try:
@@ -266,11 +264,10 @@ class CausalizationStructuralAnalyzer:
             ):
                 yield assignments
 
-        graph = build_matching_graph(self.full_incidence_graph, available)
-        self._prefer_child_producers(graph, available, request.output, structure)
-        yield from search.candidate_assignments(
-            graph, self._failures, output=None if request.output in available else request.output
-        )
+        incidence = self.full_incidence_graph
+        preferences = self._child_producer_preferences(available, request.output, structure)
+        session = search.start_local_search(incidence, available, request.output, preferences)
+        yield from search.candidate_assignments(incidence, session, self._failures)
 
     def analyse_many(self, request: EvaluationRequest, outputs: tuple[str, ...]) -> BackendCase:
         """Choose one matching and realise the union of target dependencies.
@@ -293,13 +290,14 @@ class CausalizationStructuralAnalyzer:
                     msg = f"Multi-output planning cannot jointly plan the coupled target {target!r}."
                     raise BiltExecutionPlanError(msg)
 
-            graph = build_matching_graph(self.full_incidence_graph, available)
-            self._prefer_child_producers(graph, available, targets[0])
+            incidence = self.full_incidence_graph
+            preferences = self._child_producer_preferences(available, targets[0])
+            session = search.start_local_search(incidence, available, None, preferences)
             block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
             last_error: Exception | None = None
             # Bound candidate exploration; the existing single-output route
             # remains the correctness-preserving fallback for unsupported sets.
-            for index, assignments in enumerate(search.candidate_assignments(graph, self._failures, output=None)):
+            for index, assignments in enumerate(search.candidate_assignments(incidence, session, self._failures)):
                 if index >= 24:  # noqa: PLR2004 - bound joint matching search
                     break
                 try:
@@ -376,13 +374,12 @@ class CausalizationStructuralAnalyzer:
 
     def _required_inputs_for_target(self, available: set[str], output: str) -> frozenset[str] | None:
         """Search for route inputs without realising operations."""
-        graph = build_matching_graph(self.full_incidence_graph, available)
-        self._prefer_child_producers(graph, available, output)
+        incidence = self.full_incidence_graph
+        preferences = self._child_producer_preferences(available, output)
+        session = search.start_local_search(incidence, available, output, preferences)
         needs_expanded = False
 
-        for assignments in search.candidate_assignments(
-            graph, self._failures, output=None if output in available else output
-        ):
+        for assignments in search.candidate_assignments(incidence, session, self._failures):
             try:
                 blocks = planning.plan_blocks(assignments, available, output, backend=self.backend)
             except BiltAnalysisError as error:
@@ -421,24 +418,23 @@ class CausalizationStructuralAnalyzer:
             return required_inputs_expanded(structure, output)
         return None
 
-    def _prefer_child_producers(
+    def _child_producer_preferences(
         self,
-        graph: MatchingGraph,
         available: set[str],
         output: str,
         structure: ValidatedStructure | None = None,
-    ) -> None:
+    ) -> MatchingPreferences | None:
         """Reuse validated structure; avoid expanding lightweight route queries."""
         if output in available:
-            return
+            return None
         child_count = sum(
             isinstance(constituent, SubSystemConstituent) for constituent in self.full_incidence_graph.constituents
         )
         if child_count == 0:
-            return
+            return None
         if structure is None:
             if child_count == 1:
-                return
+                return None
             try:
                 expansion = StructuralExpansion(self.full_incidence_graph, available, output)
                 expansion.complete()
@@ -446,8 +442,8 @@ class CausalizationStructuralAnalyzer:
             except BiltAnalysisError:
                 # Route queries are not definitive validation. A failed hint
                 # must leave their existing execution search available.
-                return
+                return None
         else:
             expansion = structure.expansion
             producers = infer_producers(expansion, structure.incidence)
-        expansion.prefer_producers(graph.native, producers)
+        return None if producers is None else expansion.matching_preferences(producers)

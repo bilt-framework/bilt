@@ -5,12 +5,12 @@ __all__ = ["MatchingGraph", "build_matching_graph", "find_matching"]
 import typing
 from collections.abc import Mapping
 
-from bilt._native import NativeMatchingGraph
 from bilt.core._structural_analysis._plan import PlanStep
 
 if typing.TYPE_CHECKING:
     import collections.abc
 
+    from bilt._native import NativeMatchingGraph
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import ExpandedConstraint
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
@@ -45,15 +45,9 @@ class MatchingGraph:
         self,
         native: NativeMatchingGraph,
         payloads: dict[int, Payload],
-        incidence: FullIncidenceGraph | None = None,
     ) -> None:
         self.native = native
         self._payloads = payloads
-        self.incidence = incidence
-
-    @classmethod
-    def from_table(cls, payloads: list[Payload], edges: list[tuple[int, int, int]]) -> MatchingGraph:
-        return cls(NativeMatchingGraph(len(payloads), edges), dict(enumerate(payloads)))
 
     def __getitem__(self, node: int) -> Payload:
         return self._payloads[node]
@@ -74,7 +68,7 @@ class MatchingGraph:
         return self.native.degree(node)
 
     def copy(self) -> MatchingGraph:
-        return MatchingGraph(self.native.copy(), self._payloads, self.incidence)
+        return MatchingGraph(self.native.copy(), self._payloads)
 
     def remove_edge(self, first: int, second: int) -> None:
         self.native.remove_edges([(first, second)])
@@ -102,7 +96,7 @@ def build_matching_graph(
             if output is None
             else PlanStep(operation=incidence.constituent(source), output=incidence.attribute(output))
         )
-    return MatchingGraph(native, payloads, incidence)
+    return MatchingGraph(native, payloads)
 
 
 def find_matching(graph: MatchingGraph) -> dict[str, BiltModelConstituent]:

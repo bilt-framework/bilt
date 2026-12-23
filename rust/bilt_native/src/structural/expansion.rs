@@ -265,7 +265,11 @@ impl NativeStructuralExpansion {
 
     /// Boost the local source row or the immediate child instance that owns
     /// each selected producer. Deeper ports without a root candidate are ignored.
-    fn prefer_producers(&self, forward: &NativeForwardProducers, graph: &mut NativeMatchingGraph) {
+    pub(super) fn prefer_producers(
+        &self,
+        forward: &NativeForwardProducers,
+        graph: &mut NativeMatchingGraph,
+    ) {
         let root = &self.contexts[0].topology;
         let hints = forward.producer_rows().filter_map(|(name, offset)| {
             let row = self.rows.get(offset)?;
@@ -328,6 +332,10 @@ impl NativeStructuralExpansion {
 }
 
 impl NativeStructuralExpansion {
+    pub(super) fn has_root(&self, topology: &Arc<Incidence>) -> bool {
+        Arc::ptr_eq(&self.contexts[0].topology, topology)
+    }
+
     fn producer(&self, forward: &NativeForwardProducers, port: &str) -> Option<&ExpandedRow> {
         self.rows.get(forward.producer_row(port)?)
     }

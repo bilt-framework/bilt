@@ -36,7 +36,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Callable
 
     from bilt import Implementation
-    from bilt._native import NativeCandidateSearch, NativeTargetSettlement
+    from bilt._native import NativeCandidateSearch, NativeLocalCandidateSearch, NativeTargetSettlement
 
 
 @dataclasses.dataclass(frozen=True)
@@ -197,12 +197,16 @@ def _counted_operation(
 
 def _counted_matching(
     counts: Counter[str], budget: int | None
-) -> Callable[[NativeCandidateSearch, list[tuple[int, int]]], list[tuple[int, int]] | None]:
+) -> Callable[
+    [NativeCandidateSearch | NativeLocalCandidateSearch, list[tuple[int, int]]], list[tuple[int, int]] | None
+]:
     original = scc_search.next_matching
     label = "execution_matching_calls"
 
     @functools.wraps(original)
-    def call(search: NativeCandidateSearch, failed: list[tuple[int, int]]) -> list[tuple[int, int]] | None:
+    def call(
+        search: NativeCandidateSearch | NativeLocalCandidateSearch, failed: list[tuple[int, int]]
+    ) -> list[tuple[int, int]] | None:
         result = original(search, failed)
         if result is not None:
             if budget is not None and counts[label] >= budget:

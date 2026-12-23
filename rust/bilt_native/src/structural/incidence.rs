@@ -5,6 +5,7 @@
 use super::candidates::NativeMatchingGraph;
 use super::matching::decompose_incidence;
 use super::settlement::{NativeTargetSettlement, Row as SettlementRow};
+use super::{NativeForwardProducers, NativeLocalCandidateSearch, NativeStructuralExpansion};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::{BTreeMap, HashMap};
@@ -45,7 +46,7 @@ pub(super) struct Incidence {
     attribute_rows: Vec<Option<Vec<usize>>>,
     attribute_ranks: Vec<Option<usize>>,
     row_indices: Vec<Option<usize>>,
-    attribute_count: usize,
+    attribute_nodes: Vec<usize>,
     named_nodes: Option<NamedNodes>,
     attribute_ids: HashMap<String, usize>,
     child_rows: HashMap<String, usize>,
@@ -60,10 +61,9 @@ impl Incidence {
         if attributes.len().checked_add(specs.len()) != Some(node_count) {
             return Err("Incidence node count does not match attribute and row tables.");
         }
-        let attribute_count = attributes.len();
         let mut attribute_rows = vec![None; node_count];
         let mut attribute_ranks = vec![None; node_count];
-        for (rank, id) in attributes.into_iter().enumerate() {
+        for (rank, &id) in attributes.iter().enumerate() {
             let entry = attribute_rows
                 .get_mut(id)
                 .ok_or("Invalid incidence attribute ID.")?;
@@ -120,7 +120,7 @@ impl Incidence {
             attribute_rows,
             attribute_ranks,
             row_indices,
-            attribute_count,
+            attribute_nodes: attributes,
             named_nodes: None,
             attribute_ids: HashMap::new(),
             child_rows: HashMap::new(),
@@ -154,7 +154,7 @@ impl Incidence {
             .filter(|(node, _)| self.attribute_ranks[*node].is_some())
             .map(|(node, (name, _))| (name.clone(), node))
             .collect();
-        if attribute_ids.len() != self.attribute_count {
+        if attribute_ids.len() != self.attribute_nodes.len() {
             return Err("Incidence attribute names must be unique.");
         }
         self.attribute_ids = attribute_ids;
@@ -178,6 +178,15 @@ impl Incidence {
         Some((name, *source))
     }
 
+    pub(super) fn attribute_node(&self, rank: usize) -> Option<usize> {
+        self.attribute_nodes.get(rank).copied()
+    }
+
+    pub(super) fn source_id(&self, node: usize) -> Option<usize> {
+        self.row_indices.get(node).copied().flatten()?;
+        Some(self.named_source(node).map_or(node, |(_, source)| source))
+    }
+
     pub(super) fn child_instance_id(&self, name: &str) -> Option<usize> {
         self.child_rows.get(name).copied()
     }
@@ -196,7 +205,7 @@ impl Incidence {
         &self.rows[self.row_indices[node].expect("scope contains only known rows")]
     }
 
-    fn rank_pair(
+    pub(super) fn rank_pair(
         &self,
         graph: &NativeMatchingGraph,
         first: usize,
@@ -218,7 +227,7 @@ impl Incidence {
         assignments: Vec<(usize, usize)>,
         self_reading: &[usize],
     ) -> Result<Vec<Option<SettlementRow>>, &'static str> {
-        let mut rows = vec![None; self.attribute_count];
+        let mut rows = vec![None; self.attribute_nodes.len()];
         for (output, source) in assignments {
             let index = self
                 .row_indices
@@ -253,7 +262,7 @@ impl Incidence {
         Ok(rows)
     }
 
-    fn contains_attributes(&self, ids: &[usize]) -> bool {
+    pub(super) fn contains_attributes(&self, ids: &[usize]) -> bool {
         ids.iter()
             .all(|&id| self.attribute_rows.get(id).is_some_and(Option::is_some))
     }
@@ -574,21 +583,46 @@ impl NativeIncidence {
         Ok(self.topology.candidates(&supplied, &self_reading))
     }
 
-    fn rank_matching(
+    #[pyo3(signature = (supplied, target, preferences=None))]
+    fn local_candidate_search(
         &self,
-        graph: &NativeMatchingGraph,
-        pairs: Vec<(usize, usize)>,
-    ) -> PyResult<Vec<(usize, usize)>> {
-        pairs
-            .into_iter()
-            .map(|(first, second)| {
-                self.topology
-                    .rank_pair(graph, first, second)
-                    .ok_or_else(|| {
-                        PyValueError::new_err("Matching candidate has invalid local endpoints.")
-                    })
-            })
-            .collect()
+        mut supplied: Vec<usize>,
+        target: Option<usize>,
+        preferences: Option<(
+            PyRef<'_, NativeStructuralExpansion>,
+            PyRef<'_, NativeForwardProducers>,
+        )>,
+    ) -> PyResult<NativeLocalCandidateSearch> {
+        let node = |rank| {
+            self.topology
+                .attribute_node(rank)
+                .ok_or_else(|| PyValueError::new_err("Invalid matching boundary rank."))
+        };
+        for rank in &mut supplied {
+            *rank = node(*rank)?;
+        }
+        let target = target.map(node).transpose()?;
+        let self_reading: Vec<_> = self
+            .topology
+            .rows
+            .iter()
+            .filter(|row| row.reads_output)
+            .map(|row| row.node)
+            .collect();
+        let mut graph = self.topology.candidates(&supplied, &self_reading);
+        if let Some((expansion, forward)) = preferences {
+            if !expansion.has_root(&self.topology) {
+                return Err(PyValueError::new_err(
+                    "Matching preferences belong to a different model.",
+                ));
+            }
+            expansion.prefer_producers(&forward, &mut graph);
+        }
+        Ok(NativeLocalCandidateSearch::new(
+            Arc::clone(&self.topology),
+            graph,
+            target,
+        ))
     }
 
     fn settle_matching(
