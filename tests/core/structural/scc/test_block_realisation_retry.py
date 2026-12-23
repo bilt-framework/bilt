@@ -13,6 +13,7 @@ from bilt import (
     field,
     system,
     tensor,
+    transform,
 )
 from bilt._backend._case import BackendCase
 from bilt._backend._errors import BiltUnsupportedNodeError
@@ -26,7 +27,18 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import B
 from bilt.core._structural_analysis._linear_block import BiltLinearBlockError
 from bilt.core._structural_analysis._linear_domains import equation_domain_hints
 from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
+from bilt.core._structural_analysis._qualified_block import (
+    QualifiedBlock,
+    QualifiedEquation,
+    QualifiedPlan,
+    QualifiedStep,
+)
 from bilt.core._structural_analysis._realize import BlockRealizationFailure, BlockRealizationKey, realize_plan
+from bilt.core._structural_analysis._realize_qualified import (
+    QualifiedFailureKey,
+    QualifiedRealizationFailure,
+    realize_qualified_plan,
+)
 from bilt.core._tensors._errors import BiltSymbolicLoweringError, BiltTensorDomainError
 from bilt.symbolic._axes import Axis
 from bilt.symbolic._domains import Domain
@@ -140,6 +152,57 @@ def test_duplicate_block_attempts_reuse_rejection_but_other_matchings_remain_ava
     expected_attempts = 2
     assert len(attempts) == expected_attempts
     assert PYTHON_BACKEND.chain_case(accepted).callable(p=10.0, q=2.0) == pytest.approx(6.0)
+
+
+def test_qualified_rejection_preserves_formulation_and_reuses_inferred_domains(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @transform
+    def p(raw: float) -> float:
+        return raw * 2
+
+    @transform
+    def answer(x: float, y: float) -> float:
+        return x - y
+
+    path = ("inner",)
+    block = QualifiedBlock(
+        (QualifiedEquation(total, path), QualifiedEquation(difference, path)), ("inner.x", "inner.y")
+    )
+    request = EvaluationRequest(
+        output="inner.answer", input_domains=dict.fromkeys(("inner.raw", "inner.q"), Domain.scalar())
+    )
+    plan = QualifiedPlan(
+        request, (QualifiedStep(p, path, "inner.p"), block, QualifiedStep(answer, path, "inner.answer"))
+    )
+    original = PYTHON_BACKEND.transpile_linear_solve
+    attempts = []
+    error = BiltUnsupportedNodeError("qualified solve refused")
+
+    def compile_solve(function: ast.FunctionDef) -> BackendCallable:
+        attempts.append(function)
+        if len(attempts) == 1:
+            raise error
+        return original(function)
+
+    monkeypatch.setattr(PYTHON_BACKEND, "transpile_linear_solve", compile_solve)
+    failures: dict[QualifiedFailureKey, QualifiedRealizationFailure] = {}
+    with EvaluationContext():
+        rejected = realize_qualified_plan(plan, PYTHON_BACKEND, failures)
+        repeated = realize_qualified_plan(plan, PYTHON_BACKEND, failures)
+        accepted = realize_qualified_plan(plan, PYTHON_BACKEND, {})
+    assert isinstance(rejected, QualifiedRealizationFailure)
+    assert rejected.failed is block
+    assert "Qualified block from [inner.total, inner.difference] was rejected" in str(rejected.cause)
+    assert rejected.cause.__cause__ is not None
+    assert rejected.cause.__cause__.__cause__ is error
+    assert repeated is rejected
+    expected_attempts = 2
+    assert len(attempts) == expected_attempts
+    assert isinstance(accepted, BackendCase)
+    assert tuple(output.port for output in accepted.outputs) == ("inner.p", "inner.x", "inner.y", "inner.answer")
+    assert all(output.domain == Domain.scalar() for output in accepted.outputs)
+    assert PYTHON_BACKEND.chain_case(accepted).callable(inner__raw=5.0, inner__q=2.0) == pytest.approx(2.0)
 
 
 def test_block_rejection_is_specific_to_its_incoming_domains() -> None:
