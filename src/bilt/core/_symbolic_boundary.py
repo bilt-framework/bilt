@@ -3,10 +3,15 @@
 import typing
 
 from bilt._backend._python import PYTHON_BACKEND
+from bilt._native import NativePlanningSession
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltDefinitionError
-from bilt.core._structural_analysis._causalization_block_solver._matching import build_matching_graph, find_matching
 from bilt.core._structural_analysis._causalization_block_solver._planning import plan_blocks
+from bilt.core._structural_analysis._causalization_block_solver._search import (
+    SessionCandidates,
+    candidate_assignments,
+    start_local_search,
+)
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.symbolic._atoms import SymbolType
 from bilt.symbolic._expressions import Expr, TensorExpr
@@ -53,7 +58,9 @@ class BoundaryResolver:
     def __init__(self, incidence: FullIncidenceGraph, boundary: set[str]) -> None:
         self.incidence = incidence
         self.boundary = boundary
-        self.assignments = find_matching(build_matching_graph(incidence, boundary))
+        self.session = NativePlanningSession(incidence.native, list(boundary))
+        candidates = start_local_search(incidence, boundary, None, SessionCandidates(self.session, preferred=False))
+        self.assignments = next(candidate_assignments(incidence, candidates, {}))
         self.expanded = {name: symbol_tree(name) for name in boundary}
         self._sources: dict[str, frozenset[str]] = {name: frozenset() for name in boundary}
 
@@ -74,7 +81,7 @@ class BoundaryResolver:
         if target not in self.incidence.attribute_nodes:
             msg = f"No ordinary equation defines {target!r} from the independent boundary."
             raise BiltDefinitionError(msg)
-        validate_request_structure(self.incidence, self.boundary, target)
+        validate_request_structure(self.incidence, self.boundary, target, session=self.session)
         blocks = plan_blocks(self.assignments, self.boundary, target, backend=PYTHON_BACKEND)
         for block in blocks:
             if block.is_cyclic:

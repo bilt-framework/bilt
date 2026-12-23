@@ -8,14 +8,13 @@ import rustworkx as rx
 from benchmark_trials import benchmark_trials
 from candidate_matching_reference import reference_matching, reference_matching_graph
 from coupled_group_planning import CoupledGroupTrial
-from dependency_planning_reference import reference_dependency_plan
+from dependency_planning_reference import native_dependency_plan, reference_dependency_plan
 from dm_reference import reference_partition
 from incidence_scope_reference import ReferenceIncidence, Row
 from producer_hints_reference import reference_producer_hints
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 
 from bilt._native import NativeIncidence, NativeProducerHints, coupled_components
-from bilt.core._structural_analysis._causalization_block_solver._dependency_planning import dependency_blocks
 from bilt.core._structural_analysis._causalization_block_solver._dm import DMPartition, partition_ids
 
 if TYPE_CHECKING:
@@ -70,13 +69,12 @@ def test_native_dependency_planning(
                 rows[names[index]] += (names[index + 1],)
         targets = (names[0] if layout == "sparse" else names[-1],)
         available = {"input"}
-        steps = dict(zip(names, names, strict=True))
         expected = reference_dependency_plan(rows, available, targets)
 
         def operation() -> object:
             if reference:
                 return reference_dependency_plan(rows, available, targets)
-            return dependency_blocks(steps, available, targets, rows.__getitem__)
+            return native_dependency_plan(rows, available, targets)
 
         return _StructuralTrial(operation, expected)
 

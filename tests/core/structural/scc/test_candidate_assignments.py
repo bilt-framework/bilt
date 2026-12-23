@@ -1,13 +1,13 @@
 from bilt import equation, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
+from bilt._native import NativePlanningSession
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-from bilt.core._structural_analysis._causalization_block_solver._matching import build_matching_graph, find_matching
-from bilt.core._structural_analysis._causalization_block_solver._producer_hints import infer_producers
+from bilt.core._structural_analysis._causalization_block_solver._producer_hints import infer_session_producers
 from bilt.core._structural_analysis._plan import PlanStep
 from bilt.core._structural_analysis._realize import RealizationFailure
 from bilt.symbolic._domains import Domain
@@ -21,19 +21,6 @@ def x(a: float) -> float:
 @transform
 def y(a: float) -> float:
     return a * 2
-
-
-def test_matching_omitting_target_still_explores_alternatives() -> None:
-    @equation
-    def relation(x: float, y: float) -> bool:
-        return x == y + 1
-
-    incidence = FullIncidenceGraph([relation])
-    (selected,) = find_matching(build_matching_graph(incidence, set()))
-    target = "x" if selected == "y" else "y"
-    session = search.start_local_search(incidence, set(), target)
-    assignments = [dict(candidate) for candidate in search.candidate_assignments(incidence, session, {})]
-    assert assignments == [{selected: relation}, {target: relation}]
 
 
 def test_supplied_target_needs_no_producer() -> None:
@@ -51,10 +38,11 @@ def test_failed_preferred_producer_keeps_other_route_available() -> None:
         return x == a * 2
 
     incidence = FullIncidenceGraph([x, x, alternative])
-    expansion = StructuralExpansion(incidence, {"a"}, "x")
-    forward = infer_producers(expansion)
-    assert forward is not None
-    session = search.start_local_search(incidence, {"a"}, "x", expansion.matching_preferences(forward))
+    planning = NativePlanningSession(incidence.native, ["a"])
+    expansion = StructuralExpansion(incidence, {"a"}, "x", session=planning)
+    expansion.complete()
+    infer_session_producers(expansion, planning)
+    session = search.start_local_search(incidence, {"a"}, "x", search.SessionCandidates(planning, preferred=False))
     failures: dict[PlanStep, RealizationFailure] = {}
     candidates = search.candidate_assignments(incidence, session, failures)
     assert next(candidates)["x"] is x

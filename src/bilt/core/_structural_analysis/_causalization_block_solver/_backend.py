@@ -3,6 +3,7 @@ __all__ = ["CausalizationStructuralAnalyzer"]
 import typing
 from itertools import chain
 
+from bilt._native import NativePlanningSession
 from bilt.core._errors import BiltAnalysisError, BiltEquationDomainRequirementError
 from bilt.core._structural_analysis._causalization_block_solver import _planning as planning
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
@@ -23,7 +24,7 @@ from bilt.core._structural_analysis._causalization_block_solver._full_incidence_
 )
 from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
 from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
-    infer_producers,
+    infer_session_producers,
     preferred_child_boundaries,
 )
 from bilt.core._structural_analysis._causalization_block_solver._route_cache import (
@@ -54,9 +55,9 @@ from bilt.symbolic._compiler_session import symbolic_compiler_scope
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend, BackendCase
+    from bilt._native import NativeLocalMatching
     from bilt.core._evaluation_request import EvaluationRequest
     from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._search import MatchingPreferences
     from bilt.core._structural_analysis._causalization_block_solver._structural_validation import ValidatedStructure
     from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.symbolic._domains import Domain
@@ -80,9 +81,7 @@ class CausalizationStructuralAnalyzer:
         self._failures: dict[PlanStep, RealizationFailure] = {}
         # A successful matching is only a starting point for later targets.
         # Structural validation and realisation still run for every request.
-        self._last_matching: tuple[frozenset[tuple[str, Domain]], typing.Mapping[str, BiltModelConstituent]] | None = (
-            None
-        )
+        self._last_matching: tuple[frozenset[tuple[str, Domain]], NativeLocalMatching] | None = None
 
     def analyse(self, request: EvaluationRequest) -> BackendCase:
         """Find and realise a plan, sharing request caches across nested analysis."""
@@ -92,17 +91,19 @@ class CausalizationStructuralAnalyzer:
     def _analyse(self, request: EvaluationRequest) -> BackendCase:
         """Search within the current request's cache scopes."""
         available = set(request.input_domains)
+        session = NativePlanningSession(self.full_incidence_graph.native, list(available))
         structure = validate_request_structure(
             self.full_incidence_graph,
             available,
             request.output,
+            session=session,
         )
         expanded = self._preflight(request, structure)
         if expanded is not None:
             return expanded
 
         signature = frozenset(request.input_domains.items())
-        candidates = self._matching_candidates(request, available, structure, signature)
+        candidates = self._matching_candidates(request, available, structure, signature, session)
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
         if structure is not None and len(structure.expansion.contexts) > 1:
             return self._analyse_first_child_matching(request, structure, candidates, block_failures)
@@ -112,7 +113,7 @@ class CausalizationStructuralAnalyzer:
         self,
         request: EvaluationRequest,
         structure: ValidatedStructure,
-        candidates: typing.Iterator[typing.Mapping[str, BiltModelConstituent]],
+        candidates: typing.Iterator[LocalCandidate],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase:
         """Defer a provisional boundary until the preferred route gets a chance."""
@@ -144,7 +145,7 @@ class CausalizationStructuralAnalyzer:
     def _analyse_local(
         self,
         request: EvaluationRequest,
-        candidates: typing.Iterator[typing.Mapping[str, BiltModelConstituent]],
+        candidates: typing.Iterator[LocalCandidate],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
         *,
         initial_blocks: tuple[PlanBlock, ...] | None = None,
@@ -199,11 +200,12 @@ class CausalizationStructuralAnalyzer:
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure | None:
         """Try one structurally preferred matching before speculative route discovery."""
-        producers, boundaries = preferred_child_boundaries(structure.expansion, structure.incidence, request.output)
+        session = structure.session
+        boundaries = preferred_child_boundaries(structure.expansion, session, request.output)
         if not boundaries:
             return None
         incidence = self.full_incidence_graph
-        preferences = structure.expansion.matching_preferences(producers)
+        preferences = search.SessionCandidates(session, preferred=True)
         session = search.start_local_search(incidence, available, request.output, preferences)
         assignments = next(search.candidate_assignments(incidence, session, self._failures), None)
         if assignments is None:
@@ -224,7 +226,7 @@ class CausalizationStructuralAnalyzer:
     def _realize_candidate(
         self,
         request: EvaluationRequest,
-        assignments: typing.Mapping[str, BiltModelConstituent],
+        assignments: LocalCandidate,
         blocks: tuple[PlanBlock, ...],
         block_failures: dict[BlockRealizationKey, BlockRealizationFailure],
     ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
@@ -239,8 +241,7 @@ class CausalizationStructuralAnalyzer:
             # Invalidate dependent parent answers before the next route query.
             invalidate_route_cache()
         else:
-            seed = assignments if isinstance(assignments, LocalCandidate) else dict(assignments)
-            self._last_matching = frozenset(request.input_domains.items()), seed
+            self._last_matching = frozenset(request.input_domains.items()), assignments.matching
         return result
 
     def _matching_candidates(
@@ -249,25 +250,27 @@ class CausalizationStructuralAnalyzer:
         available: set[str],
         structure: ValidatedStructure | None,
         signature: frozenset[tuple[str, Domain]],
-    ) -> typing.Iterator[typing.Mapping[str, BiltModelConstituent]]:
+        session: NativePlanningSession,
+    ) -> typing.Iterator[LocalCandidate]:
         """Try the last matching before rebuilding the graph for this target.
 
         Reusing an assignment never bypasses structural validation or plan
         realisation. A failed or incompatible seed resumes the normal search.
         Keep only one successful seed to bound retained state.
         """
+        incidence = self.full_incidence_graph
         last = self._last_matching
         if last is not None and last[0] == signature:
-            assignments = last[1]
+            assignments = LocalCandidate(incidence, last[1], session=session)
             if not self._failures or not any(
                 PlanStep(operation=operation, output=name) in self._failures for name, operation in assignments.items()
             ):
                 yield assignments
 
-        incidence = self.full_incidence_graph
-        preferences = self._child_producer_preferences(available, request.output, structure)
-        session = search.start_local_search(incidence, available, request.output, preferences)
-        yield from search.candidate_assignments(incidence, session, self._failures)
+        self._prepare_child_producers(session, available, request.output, structure)
+        preferences = search.SessionCandidates(session, preferred=False)
+        candidates = search.start_local_search(incidence, available, request.output, preferences)
+        yield from search.candidate_assignments(incidence, candidates, self._failures)
 
     def analyse_many(self, request: EvaluationRequest, outputs: tuple[str, ...]) -> BackendCase:
         """Choose one matching and realise the union of target dependencies.
@@ -284,14 +287,18 @@ class CausalizationStructuralAnalyzer:
             return self.analyse(request)
         with symbolic_compiler_scope(), structural_cache_scope(), route_cache_scope():
             available = set(request.input_domains)
+            request_session = NativePlanningSession(self.full_incidence_graph.native, list(available))
             for target in targets:
-                structure = validate_request_structure(self.full_incidence_graph, available, target)
+                structure = validate_request_structure(
+                    self.full_incidence_graph, available, target, session=request_session
+                )
                 if structure is None or locally_unsupported_blocks(structure, target):
                     msg = f"Multi-output planning cannot jointly plan the coupled target {target!r}."
                     raise BiltExecutionPlanError(msg)
 
             incidence = self.full_incidence_graph
-            preferences = self._child_producer_preferences(available, targets[0])
+            self._prepare_child_producers(request_session, available, targets[0])
+            preferences = search.SessionCandidates(request_session, preferred=False)
             session = search.start_local_search(incidence, available, None, preferences)
             block_failures: dict[BlockRealizationKey, BlockRealizationFailure] = {}
             last_error: Exception | None = None
@@ -375,7 +382,9 @@ class CausalizationStructuralAnalyzer:
     def _required_inputs_for_target(self, available: set[str], output: str) -> frozenset[str] | None:
         """Search for route inputs without realising operations."""
         incidence = self.full_incidence_graph
-        preferences = self._child_producer_preferences(available, output)
+        request_session = NativePlanningSession(incidence.native, list(available))
+        self._prepare_child_producers(request_session, available, output)
+        preferences = search.SessionCandidates(request_session, preferred=False)
         session = search.start_local_search(incidence, available, output, preferences)
         needs_expanded = False
 
@@ -400,15 +409,17 @@ class CausalizationStructuralAnalyzer:
                 if attribute not in produced
             )
 
-        return self._expanded_required_inputs(available, output) if needs_expanded else None
+        return self._expanded_required_inputs(available, output, request_session) if needs_expanded else None
 
-    def _expanded_required_inputs(self, available: set[str], output: str) -> frozenset[str] | None:
+    def _expanded_required_inputs(
+        self, available: set[str], output: str, session: NativePlanningSession
+    ) -> frozenset[str] | None:
         if not any(
             isinstance(constituent, SubSystemConstituent) for constituent in self.full_incidence_graph.constituents
         ):
             return None
         try:
-            structure = validate_request_structure(self.full_incidence_graph, available, output)
+            structure = validate_request_structure(self.full_incidence_graph, available, output, session=session)
         except BiltAnalysisError:
             return None
         if structure is None:
@@ -418,32 +429,30 @@ class CausalizationStructuralAnalyzer:
             return required_inputs_expanded(structure, output)
         return None
 
-    def _child_producer_preferences(
+    def _prepare_child_producers(
         self,
+        session: NativePlanningSession,
         available: set[str],
         output: str,
         structure: ValidatedStructure | None = None,
-    ) -> MatchingPreferences | None:
-        """Reuse validated structure; avoid expanding lightweight route queries."""
+    ) -> None:
+        """Reuse the validated scope and keep lightweight route queries lazy."""
         if output in available:
-            return None
+            return
         child_count = sum(
             isinstance(constituent, SubSystemConstituent) for constituent in self.full_incidence_graph.constituents
         )
         if child_count == 0:
-            return None
-        if structure is None:
-            if child_count == 1:
-                return None
-            try:
-                expansion = StructuralExpansion(self.full_incidence_graph, available, output)
-                expansion.complete()
-                producers = infer_producers(expansion)
-            except BiltAnalysisError:
-                # Route queries are not definitive validation. A failed hint
-                # must leave their existing execution search available.
-                return None
-        else:
-            expansion = structure.expansion
-            producers = infer_producers(expansion, structure.incidence)
-        return None if producers is None else expansion.matching_preferences(producers)
+            return
+        if structure is not None:
+            infer_session_producers(structure.expansion, session)
+            return
+        if child_count == 1:
+            return
+        try:
+            expansion = StructuralExpansion(self.full_incidence_graph, available, output, session=session)
+            expansion.complete()
+            infer_session_producers(expansion, session)
+        except BiltAnalysisError:
+            # A failed hint must leave the existing execution search available.
+            return

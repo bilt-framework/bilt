@@ -21,7 +21,7 @@ from bilt.symbolic._domains import Domain
 if typing.TYPE_CHECKING:
     from bilt import Implementation
     from bilt._backend import Backend
-    from bilt.core._model_constituent import BiltModelConstituent
+    from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock
 
@@ -71,7 +71,7 @@ class NestedCoupledTrial:
         original_plan = _planning.plan_blocks
 
         def limited_plan(  # noqa: PLR0913
-            assignments: typing.Mapping[str, BiltModelConstituent],
+            assignments: LocalCandidate,
             available: set[str],
             output: str,
             *,

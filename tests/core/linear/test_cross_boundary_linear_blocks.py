@@ -88,6 +88,7 @@ def test_parent_feedback_and_child_balance_form_one_scalar_solve(
 
     monkeypatch.setattr(coupling, "coupled_ancestors", counted_proof)
     monkeypatch.setattr(solver, "preferred_child_boundaries", unexpected_local_search)
+    monkeypatch.setattr(solver.planning, "plan_blocks", unexpected_local_search)
     result = _crossing(reverse=reverse).evaluate({"inner.p": 10.0, "q": 2.0}, output, backend)
     assert result == pytest.approx(expected)
     assert targets == [output]

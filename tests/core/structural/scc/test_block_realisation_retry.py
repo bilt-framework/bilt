@@ -38,9 +38,9 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import BackendCallable
-    from bilt._native import NativeLocalCandidateSearch
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
     from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
+    from bilt.core._structural_analysis._causalization_block_solver._search import SessionCandidates
     from bilt.core._structural_analysis._realize import RealizationFailure
 
 
@@ -209,7 +209,7 @@ def test_surplus_assignments_do_not_recompile_the_same_rejected_block(monkeypatc
 
     def assignments(
         incidence: FullIncidenceGraph,
-        session: NativeLocalCandidateSearch | None,
+        session: SessionCandidates | None,
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
     ) -> collections.abc.Iterator[LocalCandidate]:
         for candidate in original(incidence, session, failures):

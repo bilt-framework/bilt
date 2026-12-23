@@ -20,7 +20,7 @@ class FullIncidenceGraph:
 
     def __init__(self, constituents: collections.abc.Iterable[BiltModelConstituent]) -> None:
         self.constituents = tuple(constituents)
-        self.self_reading_transforms: list[int] = []
+        self_reading_transforms: list[int] = []
         payloads: list[str | BiltModelConstituent] = []
         named_nodes: list[tuple[str, int]] = []
         source_nodes: dict[int, int] = {}
@@ -52,7 +52,7 @@ class FullIncidenceGraph:
                 connected.append(attribute_nodes[name])
             output = attribute_nodes[constituent.__bilt_name__] if isinstance(constituent, BasicTransform) else None
             if isinstance(constituent, BasicTransform) and constituent.__bilt_name__ in constituent.__bilt_parameters__:
-                self.self_reading_transforms.append(node)
+                self_reading_transforms.append(node)
             rows.append((node, connected, output, is_child))
         self.attribute_nodes = MappingProxyType(attribute_nodes)
         self._payloads = tuple(payloads)
@@ -66,7 +66,7 @@ class FullIncidenceGraph:
             [attribute_nodes[name] for name in self.planning_names],
             rows,
             named_nodes,
-            self.self_reading_transforms,
+            self_reading_transforms,
         )
 
     def payload(self, node: int) -> str | BiltModelConstituent:

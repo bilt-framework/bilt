@@ -16,7 +16,6 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltUnderconstrainedError,
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
-from bilt.core._structural_analysis._causalization_block_solver._expanded_planning import matching_graph
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
@@ -196,9 +195,6 @@ def test_validation_and_execution_matching_share_expanded_incidence(
     (block,) = coupled_ancestors(validated, "x")
     assert block.keys() == {"x", "y"}
     assert {id(row.operation) for row in block.values()} == {id(total), id(difference)}
-    candidates = matching_graph(validated)
-    assert tuple(candidates[node] for node in candidates.node_indices()) == ("x", "y", *core)
-    assert candidates.weighted_edge_list() == [(2, 0, 1), (2, 1, 1), (3, 0, 1), (3, 1, 1)]
     assert calls == 1
 
 

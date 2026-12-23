@@ -214,8 +214,8 @@ pytest_plugins = ("pytester",)
 def test_expanded_search_counters_include_matching_planning_and_realisation() -> None:
     from difficult_models import DifficultCase, DifficultTrial  # noqa: PLC0415
 
-    original_matching = search.scc_search.next_matching
-    original_plan = search.scc_expanded_planning.plan_blocks
+    original_matching = search.scc_expanded_search.next_expanded_plan
+    original_plan = search.scc_expanded_planning.plan_candidate
     original_realize = search.scc_expanded_search.realize_qualified_plan
     trial = DifficultTrial.prepare_difficult(DifficultCase("scc", "heat", 1))
     try:
@@ -227,8 +227,8 @@ def test_expanded_search_counters_include_matching_planning_and_realisation() ->
             assert counts[name] > 0
     finally:
         trial.close()
-    assert search.scc_search.next_matching is original_matching
-    assert search.scc_expanded_planning.plan_blocks is original_plan
+    assert search.scc_expanded_search.next_expanded_plan is original_matching
+    assert search.scc_expanded_planning.plan_candidate is original_plan
     assert search.scc_expanded_search.realize_qualified_plan is original_realize
 
 

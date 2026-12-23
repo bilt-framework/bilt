@@ -2,6 +2,7 @@ import dataclasses
 import typing
 from functools import cached_property
 
+from bilt._native import NativePlanningSession
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltOverconstrainedError,
     BiltUnderconstrainedError,
@@ -28,8 +29,11 @@ class ValidatedStructure:
     """The full validated scope and its well-determined execution-preflight region."""
 
     expansion: StructuralExpansion
-    incidence: NativeExpandedIncidence
-    available: frozenset[str]
+    session: NativePlanningSession
+
+    @cached_property
+    def incidence(self) -> NativeExpandedIncidence:
+        return self.expansion.incidence()
 
     @cached_property
     def snapshot(self) -> ExpansionSnapshot:
@@ -84,6 +88,8 @@ def validate_request_structure(
     incidence: FullIncidenceGraph,
     available: collections.abc.Set[str],
     output: str,
+    *,
+    session: NativePlanningSession | None = None,
 ) -> ValidatedStructure | None:
     """Expand relevant children structurally, then validate the combined scope.
 
@@ -96,10 +102,11 @@ def validate_request_structure(
     if output in available:
         return None
 
-    expansion = StructuralExpansion(incidence, available, output)
+    if session is None:
+        session = NativePlanningSession(incidence.native, list(available))
+    expansion = StructuralExpansion(incidence, available, output, session=session)
     expansion.complete()
-    expanded_incidence = expansion.incidence()
-    over, under = expanded_incidence.validation_issues(output)
+    over, under = session.validation_issues(output)
     if over:
         labels = sorted(row.label for row in expansion.constraints(over))
         message = (
@@ -109,7 +116,7 @@ def validate_request_structure(
     elif under:
         detail = BiltUnderconstrainedError(f"Underconstrained problem involving attributes: {', '.join(under)}.")
     else:
-        return ValidatedStructure(expansion, expanded_incidence, expansion.available)
+        return ValidatedStructure(expansion, session)
 
     message = f"Cannot compute {output} from available inputs {sorted(available)}. {detail}"
     raise type(detail)(message) from detail

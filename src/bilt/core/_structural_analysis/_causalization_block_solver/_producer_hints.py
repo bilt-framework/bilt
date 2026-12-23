@@ -1,8 +1,9 @@
 """Infer structural producer directions and project preferred child input boundaries."""
 
-__all__ = ["infer_producers", "preferred_child_boundaries"]
+__all__ = ["infer_session_producers", "preferred_child_boundaries"]
 
 import typing
+from functools import partial
 
 from bilt._native import NativeProducerHints
 from bilt.core._equation import BasicEquation
@@ -12,7 +13,9 @@ from bilt.core._structural_analysis._plan import PlanBlock, PlanStep
 from bilt.core._structural_analysis._qualified_block import QualifiedBlock, QualifiedEquation
 
 if typing.TYPE_CHECKING:
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers
+    from collections.abc import Callable
+
+    from bilt._native import NativePlanningSession
     from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
         ExpandedConstraint,
         StructuralExpansion,
@@ -22,30 +25,28 @@ if typing.TYPE_CHECKING:
 _MIN_COUPLED_ROWS = 2
 
 
-def infer_producers(
-    expansion: StructuralExpansion,
-    incidence: NativeExpandedIncidence | None = None,
-) -> NativeForwardProducers | None:
-    """Infer producer directions while retaining the assignments in Rust."""
-    forward = expansion.forward_producers() if incidence is None else incidence.forward_producers()
-    if forward is not None:
-        _infer_producers(expansion, forward)
-    return forward
+def infer_session_producers(
+    expansion: StructuralExpansion, session: NativePlanningSession, *, preferred: bool = False
+) -> None:
+    _infer_producers(expansion, partial(session.advance_hints, preferred))
 
 
 def preferred_child_boundaries(
-    expansion: StructuralExpansion, incidence: NativeExpandedIncidence, output: str
-) -> tuple[NativeForwardProducers, dict[str, frozenset[str]]]:
-    """Return well-determined producers and their preferred immediate child inputs."""
-    forward = incidence.forward_producers(well_determined=True)
-    _infer_producers(expansion, forward)
-    return forward, expansion.preferred_child_boundaries(forward, output)
+    expansion: StructuralExpansion, session: NativePlanningSession, output: str
+) -> dict[str, frozenset[str]]:
+    """Infer well-determined producer hints and project their immediate child inputs."""
+    infer_session_producers(expansion, session, preferred=True)
+    return {name: frozenset(ports) for name, ports in session.preferred_child_boundaries(output)}
 
 
-def _infer_producers(expansion: StructuralExpansion, forward: NativeForwardProducers) -> None:
+def _infer_producers(
+    expansion: StructuralExpansion,
+    advance: Callable[[list[tuple[str, int]] | None], tuple[list[str], list[int]]],
+) -> None:
     reached = set(expansion.available)
+    accepted = None
     while True:
-        assignments, pending = forward.propagate()
+        assignments, pending = advance(accepted)
         if len(pending) < _MIN_COUPLED_ROWS:
             return
         reached.update(assignments)
@@ -55,7 +56,7 @@ def _infer_producers(expansion: StructuralExpansion, forward: NativeForwardProdu
             return
         reached.update(coupled)
         offsets = {id(constraint): row for row, constraint in zip(pending, constraints, strict=True)}
-        forward.accept([(name, offsets[id(constraint)]) for name, constraint in coupled.items()])
+        accepted = [(name, offsets[id(constraint)]) for name, constraint in coupled.items()]
 
 
 def _coupled_linear_producers(

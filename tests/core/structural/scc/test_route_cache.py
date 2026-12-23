@@ -28,9 +28,10 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import Backend, BackendCase
-    from bilt._native import NativeLocalCandidateSearch
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
-    from bilt.core._structural_analysis._causalization_block_solver._search import MatchingPreferences
+    from bilt.core._structural_analysis._causalization_block_solver._search import (
+        SessionCandidates,
+    )
     from bilt.core._structural_analysis._plan import AnalysisPlan
     from bilt.core._structural_analysis._realize import BlockRealizationFailure, BlockRealizationKey, RealizationFailure
 
@@ -49,8 +50,8 @@ def graph_builds(monkeypatch: pytest.MonkeyPatch) -> list[FullIncidenceGraph]:
         incidence: FullIncidenceGraph,
         available: collections.abc.Set[str],
         output: str | None,
-        preferences: MatchingPreferences | None = None,
-    ) -> NativeLocalCandidateSearch | None:
+        preferences: SessionCandidates,
+    ) -> SessionCandidates | None:
         builds.append(incidence)
         return original(incidence, available, output, preferences)
 

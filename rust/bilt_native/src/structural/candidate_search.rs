@@ -3,18 +3,16 @@
 
 use super::incidence::Incidence;
 use super::NativeMatchingGraph;
-use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-type Edge = (usize, usize);
+pub(super) type Edge = (usize, usize);
 type LocalRows = HashMap<usize, (usize, Vec<usize>)>;
 
-fn canonical((a, b): Edge) -> Edge {
+pub(super) fn canonical((a, b): Edge) -> Edge {
     (a.min(b), a.max(b))
 }
 
-#[pyclass(module = "bilt._native")]
 pub(crate) struct NativeCandidateSearch {
     target: Option<usize>,
     pending: Vec<NativeMatchingGraph>,
@@ -23,14 +21,13 @@ pub(crate) struct NativeCandidateSearch {
     local_rows: Option<LocalRows>,
 }
 
-#[pymethods]
 impl NativeCandidateSearch {
-    #[new]
-    #[pyo3(signature = (graph, target))]
+    #[cfg(test)]
     fn new(graph: &NativeMatchingGraph, target: Option<usize>) -> Self {
         Self::from_graph(graph.clone(), target)
     }
 
+    #[cfg(test)]
     fn next_candidate(&mut self, failed: Vec<Edge>) -> Option<Vec<Edge>> {
         self.advance(&failed.into_iter().map(canonical).collect())
             .map(|(_, matching)| matching.to_vec())
@@ -38,7 +35,7 @@ impl NativeCandidateSearch {
 }
 
 impl NativeCandidateSearch {
-    fn from_graph(graph: NativeMatchingGraph, target: Option<usize>) -> Self {
+    pub(super) fn from_graph(graph: NativeMatchingGraph, target: Option<usize>) -> Self {
         Self {
             target,
             pending: vec![graph],
@@ -48,6 +45,10 @@ impl NativeCandidateSearch {
         }
     }
 
+    pub(super) fn target(&self) -> Option<usize> {
+        self.target
+    }
+
     fn graph(&self) -> Option<&NativeMatchingGraph> {
         self.current
             .as_ref()
@@ -55,7 +56,10 @@ impl NativeCandidateSearch {
             .or_else(|| self.pending.last())
     }
 
-    fn advance(&mut self, failed: &HashSet<Edge>) -> Option<(&NativeMatchingGraph, &[Edge])> {
+    pub(super) fn advance(
+        &mut self,
+        failed: &HashSet<Edge>,
+    ) -> Option<(&NativeMatchingGraph, &[Edge])> {
         if let Some((graph, matching)) = self.current.take() {
             let edges = graph.edges();
             if edges.iter().any(|&edge| failed.contains(&canonical(edge))) {
@@ -204,7 +208,6 @@ impl NativeCandidateSearch {
 
 /// Local search owns the indexed topology and translates between model IDs
 /// and matching-graph endpoints. Its branch metadata is needed only on retry.
-#[pyclass(module = "bilt._native")]
 pub(crate) struct NativeLocalCandidateSearch {
     topology: Arc<Incidence>,
     search: NativeCandidateSearch,
@@ -274,7 +277,6 @@ impl NativeLocalCandidateSearch {
     }
 }
 
-#[pymethods]
 impl NativeLocalCandidateSearch {
     /// Reject canonical (source row, attribute rank) pairs and return
     /// (attribute rank, source row) assignments for the local planner.
@@ -327,6 +329,13 @@ mod tests {
                 .next_candidate(vec![])
                 .is_none());
         }
+    }
+
+    #[test]
+    fn ranking_that_omits_target_still_explores_its_alternative() {
+        let graph = graph(3, vec![(2, 0, 1), (2, 1, 2)]);
+        let mut search = NativeCandidateSearch::new(&graph, Some(0));
+        assert_eq!(routes(&mut search), vec![vec![(1, 2)], vec![(0, 2)]]);
     }
 
     #[test]

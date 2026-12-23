@@ -17,7 +17,7 @@ type CoupledAssignment = dict[str, ExpandedConstraint]
 
 def coupled_ancestors(structure: ValidatedStructure, output: str) -> tuple[CoupledAssignment, ...]:
     """Decode the native proof using the original qualified source rows."""
-    blocks = structure.incidence.coupled_ancestors(output)
+    blocks = structure.session.coupled_ancestors(output)
     if not blocks:
         return ()
     offsets = sorted({row for block in blocks for _, row in block})

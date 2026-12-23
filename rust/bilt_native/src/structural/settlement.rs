@@ -6,9 +6,9 @@ use pyo3::prelude::*;
 use std::collections::{HashMap, HashSet};
 
 pub(super) type Row = (usize, Vec<usize>, Vec<usize>, bool);
-type RouteRequest = (String, usize, Vec<usize>, String);
+pub(super) type RouteRequest = (String, usize, Vec<usize>, String);
 type SettledStep = (usize, usize, Vec<usize>, Option<Vec<usize>>);
-type PlannedBlock = (Vec<(usize, usize, Option<Vec<usize>>)>, bool);
+pub(super) type PlannedBlock = (Vec<(usize, usize, Option<Vec<usize>>)>, bool);
 
 #[derive(Clone)]
 enum ChildPhase {
@@ -47,7 +47,6 @@ struct Frame {
     cycle_visits: usize,
 }
 
-#[pyclass(module = "bilt._native")]
 pub(crate) struct NativeTargetSettlement {
     rows: Vec<Option<Row>>,
     available: HashSet<usize>,
@@ -59,6 +58,7 @@ pub(crate) struct NativeTargetSettlement {
     defer_child_boundary: bool,
     resolution_budget: Option<usize>,
     established: HashSet<usize>,
+    #[cfg(test)]
     requested: HashSet<usize>,
     active: HashSet<usize>,
     stalled_at: HashMap<usize, usize>,
@@ -69,10 +69,7 @@ pub(crate) struct NativeTargetSettlement {
     resolution_entries: usize,
 }
 
-#[pymethods]
 impl NativeTargetSettlement {
-    #[new]
-    #[pyo3(signature = (rows, available, targets, preferred, defer_child_boundary=false, resolution_budget=None))]
     pub(super) fn new(
         rows: Vec<Option<Row>>,
         available: Vec<usize>,
@@ -124,6 +121,7 @@ impl NativeTargetSettlement {
             defer_child_boundary,
             resolution_budget,
             established: available,
+            #[cfg(test)]
             requested: HashSet::new(),
             active: HashSet::new(),
             stalled_at: HashMap::new(),
@@ -136,7 +134,7 @@ impl NativeTargetSettlement {
     }
 
     /// Advance until Python must answer one child-route query or settlement ends.
-    fn next_action(&mut self) -> PyResult<Option<RouteRequest>> {
+    pub(super) fn next_action(&mut self) -> PyResult<Option<RouteRequest>> {
         if self.pending_route.is_some() {
             return Err(PyValueError::new_err(
                 "A child-route query must be resumed before requesting another action.",
@@ -183,6 +181,7 @@ impl NativeTargetSettlement {
                         self.stack.pop();
                         continue;
                     }
+                    #[cfg(test)]
                     self.requested.insert(output);
                     let Some((operation, dependencies, ports, is_child)) =
                         self.rows[output].as_ref().cloned()
@@ -392,7 +391,7 @@ impl NativeTargetSettlement {
     }
 
     /// Resume the most recent route request with consumed parent attribute IDs.
-    fn resume_child_route(&mut self, inputs: Option<Vec<usize>>) -> PyResult<()> {
+    pub(super) fn resume_child_route(&mut self, inputs: Option<Vec<usize>>) -> PyResult<()> {
         let Some(output) = self.pending_route.take() else {
             return Err(PyValueError::new_err(
                 "No child-route query is awaiting a response.",
@@ -432,6 +431,7 @@ impl NativeTargetSettlement {
         Ok(())
     }
 
+    #[cfg(test)]
     fn results(&self) -> (Vec<SettledStep>, Vec<usize>) {
         let mut steps: Vec<_> = self.steps.values().cloned().collect();
         steps.sort_unstable_by_key(|step| step.0);
@@ -445,7 +445,7 @@ impl NativeTargetSettlement {
         (steps, rejected)
     }
 
-    fn ordered_blocks(&self) -> (Vec<PlannedBlock>, Option<usize>) {
+    pub(super) fn ordered_blocks(&self) -> (Vec<PlannedBlock>, Option<usize>) {
         let mut dependencies = vec![None; self.rows.len()];
         for (&output, (_, _, consumed, _)) in &self.steps {
             dependencies[output] = Some(consumed.clone());
@@ -468,7 +468,7 @@ impl NativeTargetSettlement {
         (blocks, missing)
     }
 
-    fn resolution_entries(&self) -> usize {
+    pub(super) fn resolution_entries(&self) -> usize {
         self.resolution_entries
     }
 }

@@ -4,7 +4,7 @@
 
 use super::candidates::NativeMatchingGraph;
 use super::matching::decompose_incidence;
-use super::settlement::{NativeTargetSettlement, Row as SettlementRow};
+use super::settlement::Row as SettlementRow;
 use super::{NativeForwardProducers, NativeLocalCandidateSearch, NativeStructuralExpansion};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -182,6 +182,18 @@ impl Incidence {
         self.attribute_nodes.get(rank).copied()
     }
 
+    pub(super) fn attribute_rank(&self, name: &str) -> Option<usize> {
+        self.attribute_ranks[self.attribute_id(name)?]
+    }
+
+    pub(super) fn self_reading_rows(&self) -> Vec<usize> {
+        self.rows
+            .iter()
+            .filter(|row| row.reads_output)
+            .map(|row| row.node)
+            .collect()
+    }
+
     pub(super) fn source_id(&self, node: usize) -> Option<usize> {
         self.row_indices.get(node).copied().flatten()?;
         Some(self.named_source(node).map_or(node, |(_, source)| source))
@@ -222,13 +234,13 @@ impl Incidence {
         }
     }
 
-    fn settlement_rows(
+    pub(super) fn settlement_rows(
         &self,
-        assignments: Vec<(usize, usize)>,
+        assignments: &[(usize, usize)],
         self_reading: &[usize],
     ) -> Result<Vec<Option<SettlementRow>>, &'static str> {
         let mut rows = vec![None; self.attribute_nodes.len()];
-        for (output, source) in assignments {
+        for &(output, source) in assignments {
             let index = self
                 .row_indices
                 .get(source)
@@ -564,7 +576,7 @@ impl NativeIncidence {
         )
     }
 
-    fn matching_graph(
+    pub(super) fn matching_graph(
         &self,
         supplied: Vec<usize>,
         self_reading: Vec<usize>,
@@ -581,64 +593,6 @@ impl NativeIncidence {
             return Err(PyValueError::new_err("Invalid matching boundary IDs."));
         }
         Ok(self.topology.candidates(&supplied, &self_reading))
-    }
-
-    #[pyo3(signature = (supplied, target, preferences=None))]
-    fn local_candidate_search(
-        &self,
-        mut supplied: Vec<usize>,
-        target: Option<usize>,
-        preferences: Option<(
-            PyRef<'_, NativeStructuralExpansion>,
-            PyRef<'_, NativeForwardProducers>,
-        )>,
-    ) -> PyResult<NativeLocalCandidateSearch> {
-        let node = |rank| {
-            self.topology
-                .attribute_node(rank)
-                .ok_or_else(|| PyValueError::new_err("Invalid matching boundary rank."))
-        };
-        for rank in &mut supplied {
-            *rank = node(*rank)?;
-        }
-        let target = target.map(node).transpose()?;
-        let self_reading: Vec<_> = self
-            .topology
-            .rows
-            .iter()
-            .filter(|row| row.reads_output)
-            .map(|row| row.node)
-            .collect();
-        let mut graph = self.topology.candidates(&supplied, &self_reading);
-        if let Some((expansion, forward)) = preferences {
-            if !expansion.has_root(&self.topology) {
-                return Err(PyValueError::new_err(
-                    "Matching preferences belong to a different model.",
-                ));
-            }
-            expansion.prefer_producers(&forward, &mut graph);
-        }
-        Ok(NativeLocalCandidateSearch::new(
-            Arc::clone(&self.topology),
-            graph,
-            target,
-        ))
-    }
-
-    fn settle_matching(
-        &self,
-        assignments: Vec<(usize, usize)>,
-        available: Vec<usize>,
-        targets: Vec<usize>,
-        preferred: Vec<(usize, Vec<usize>)>,
-        self_reading: Vec<usize>,
-        options: (bool, Option<usize>),
-    ) -> PyResult<NativeTargetSettlement> {
-        let rows = self
-            .topology
-            .settlement_rows(assignments, &self_reading)
-            .map_err(PyValueError::new_err)?;
-        NativeTargetSettlement::new(rows, available, targets, preferred, options.0, options.1)
     }
 
     fn scope(&self, supplied: Vec<usize>, targets: Vec<usize>) -> PyResult<Scope> {
@@ -661,6 +615,38 @@ impl NativeIncidence {
 }
 
 impl NativeIncidence {
+    pub(super) fn start_local_search(
+        &self,
+        mut supplied: Vec<usize>,
+        target: Option<usize>,
+        preferences: Option<(&NativeStructuralExpansion, &NativeForwardProducers)>,
+    ) -> PyResult<NativeLocalCandidateSearch> {
+        let node = |rank| {
+            self.topology
+                .attribute_node(rank)
+                .ok_or_else(|| PyValueError::new_err("Invalid matching boundary rank."))
+        };
+        for rank in &mut supplied {
+            *rank = node(*rank)?;
+        }
+        let target = target.map(node).transpose()?;
+        let self_reading = self.topology.self_reading_rows();
+        let mut graph = self.topology.candidates(&supplied, &self_reading);
+        if let Some((expansion, forward)) = preferences {
+            if !expansion.has_root(&self.topology) {
+                return Err(PyValueError::new_err(
+                    "Matching preferences belong to a different model.",
+                ));
+            }
+            expansion.prefer_producers(forward, &mut graph);
+        }
+        Ok(NativeLocalCandidateSearch::new(
+            Arc::clone(&self.topology),
+            graph,
+            target,
+        ))
+    }
+
     fn query_scope(&self, supplied: &[usize], targets: &[usize]) -> PyResult<Scope> {
         self.validate_scope_ids(supplied, targets)?;
         Ok(self.topology.scope(supplied, targets))
@@ -767,7 +753,7 @@ mod tests {
         let child = incidence.rank_pair(&graph, child_candidate, 4).unwrap();
         assert_eq!((transform, child), ((2, 0), (3, 3)));
         let rows = incidence
-            .settlement_rows(vec![transform, child], &[0])
+            .settlement_rows(&[transform, child], &[0])
             .unwrap();
         assert_eq!(
             rows,

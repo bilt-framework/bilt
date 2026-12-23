@@ -5,21 +5,19 @@ import pytest
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._errors import BiltUnsupportedNodeError
 from bilt._backend._python._backend import PYTHON_BACKEND
-from bilt._native import NativeMatchingGraph
+from bilt._native import NativeMatchingGraph, NativePlanningSession
 from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
-from bilt.core._structural_analysis._causalization_block_solver import _matching as matching
 from bilt.core._structural_analysis._causalization_block_solver import _search as search
 from bilt.core._structural_analysis._causalization_block_solver._errors import BiltExecutionPlanError
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
-    ExpandedConstraint,
     StructuralExpansion,
 )
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._producer_hints import (
-    infer_producers,
+    infer_session_producers,
     preferred_child_boundaries,
 )
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
@@ -32,9 +30,8 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend import Backend, BackendCallable
-    from bilt._native import NativeExpandedIncidence, NativeForwardProducers, NativeLocalCandidateSearch
-    from bilt.core._model_constituent import BiltModelConstituent
-    from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate, MatchingGraph
+    from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
+    from bilt.core._structural_analysis._causalization_block_solver._search import SessionCandidates
     from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
     from bilt.core._structural_analysis._plan import PlanBlock
     from bilt.core._structural_analysis._realize import RealizationFailure
@@ -121,50 +118,8 @@ def _nested(depth: int, *, reverse: bool = False) -> Implementation:
     return implementation
 
 
-def _reference_weights(graph: MatchingGraph, producers: dict[str, ExpandedConstraint]) -> list[tuple[int, int, int]]:
-    """Compute the earlier Python edge weights for comparison with native weighting."""
-    edges = []
-    for first, second, weight in graph.weighted_edge_list():
-        attribute, candidate = (
-            (graph[first], graph[second]) if isinstance(graph[first], str) else (graph[second], graph[first])
-        )
-        assert isinstance(attribute, str)
-        source = producers.get(attribute)
-        preferred = False
-        if source is not None:
-            if isinstance(candidate, PlanStep):
-                preferred = bool(source.path) and source.path[0] == candidate.operation.__bilt_name__
-            else:
-                preferred = not source.path and source.operation is candidate
-        edges.append((first, second, 2 if preferred else weight))
-    return edges
-
-
-@pytest.mark.parametrize("reverse", (False, True))
-def test_forward_boundary_producers_are_preferred_without_removing_edges(*, reverse: bool) -> None:
-    incidence = _nested(1, reverse=reverse).structural_analysis().incidence
-    available = {"inlet", "heat", "flow", "capacity"}
-    graph = matching.build_matching_graph(incidence, available)
-    expansion = StructuralExpansion(incidence, available, "outlet")
-    expansion.complete()
-    forward = infer_producers(expansion)
-    assert forward is not None
-    inferred = forward.assignments()
-    producers = {
-        name: row for (name, _), row in zip(inferred, expansion.constraints([row for _, row in inferred]), strict=True)
-    }
-    expected = _reference_weights(graph, producers)
-    expansion.prefer_producers(graph.native, forward)
-    assert graph.weighted_edge_list() == expected
-    assignments = matching.find_matching(graph)
-    assert assignments["left.outlet"].__bilt_name__ == "left"
-    assert assignments["right.inlet"] is connection
-    assert assignments["right.outlet"].__bilt_name__ == "right"
-    assert assignments["outlet"] is discharge
-
-
 def _refuse_graph_payloads(*_: object, **__: object) -> typing.Never:
-    pytest.fail("Local candidate search must not export the matching graph payloads.")
+    pytest.fail("Local planning must use the request session.")
 
 
 @pytest.mark.parametrize("depth", (1, 2, 3))
@@ -179,7 +134,7 @@ def test_nested_series_uses_first_candidates_in_each_query(
 
     def first_only(
         incidence: FullIncidenceGraph,
-        session: NativeLocalCandidateSearch | None,
+        session: SessionCandidates | None,
         failures: collections.abc.Mapping[PlanStep, RealizationFailure],
     ) -> collections.abc.Iterator[LocalCandidate]:
         candidates = original(incidence, session, failures)
@@ -201,16 +156,6 @@ def test_nested_series_uses_first_candidates_in_each_query(
         assert PYTHON_BACKEND.chain_case(case).callable(**values) == expected
 
 
-def test_unresolved_expansion_does_not_supply_hints() -> None:
-    incidence = _nested(1).structural_analysis().incidence
-    graph = matching.build_matching_graph(incidence, {"inlet"})
-    original = list(graph.weighted_edge_list())
-    expansion = StructuralExpansion(incidence, {"inlet"}, "outlet")
-    assert not expansion.snapshot().complete
-    expansion.prefer_producers(graph.native, infer_producers(expansion))
-    assert list(graph.weighted_edge_list()) == original
-
-
 @pytest.mark.parametrize("depth", (1, 2))
 def test_preferences_follow_the_current_request_in_both_directions(monkeypatch: pytest.MonkeyPatch, depth: int) -> None:
     monkeypatch.setattr(
@@ -227,24 +172,6 @@ def test_preferences_follow_the_current_request_in_both_directions(monkeypatch: 
             assert PYTHON_BACKEND.chain_case(case).callable(**values) == expected
 
 
-def test_transform_inputs_are_not_propagated_backwards() -> None:
-    @transform
-    def supplied(unknown: float) -> float:
-        return unknown + 1
-
-    @equation
-    def downstream(unknown: float, result: float) -> bool:
-        return result == unknown + 1
-
-    incidence = FullIncidenceGraph([supplied, downstream])
-    graph = matching.build_matching_graph(incidence, {"supplied"})
-    original = list(graph.weighted_edge_list())
-    expansion = StructuralExpansion(incidence, {"supplied"}, "result")
-    expansion.complete()
-    expansion.prefer_producers(graph.native, infer_producers(expansion))
-    assert list(graph.weighted_edge_list()) == original
-
-
 def test_hint_discovery_failure_preserves_existing_route_query(monkeypatch: pytest.MonkeyPatch) -> None:
     def refused_hint(*_: object, **__: object) -> typing.Never:
         msg = "Cannot discover a preference."
@@ -258,24 +185,6 @@ def test_hint_discovery_failure_preserves_existing_route_query(monkeypatch: pyte
     analyser = implementation.analyser_for(PYTHON_BACKEND)
     available = {"left.outlet", "heat", "flow", "capacity"}
     assert analyser.required_inputs_for_target(available, "outlet") == frozenset(available)
-
-
-def test_self_dependent_transform_is_not_a_forward_source() -> None:
-    @transform
-    def unknown(unknown: float) -> float:
-        return unknown + 1
-
-    @equation
-    def downstream(unknown: float, result: float) -> bool:
-        return result == unknown + 1
-
-    incidence = FullIncidenceGraph([unknown, downstream])
-    graph = matching.build_matching_graph(incidence, set())
-    original = list(graph.weighted_edge_list())
-    expansion = StructuralExpansion(incidence, set(), "result")
-    expansion.complete()
-    expansion.prefer_producers(graph.native, infer_producers(expansion))
-    assert list(graph.weighted_edge_list()) == original
 
 
 def test_single_child_query_does_not_expand_an_ordering_hint(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -310,11 +219,12 @@ def test_native_weights_match_local_source_identity_without_decoding_rows(monkey
     monkeypatch.setattr(other, "__bilt_name__", relation.__bilt_name__)
     monkeypatch.setattr(StructuralExpansion, "constraints", refuse_constraints)
     incidence = FullIncidenceGraph([relation, relation, other])
-    graph = matching.build_matching_graph(incidence, {"a"})
-    expansion = StructuralExpansion(incidence, {"a"}, "b")
-    expansion.prefer_producers(graph.native, infer_producers(expansion))
-    weights = [(graph[first], graph[second], weight) for first, second, weight in graph.weighted_edge_list()]
-    assert weights == [(relation, "b", 2), (relation, "b", 2), (other, "b", 1)]
+    session = NativePlanningSession(incidence.native, ["a"])
+    expansion = StructuralExpansion(incidence, {"a"}, "b", session=session)
+    expansion.complete()
+    infer_session_producers(expansion, session)
+    candidates = search.start_local_search(incidence, {"a"}, "b", search.SessionCandidates(session, preferred=False))
+    assert next(search.candidate_assignments(incidence, candidates, {}))["b"] is relation
 
 
 def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
@@ -322,11 +232,13 @@ def test_failed_preferred_direction_still_leaves_alternative_matching() -> None:
 
     incidence = _nested(1).structural_analysis().incidence
     available = {"inlet", "heat", "flow", "capacity"}
-    expansion = StructuralExpansion(incidence, available, "outlet")
+    planning = NativePlanningSession(incidence.native, list(available))
+    expansion = StructuralExpansion(incidence, available, "outlet", session=planning)
     expansion.complete()
-    forward = infer_producers(expansion)
-    assert forward is not None
-    session = search.start_local_search(incidence, available, "outlet", expansion.matching_preferences(forward))
+    infer_session_producers(expansion, planning)
+    session = search.start_local_search(
+        incidence, available, "outlet", search.SessionCandidates(planning, preferred=False)
+    )
     failures: dict[PlanStep, RealizationFailure] = {}
     candidates = search.candidate_assignments(incidence, session, failures)
     preferred = dict(next(candidates))
@@ -398,11 +310,7 @@ def test_preferred_boundary_traverses_nested_rows_to_a_supplied_port() -> None:
     structure = validate_request_structure(incidence, {"child.a"}, "answer")
     assert structure is not None
 
-    producers, boundaries = preferred_child_boundaries(structure.expansion, structure.incidence, "answer")
-
-    (source,) = structure.expansion.constraints([dict(producers.assignments())["child.inner.b"]])
-    assert source.operation is relation
-    assert source.path == ("child", "inner")
+    boundaries = preferred_child_boundaries(structure.expansion, structure.session, "answer")
     assert boundaries == {"child.b": frozenset({"child.a"})}
 
 
@@ -434,7 +342,7 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
     compiled: list[frozenset[str]] = []
 
     def defer_answer(  # noqa: PLR0913
-        assignments: collections.abc.Mapping[str, BiltModelConstituent],
+        assignments: LocalCandidate,
         available: set[str],
         output: str,
         *,
@@ -454,13 +362,13 @@ def test_failed_preferred_child_boundary_uses_an_alternative(
         )
 
     def prefer(
-        expansion: StructuralExpansion, incidence: NativeExpandedIncidence, output: str
-    ) -> tuple[NativeForwardProducers, dict[str, frozenset[str]]]:
-        producers, boundaries = original_hint(expansion, incidence, output)
+        expansion: StructuralExpansion, session: NativePlanningSession, output: str
+    ) -> dict[str, frozenset[str]]:
+        boundaries = original_hint(expansion, session, output)
         if boundaries and output == "answer":
             assert boundaries["child.c"] == frozenset({"child.b"})
             boundaries["child.c"] = preferred_inputs
-        return producers, boundaries
+        return boundaries
 
     def record_required(
         operation: SubSystemConstituent,
