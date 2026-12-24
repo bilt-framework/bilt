@@ -31,6 +31,7 @@ __all__ = [
     "NOT_EQUALS",
     "POW",
     "PROD",
+    "ROLL",
     "SEL",
     "SUM",
     "WHERE",
@@ -206,6 +207,7 @@ MAX = Atom(ReductionOpType, "max")
 PROD = Atom(ReductionOpType, "prod")
 
 ISEL = Atom(IndexOpType, "isel")
+ROLL = Atom(IndexOpType, "roll")  # Lowered periodic same-axis references only.
 SEL = Atom(IndexOpType, "sel")
 
 EQUALS = Atom(RelationOpType, "==")

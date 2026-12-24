@@ -143,18 +143,30 @@ class DomainRegistry:
             positions = (
                 self.reference_positions(operator.referenced_axis, mapping.axis, mapping.references, mapping.labels)
                 if mapping.offset is None
-                else self._offset_positions(operator.referenced_axis, mapping.axis, mapping.offset)
+                else self._offset_positions(
+                    operator.referenced_axis, mapping.axis, mapping.offset, periodic=mapping.periodic
+                )
             )
             self._coordinate_operators[operator] = ResolvedCoordinateOperator.from_positions(
                 positions, self.size(operator.referenced_axis)
             )
         return self._coordinate_operators[operator]
 
-    def _offset_positions(self, referenced_axis: Axis, reference_axis: Axis, offset: int) -> tuple[int, ...]:
-        # Require concrete coordinate axes: their lengths and order already
-        # participate in the compilation cache key. No implicit wrapping.
-        count = len(self.axis(reference_axis))
-        size = len(self.axis(referenced_axis))
+    def _offset_positions(
+        self, referenced_axis: Axis, reference_axis: Axis, offset: int, *, periodic: bool
+    ) -> tuple[int, ...]:
+        # Cross-axis maps embed indices, so both bindings must participate in
+        # the compilation signature. Same-axis rolls need only a runtime extent.
+        if periodic and referenced_axis == reference_axis:
+            count = size = self.size(reference_axis)
+        else:
+            count = len(self.axis(reference_axis))
+            size = len(self.axis(referenced_axis))
+        if periodic:
+            if not size and count:
+                message = f"Cannot wrap references into empty axis {referenced_axis!s}."
+                raise BiltDomainBindingError(message)
+            return tuple((i + offset) % size for i in range(count))
         if count and (offset < 0 or offset + count > size):
             message = (
                 f"Coordinate offset {offset} from {reference_axis!s} (size {count}) "

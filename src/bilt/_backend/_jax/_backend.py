@@ -92,6 +92,7 @@ class JAXBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignment
         }
         self.intrinsic_bindings = PythonIntrinsicBindings(
             isel=_isel,
+            roll=jnp.roll,
             group_sum=_group_sum,
             mean=jnp.mean,
             sum=jnp.sum,

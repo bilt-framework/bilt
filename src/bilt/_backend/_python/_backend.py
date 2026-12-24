@@ -50,6 +50,7 @@ class PythonBackend(InProcessPythonMixin, ActivatableBackendMixin, NDArrayAlignm
         }
         self.intrinsic_bindings = PythonIntrinsicBindings(
             isel=_isel,
+            roll=np.roll,
             group_sum=_group_sum,
             mean=np.mean,
             sum=np.sum,

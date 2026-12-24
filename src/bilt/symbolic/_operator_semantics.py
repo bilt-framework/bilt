@@ -312,10 +312,10 @@ def _axis_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSemantics
             raise BiltOperatorSemanticsError(message)
         if tree.head is SEL and isinstance(selector.head.value, CoordinateSelection):
             mapping = selector.head.value
-            if mapping.axis in source.axes:
-                message = "A coordinate map requires a distinct result axis absent from the receiver."
+            if mapping.axis in source.axes and not (mapping.periodic and mapping.axis == named_axis):
+                message = "A coordinate map requires a distinct result axis absent from the receiver or a periodic offset on the selected axis."
                 raise BiltOperatorSemanticsError(message)
-            output = union(output, Domain((mapping.axis,)))
+            output = source if mapping.axis == named_axis else union(output, Domain((mapping.axis,)))
             relation = CoordinateRelation(source, output, coordinate_operator=CoordinateOperator(named_axis, mapping))
         else:
             selection = AxisSelector(named_axis, "position" if tree.head is ISEL else "label", selector.head.value)
@@ -329,10 +329,10 @@ def _grouped_sum_operator(tree: Tree, domains: tuple[Domain, ...]) -> OperatorSe
     source = domains[0]
     axis = typing.cast("Axis", tree.args[1].head.value)
     mapping = typing.cast("CoordinateSelection", tree.args[2].head.value)
-    if axis not in source.axes or mapping.axis in source.axes:
-        message = "Grouped sum requires a present source axis and an absent destination axis."
+    if axis not in source.axes or (mapping.axis in source.axes and not (mapping.periodic and mapping.axis == axis)):
+        message = "Grouped sum requires a present source axis and an absent destination axis unless shifting periodically on the same axis."
         raise BiltOperatorSemanticsError(message)
-    output = union(without_axis(source, axis), Domain((mapping.axis,)))
+    output = source if mapping.axis == axis else union(without_axis(source, axis), Domain((mapping.axis,)))
     operator = CoordinateOperator.from_grouping(axis, mapping)
     relation = CoordinateRelation(source, output, coordinate_operator=operator, transposed=True)
     return OperatorSemantics(output, (relation, None, None))

@@ -128,9 +128,66 @@ with preview("coordinate_connectivity"):
         return face_flow == cell_flow.sum(cell, group_by=downstream, into=face)
 ```
 
-Both axes must be bound. Out-of-range positions are rejected, not wrapped
-or clipped. References have constant-size descriptions and linear-size
-connectivity at evaluation.
+By default, `boundary="error"` requires two distinct, explicitly bound
+coordinate axes and rejects out-of-range positions. Supply
+`boundary="periodic"` to wrap each position modulo the size of the
+referenced axis. This uses the established order of the labels, so the
+labels need not be numbers. For example, five cells reading three faces
+with offset +1 read face positions 1, 2, 0, 1, 2. A grouped sum in the
+reverse direction adds the repeated contributions.
+
+## Read neighbours on a periodic grid
+
+A periodic offset can also reference the same axis. A positive offset
+reads the next position, so the last cell reads the first.
+The output keeps its axes and labels. Same-axis shifts also work on
+unlabelled tensors and use the current array size on Python and JAX.
+The transpose, `values.sum(x, group_by=east, into=x)`, shifts the
+opposite way.
+
+```python exec="off"
+east = coordinate_offset(x, offset=1, boundary="periodic")
+west = coordinate_offset(x, offset=-1, boundary="periodic")
+
+with preview("coordinate_connectivity"):
+
+    @equation
+    def second_difference(u: Tensor, result: Tensor) -> bool:
+        return result == u.sel(x, east) - 2 * u + u.sel(x, west)
+```
+
+The [heat plate example](https://github.com/bilt-framework/bilt/blob/main/packages/examples/src/examples/periodic_heat.py)
+combines two such differences with physical grid spacings. The spacing is
+supplied separately for each direction. Put a 1 K temperature perturbation
+in a corner and check that heat flows across both periodic edges.
+
+```python exec="on" source="above"
+import numpy as np
+from examples.periodic_heat import X, Y, HeatPlate, plate
+
+from bilt import tensor
+from bilt.units import kelvin, meter, second
+
+initial = np.zeros((3, 5))
+initial[0, 0] = 1.0
+with plate:
+    model = HeatPlate(
+        temperature=tensor(initial, over=(Y, X), unit=kelvin),
+        dx=2 * meter,
+        dy=1 * meter,
+        diffusivity=1 * meter**2 / second,
+    )
+    rate = model.rate.convert_to(kelvin / second).values
+    assert rate[0, 0] == -2.5
+    assert rate[0, -1] == 0.25
+    assert rate[-1, 0] == 1.0
+    assert rate.sum() == 0.0
+```
+
+This computes the initial rate. A periodic Laplacian cannot uniquely
+recover temperature from that rate because adding a constant to every
+cell leaves the rate unchanged. Offsets do not introduce a general
+inverse stencil solver.
 
 ## Prescribe only known boundary values
 
@@ -170,12 +227,12 @@ matching alone does not establish numerical rank or consistency.
 | Capability | Current scope |
 | --- | --- |
 | Reference topology | Fixed when equations are defined; offsets adapt to grid size |
-| Selection and summation | Distinct source and destination axes; ordinary positional operations unchanged |
+| Selection and summation | Same-axis shifts for periodic offsets only. Cross-axis mappings require bound coordinates. |
 | Partial inputs | Flat linear equality systems, scalar and single-axis layouts |
 | Dense assembly | At most 2048 scalar rows and 2048 columns before plan selection |
 | Execution | Python and JAX; assembly and checks on the host, not end-to-end JIT |
 
-Runtime topology, same-axis shifts, periodic boundaries, arbitrary coordinate
+Runtime topology, nonperiodic same-axis shifts, arbitrary coordinate
 arithmetic, partial reference mappings, independently scoped subsystem axes,
 transforms, nonlinear partial unknowns, unresolved automatic gradients and
 sparse solves are unsupported. General domain inference for partial inputs
