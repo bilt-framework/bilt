@@ -464,3 +464,52 @@ def test_distinct_initial_locations_are_rejected_at_large_coordinate() -> None:
 
     assert not _same_coordinate(1e12, 1e12 + 1.0)
     assert not _same_coordinate(1e-15, 2e-15)
+
+
+@equation
+def initial_value_from_parameter(x0: float, k: float) -> bool:
+    return x0 == 2 * k
+
+
+def test_initial_value_is_computed_from_upstream_equations() -> None:
+    times = np.linspace(0.0, 1.0, 7)
+    with Implementation(Oscillator, [nonlinear_rate, initial_x, initial_value_from_parameter]):
+        model = Oscillator(t=tensor(times, over=SAMPLE), k=2.0)
+        np.testing.assert_allclose(model.x.values, 4 / (1 + 8 * times), rtol=5e-8)
+
+
+@equation
+def right_endpoint(t: float, x: float, x0: float) -> bool:
+    return x0 == at(x, wrt=t, where=1, preview=True)
+
+
+def test_differential_declarations_preserve_point_conditions_and_rate_candidates() -> None:
+    from bilt.core._structural_analysis._ode import DifferentialRegion  # noqa: PLC0415
+    from bilt.core._symbolic_boundary import symbol_name  # noqa: PLC0415
+
+    region = DifferentialRegion.extract([position, acceleration, initial_x, right_endpoint])
+    assert region is not None
+    assert region.coordinate == "t"
+    assert [item.source for item in region.points] == [initial_x, right_endpoint]
+    assert {symbol_name(node.args[0]) for node in region.rate_candidates} == {"x", "v"}
+    # The generic representation retains the declarations, but the existing
+    # evaluator must not silently interpret a BVP as an IVP.
+    with pytest.raises(BiltDefinitionError, match="Duplicate initial condition"):
+        Implementation(Oscillator, [position, acceleration, initial_x, right_endpoint])
+
+
+@equation
+def linked_endpoints(t: float, x: float) -> bool:
+    return at(x, wrt=t, where=0, preview=True) == at(x, wrt=t, where=1, preview=True)
+
+
+def test_differential_declarations_keep_both_points_of_one_equation() -> None:
+    from bilt.core._structural_analysis._ode import DifferentialRegion  # noqa: PLC0415
+
+    region = DifferentialRegion.extract([position, linked_endpoints])
+    assert region is not None
+    assert len(region.points) == 2  # noqa: PLR2004
+    assert all(item.source is linked_endpoints for item in region.points)
+    assert len({item.point for item in region.points}) == 2  # noqa: PLR2004
+    with pytest.raises(BiltDefinitionError, match="initial condition must equate"):
+        Implementation(Oscillator, [position, linked_endpoints])
