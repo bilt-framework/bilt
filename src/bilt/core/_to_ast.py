@@ -25,6 +25,7 @@ MIN_INTRINSIC_NAME = "__bilt_min__"
 MAX_INTRINSIC_NAME = "__bilt_max__"
 PROD_INTRINSIC_NAME = "__bilt_prod__"
 
+ROLL_INTRINSIC_NAME = "__bilt_roll__"
 GROUP_SUM_INTRINSIC_NAME = "__bilt_group_sum__"
 ISEL_INTRINSIC_NAME = "__bilt_isel__"
 WHERE_INTRINSIC_NAME = "__bilt_where__"
@@ -74,6 +75,14 @@ def _tree_to_ast_expr(tree: Tree) -> ast.expr:
     """Convert a symbolic tree to Python AST."""
     if tree.is_leaf:
         return _leaf_to_ast(tree)
+
+    if tree.head is ops.ROLL:
+        value, axis, shift = tree.args
+        return ast.Call(
+            func=ast.Name(id=ROLL_INTRINSIC_NAME, ctx=ast.Load()),
+            args=[_tree_to_ast_expr(value), ast.Constant(value=typing.cast("int", shift.head.value))],
+            keywords=[ast.keyword(arg="axis", value=ast.Constant(value=typing.cast("int", axis.head.value)))],
+        )
 
     if tree.head is ops.GROUP_SUM:
         return _grouped_sum_to_ast(tree)

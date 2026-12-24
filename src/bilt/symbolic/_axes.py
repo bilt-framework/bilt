@@ -15,6 +15,7 @@ import typing
 if typing.TYPE_CHECKING:
     import collections.abc
 
+type _Boundary = typing.Literal["error", "periodic"]
 type Coordinate = str | int | float | dt.date | dt.datetime
 
 
@@ -45,16 +46,20 @@ class CoordinateOffset:
 
     axis: Axis
     offset: int = 0
+    boundary: _Boundary = "error"
 
     def __post_init__(self) -> None:
         if not isinstance(self.offset, int) or isinstance(self.offset, bool):
             message = "A coordinate offset must be an integer."
             raise TypeError(message)
+        if self.boundary not in ("error", "periodic"):
+            message = "Coordinate offset boundary must be 'error' or 'periodic'."
+            raise ValueError(message)
 
 
-def coordinate_offset(axis: Axis, *, offset: int = 0) -> CoordinateOffset:
-    """Declare compact relative references without specifying the axis extent."""
-    return CoordinateOffset(axis, offset)
+def coordinate_offset(axis: Axis, *, offset: int = 0, boundary: _Boundary = "error") -> CoordinateOffset:
+    """Refer to position i + offset, optionally wrapping by the referenced axis size."""
+    return CoordinateOffset(axis, offset, boundary)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -69,6 +74,12 @@ class CoordinateSelection:
     references: tuple[Coordinate, ...]
     labels: CoordinateAxis | None = None
     offset: int | None = None
+    boundary: _Boundary = "error"
+
+    @property
+    def periodic(self) -> bool:
+        """Only explicit periodic offsets may replace an axis with itself."""
+        return self.offset is not None and self.boundary == "periodic"
 
 
 type CoordinateSelector = Coordinate | CoordinateSelection

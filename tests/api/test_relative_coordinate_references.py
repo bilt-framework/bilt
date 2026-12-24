@@ -23,9 +23,9 @@ from bilt import (
 )
 from bilt.core._domain_registry import DomainRegistry
 from bilt.core._evaluation_context import EvaluationContext
-from bilt.errors import BiltDomainRegistryError, BiltPreviewError
+from bilt.errors import BiltAnalysisError, BiltDomainRegistryError, BiltPreviewError
 from bilt.symbolic._expressions import tensor_symbol_expr
-from bilt.symbolic._operator_semantics import SymbolCoordinate, describe_expression
+from bilt.symbolic._operator_semantics import BiltOperatorSemanticsError, SymbolCoordinate, describe_expression
 
 if typing.TYPE_CHECKING:
     from bilt._backend import Backend
@@ -125,3 +125,119 @@ def test_relative_references_require_preview() -> None:
         values.sel(FACE, DOWNSTREAM)
     with pytest.raises(BiltPreviewError, match="coordinate_connectivity"):
         values.sum(CELL, group_by=DOWNSTREAM, into=FACE)
+
+
+PERIODIC = coordinate_offset(CELL, offset=-7, boundary="periodic")
+NEXT = coordinate_offset(CELL, offset=1, boundary="periodic")
+
+
+with preview("coordinate_connectivity"):
+
+    @equation
+    def shift(face_values: Tensor, cell_values: Tensor) -> bool:
+        return cell_values == face_values.sel(CELL, PERIODIC)
+
+    @equation
+    def unshift(face_values: Tensor, cell_values: Tensor) -> bool:
+        return face_values == cell_values.sum(CELL, group_by=PERIODIC, into=CELL)
+
+    @equation
+    def forward_difference(face_values: Tensor, cell_values: Tensor) -> bool:
+        return cell_values == face_values.sel(CELL, NEXT) - face_values
+
+
+@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
+def test_periodic_shift_and_transpose(backend: Backend) -> None:
+    with backend, Implementation(Difference, [shift]), Implementation(Scatter, [unshift]):
+        for size in (5, 1, 3):
+            data = np.arange(size, dtype=float)
+            shifted = Difference(face_values=tensor(data, over=CELL)).cell_values
+            np.testing.assert_array_equal(shifted.values, np.roll(data, 7))
+            assert shifted.domain == domain(CELL)
+            assert shifted.values.sum() == data.sum()
+            restored = Scatter(cell_values=shifted).face_values
+            np.testing.assert_array_equal(restored.values, data)
+
+
+def test_periodic_labels_preserve_order_and_difference_telescopes() -> None:
+    with preview("coordinate_connectivity"), Implementation(Difference, [forward_difference]):
+        data = tensor({"west": 2.0, "centre": 5.0, "east": 4.0}, over=CELL)
+        result = Difference(face_values=data).cell_values
+        assert result.coordinate_axes == data.coordinate_axes
+        np.testing.assert_array_equal(result.values, [3, -1, -2])
+        assert result.values.sum() == 0
+
+
+def test_periodic_structural_neighbours_and_repeated_destinations() -> None:
+    with preview("coordinate_connectivity"):
+        gather = tensor_symbol_expr("face").sel(FACE, NEXT)
+        scatter = tensor_symbol_expr("cell").sum(CELL, group_by=NEXT, into=FACE)
+        shifted = tensor_symbol_expr("cell").sel(CELL, NEXT)
+    bindings = DomainRegistry()
+    bindings.bind(coordinate_axis(CELL, range(5)))
+    bindings.bind(coordinate_axis(FACE, range(3)))
+    forward = describe_expression(gather.tree, {"face": domain(FACE)})
+    reverse = describe_expression(scatter.tree, {"cell": domain(CELL)})
+    same = describe_expression(shifted.tree, {"cell": domain(CELL)})
+    assert tuple(forward.dependencies((2,), bindings)) == (SymbolCoordinate("face", (0,)),)
+    assert tuple(reverse.dependencies((1,), bindings)) == (
+        SymbolCoordinate("cell", (0,)),
+        SymbolCoordinate("cell", (3,)),
+    )
+    assert tuple(same.dependencies((4,), bindings)) == (SymbolCoordinate("cell", (0,)),)
+
+
+def test_periodic_requires_nonempty_target_and_explicit_policy() -> None:
+    with pytest.raises(ValueError, match="boundary"):
+        coordinate_offset(CELL, boundary=typing.cast("typing.Any", "clip"))
+    with preview("coordinate_connectivity"):
+        expr = tensor_symbol_expr("face").sel(FACE, NEXT)
+    registry = DomainRegistry()
+    registry.bind(coordinate_axis(CELL, range(1)))
+    registry.bind(coordinate_axis(FACE, ()))
+    semantics = describe_expression(expr.tree, {"face": domain(FACE)})
+    with pytest.raises(BiltDomainRegistryError, match="empty axis"):
+        tuple(semantics.dependencies((0,), registry))
+
+
+@pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
+def test_cross_axis_periodic_map_accumulates_wrapped_references(backend: Backend) -> None:
+    with preview("coordinate_connectivity"):
+
+        @equation
+        def gather(face_values: Tensor, cell_values: Tensor) -> bool:
+            return cell_values == face_values.sel(FACE, NEXT)
+
+        @equation
+        def scatter(cell_values: Tensor, face_values: Tensor) -> bool:
+            return face_values == cell_values.sum(CELL, group_by=NEXT, into=FACE)
+
+    with backend, Implementation(Difference, [gather]), Implementation(Scatter, [scatter]), EvaluationContext() as ev:
+        ev.domains.bind(coordinate_axis(CELL, range(5)))
+        ev.domains.bind(coordinate_axis(FACE, range(3)))
+        result = Difference(face_values=tensor([1.0, 2.0, 3.0], over=FACE)).cell_values
+        np.testing.assert_array_equal(result.values, [2, 3, 1, 2, 3])
+        accumulated = Scatter(cell_values=result).face_values
+        np.testing.assert_array_equal(accumulated.values, [1, 4, 6])
+
+
+def test_only_periodic_offsets_can_replace_the_selected_axis() -> None:
+    with preview("coordinate_connectivity"):
+        for mapping in (UPSTREAM, tensor([1, 0], over=CELL)):
+            expr = tensor_symbol_expr("cell").sel(CELL, mapping)
+            with pytest.raises(BiltOperatorSemanticsError, match="distinct result axis"):
+                describe_expression(expr.tree, {"cell": domain(CELL)})
+        collision = tensor_symbol_expr("both").sel(FACE, NEXT)
+        with pytest.raises(BiltOperatorSemanticsError, match="distinct result axis"):
+            describe_expression(collision.tree, {"both": domain(FACE, CELL)})
+
+
+def test_cyclic_neighbour_constraint_is_not_solved_pointwise() -> None:
+    with preview("coordinate_connectivity"):
+
+        @equation
+        def cyclic(face_values: Tensor, cell_values: Tensor) -> bool:
+            return cell_values == 0.5 * cell_values.sel(CELL, NEXT) + face_values
+
+    with Implementation(Difference, [cyclic]), pytest.raises(BiltAnalysisError, match="Cannot compute cell_values"):
+        _ = Difference(face_values=tensor([1.0, 0.0, 0.0], over=CELL)).cell_values

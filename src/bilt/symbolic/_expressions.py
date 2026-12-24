@@ -251,8 +251,12 @@ class TensorExpr(Expr):
             message = "Grouped sum requires both group_by and into."
             raise BiltSymbolicConversionError(message)
         selector = _literal_selector(group_by)
-        if not isinstance(selector, CoordinateSelection) or selector.axis != axis or into == axis:
-            message = "Grouped sum requires a reference tensor over the reduced axis and a distinct result axis."
+        if (
+            not isinstance(selector, CoordinateSelection)
+            or selector.axis != axis
+            or (into == axis and not selector.periodic)
+        ):
+            message = "Grouped sum requires a reference tensor over the reduced axis and a distinct result axis unless the offset is periodic."
             raise BiltSymbolicConversionError(message)
         mapping = dataclasses.replace(selector, axis=into)
         return TensorExpr(Tree(GROUP_SUM, (self.tree, named_axis_tree(axis), coordinate_tree(mapping))))
@@ -274,7 +278,7 @@ class TensorExpr(Expr):
         return TensorExpr(isel_tree(self.tree, axis, as_tree(index)))
 
     def sel(self, axis: Axis, coordinate: Coordinate | Tensor | CoordinateOffset) -> TensorExpr:
-        """Select a literal label or a captured tensor of coordinate labels."""
+        """Select a literal label, a captured tensor of labels or a coordinate offset."""
         return TensorExpr(sel_tree(self.tree, axis, coordinate_tree(_literal_selector(coordinate))))
 
 
@@ -282,7 +286,7 @@ def _literal_selector(coordinate: Coordinate | Tensor | CoordinateOffset) -> Coo
     """Freeze topology metadata without retaining a mutable array in the tree."""
     if isinstance(coordinate, CoordinateOffset):
         require_preview("coordinate_connectivity")
-        return CoordinateSelection(coordinate.axis, (), offset=coordinate.offset)
+        return CoordinateSelection(coordinate.axis, (), offset=coordinate.offset, boundary=coordinate.boundary)
     if isinstance(coordinate, Tensor):
         require_preview("coordinate_connectivity")
         if coordinate.ndim != 1:

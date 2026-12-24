@@ -22,6 +22,7 @@ from bilt.symbolic._atoms import (
     MUL,
     NEG,
     POW,
+    ROLL,
     SEL,
     WHERE,
     Atom,
@@ -410,6 +411,13 @@ def _lower_coordinate_map(
         message = "Coordinate map requires a bound result axis with one reference per coordinate."
         raise BiltTensorDomainError(message)
     output = describe_operator(tree, (value.domain, Domain.scalar(), Domain.scalar())).output_domain
+    # A same-axis gather reads i + offset. Keep the shift symbolic so the
+    # compiled function can be reused across unlabelled grid resolutions.
+    if mapping.axis == source and mapping.offset is not None:
+        return LoweredExpression(
+            Tree(ROLL, (value.tree, axis_tree(canonical_order.axes.index(source)), int_tree(-mapping.offset))),
+            value.domain,
+        )
     operator = CoordinateOperator(source, mapping)
     resolved = registry.resolve_coordinate_operator(operator)
     source_position = canonical_order.axes.index(source)
@@ -431,6 +439,12 @@ def _lower_grouped_sum(
 ) -> LoweredExpression:
     registry = current_evaluation().domains
     output = describe_operator(tree, (value.domain, Domain.scalar(), Domain.scalar())).output_domain
+    # The transpose of a periodic shift is its inverse.
+    if mapping.axis == source and mapping.offset is not None:
+        return LoweredExpression(
+            Tree(ROLL, (value.tree, axis_tree(canonical_order.axes.index(source)), int_tree(mapping.offset))),
+            value.domain,
+        )
     operator = CoordinateOperator.from_grouping(source, mapping)
     resolved = registry.resolve_coordinate_operator(operator)
     target = canonical_order.axes.index(mapping.axis)
