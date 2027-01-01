@@ -25,14 +25,22 @@ class LocalCandidate(Mapping[str, "BiltModelConstituent"]):
     ) -> None:
         self.incidence = incidence
         self.matching = matching
-        self._rows = dict(matching.pairs())
         self.session = session
 
     def __getitem__(self, name: str) -> BiltModelConstituent:
-        return self.incidence.constituent(self._rows[self.incidence.planning_ids[name]])
+        source = self.matching.source(self.incidence.planning_ids[name])
+        if source is None:
+            raise KeyError(name)
+        return self.incidence.constituent(source)
+
+    def __contains__(self, name: object) -> bool:
+        if not isinstance(name, str):
+            return False
+        rank = self.incidence.planning_ids.get(name)
+        return rank is not None and self.matching.source(rank) is not None
 
     def __iter__(self) -> collections.abc.Iterator[str]:
-        return (self.incidence.planning_names[rank] for rank in self._rows)
+        return (self.incidence.planning_names[rank] for rank in self.matching.outputs())
 
     def __len__(self) -> int:
-        return len(self._rows)
+        return len(self.matching)

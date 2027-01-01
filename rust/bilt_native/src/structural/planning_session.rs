@@ -10,6 +10,7 @@ use super::{
     NativeLocalCandidateSearch, NativeStructuralExpansion, NativeTargetSettlement,
 };
 use crate::structural::expanded_incidence::RowDirection;
+use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -20,17 +21,35 @@ pub(super) type ExpandedPlan = (Vec<QualifiedBlock>, Option<String>, bool);
 
 /// Keep the ranked source rows attached to the candidate that exposed them.
 #[pyclass(frozen, module = "bilt._native")]
-pub(crate) struct NativeLocalMatching(Vec<Edge>);
+pub(crate) struct NativeLocalMatching {
+    // Preserve match order for iteration and original row IDs for settlement.
+    sources: IndexMap<usize, usize>,
+}
 
 #[pymethods]
 impl NativeLocalMatching {
     #[new]
-    fn new(assignments: Vec<Edge>) -> Self {
-        Self(assignments)
+    fn new(assignments: Vec<Edge>) -> PyResult<Self> {
+        let count = assignments.len();
+        let sources: IndexMap<_, _> = assignments.into_iter().collect();
+        if sources.len() != count {
+            return Err(PyValueError::new_err(
+                "Settlement candidate has duplicate outputs.",
+            ));
+        }
+        Ok(Self { sources })
     }
 
-    fn pairs(&self) -> Vec<Edge> {
-        self.0.clone()
+    fn source(&self, output: usize) -> Option<usize> {
+        self.sources.get(&output).copied()
+    }
+
+    fn outputs(&self) -> Vec<usize> {
+        self.sources.keys().copied().collect()
+    }
+
+    fn __len__(&self) -> usize {
+        self.sources.len()
     }
 }
 
@@ -176,11 +195,12 @@ impl NativePlanningSession {
         &mut self,
         preferred: bool,
         rejected: Vec<Edge>,
-    ) -> Option<NativeLocalMatching> {
+    ) -> PyResult<Option<NativeLocalMatching>> {
         self.local(preferred)
-            .as_mut()?
-            .next_candidate(rejected)
-            .map(NativeLocalMatching)
+            .as_mut()
+            .and_then(|search| search.next_candidate(rejected))
+            .map(NativeLocalMatching::new)
+            .transpose()
     }
 
     fn start_plan(
@@ -193,7 +213,7 @@ impl NativePlanningSession {
         let rows = self
             .root
             .topology
-            .settlement_rows(&matching.0, &self.root.topology.self_reading_rows())
+            .settlement_rows(&matching.sources, &self.root.topology.self_reading_rows())
             .map_err(PyValueError::new_err)?;
         let settlement = NativeTargetSettlement::new(
             rows,
@@ -357,6 +377,22 @@ impl NativePlanningSession {
 mod tests {
     use super::*;
     use crate::structural::expanded_incidence::ExpandedIncidenceRow;
+
+    #[test]
+    fn local_matching_preserves_order_and_shared_sources_for_sparse_ranks() {
+        let matching = NativeLocalMatching::new(vec![(9, 0), (2, 7), (4, 0)]).unwrap();
+        assert_eq!(matching.outputs(), [9, 2, 4]);
+        assert_eq!(matching.source(9), Some(0));
+        assert_eq!(matching.source(2), Some(7));
+        assert_eq!(matching.source(4), Some(0));
+        assert_eq!(matching.source(3), None);
+        assert_eq!(matching.source(usize::MAX), None);
+    }
+
+    #[test]
+    fn local_matching_rejects_duplicate_outputs_before_indexing_can_hide_them() {
+        assert!(NativeLocalMatching::new(vec![(2, 1), (2, 4)]).is_err());
+    }
 
     #[test]
     fn qualified_retry_uses_full_ids_and_orders_the_coupled_block_first() {

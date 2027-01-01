@@ -6,6 +6,7 @@ use super::candidates::NativeMatchingGraph;
 use super::matching::decompose_incidence;
 use super::settlement::Row as SettlementRow;
 use super::{NativeForwardProducers, NativeLocalCandidateSearch, NativeStructuralExpansion};
+use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::{BTreeMap, HashMap};
@@ -236,11 +237,11 @@ impl Incidence {
 
     pub(super) fn settlement_rows(
         &self,
-        assignments: &[(usize, usize)],
+        assignments: &IndexMap<usize, usize>,
         self_reading: &[usize],
     ) -> Result<Vec<Option<SettlementRow>>, &'static str> {
         let mut rows = vec![None; self.attribute_nodes.len()];
-        for &(output, source) in assignments {
+        for (&output, &source) in assignments {
             let index = self
                 .row_indices
                 .get(source)
@@ -267,9 +268,7 @@ impl Incidence {
                     (source, dependencies, Vec::new(), false)
                 }
             };
-            if rows[output].replace(spec).is_some() {
-                return Err("Settlement candidate has duplicate outputs.");
-            }
+            rows[output] = Some(spec);
         }
         Ok(rows)
     }
@@ -753,7 +752,7 @@ mod tests {
         let child = incidence.rank_pair(&graph, child_candidate, 4).unwrap();
         assert_eq!((transform, child), ((2, 0), (3, 3)));
         let rows = incidence
-            .settlement_rows(&[transform, child], &[0])
+            .settlement_rows(&IndexMap::from([transform, child]), &[0])
             .unwrap();
         assert_eq!(
             rows,

@@ -262,9 +262,7 @@ class CausalizationStructuralAnalyzer:
         last = self._last_matching
         if last is not None and last[0] == signature:
             assignments = LocalCandidate(incidence, last[1], session=session)
-            if not self._failures or not any(
-                PlanStep(operation=operation, output=name) in self._failures for name, operation in assignments.items()
-            ):
+            if not self._failures or not any(assignments.get(step.output) is step.operation for step in self._failures):
                 yield assignments
 
         self._prepare_child_producers(session, available, request.output, structure)

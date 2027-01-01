@@ -9,5 +9,6 @@ name = "_native"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+indexmap = "2"
 pyo3 = { version = "0.30.0", features = ["abi3-py315"] }
 rustworkx-core = "=0.18.1"
