@@ -13,6 +13,7 @@ from bilt.core._structural_analysis._causalization_block_solver._coupling import
 )
 from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
+    BiltUnderconstrainedError,
 )
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
 from bilt.core._structural_analysis._causalization_block_solver._expanded_search import (
@@ -395,25 +396,26 @@ class CausalizationStructuralAnalyzer:
                 if checked_expansion or not isinstance(error.__cause__, BiltLinearBlockError):
                     continue
 
-            # The same coupling proof applies to every matching for this request.
-            # Resume local search unless the proof yields a supported qualified route.
+            # The expanded structure is the same for every local matching.
             checked_expansion = True
-            required = self._expanded_required_inputs(available, output, request_session)
+            if not any(isinstance(row, SubSystemConstituent) for row in incidence.constituents):
+                continue
+            try:
+                structure = validate_request_structure(incidence, available, output, session=request_session)
+            except BiltUnderconstrainedError:
+                # The target itself is underdetermined even with every offered input.
+                return None
+            except BiltAnalysisError:
+                # A later route may use a subset of an overconstrained boundary.
+                continue
+
+            required = self._expanded_required_inputs(structure, output)
             if required is not None:
                 return required
         return None
 
-    def _expanded_required_inputs(
-        self, available: set[str], output: str, session: NativePlanningSession
-    ) -> frozenset[str] | None:
-        if not any(
-            isinstance(constituent, SubSystemConstituent) for constituent in self.full_incidence_graph.constituents
-        ):
-            return None
-        try:
-            structure = validate_request_structure(self.full_incidence_graph, available, output, session=session)
-        except BiltAnalysisError:
-            return None
+    @staticmethod
+    def _expanded_required_inputs(structure: ValidatedStructure | None, output: str) -> frozenset[str] | None:
         if structure is None:
             return None
         coupled = locally_unsupported_blocks(structure, output)

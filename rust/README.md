@@ -446,11 +446,16 @@ own matching contracts. Rust covers the proof exhaustively on small graphs,
 and Python covers model and classification integration.
 
 Required-input queries try local planning first. After the first coupled
-block rejection, they check the same proof once for the request. A supported
-qualified route can then supply the inputs immediately. If validation fails,
-the proof is inconclusive or no qualified route succeeds, the local candidate
-iterator resumes. A provisional child-boundary probe still defers to the
-parent before this check.
+block rejection in a model with children, they validate the expanded scope
+once. If the requested output is in the underdetermined region even with all
+offered inputs, no local matching can supply it. An underdetermined branch
+elsewhere does not rule out the target. An overconstrained scope still permits
+local retries because a route may need only a subset of the offered inputs.
+
+For a validated scope, a supported qualified route can supply the inputs
+immediately. If the proof is inconclusive or no qualified route succeeds,
+the local candidate iterator resumes. A provisional child-boundary probe
+still defers to the parent before this check.
 
 ## Native coupled producer hints
 
