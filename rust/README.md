@@ -314,6 +314,13 @@ order. Both settlement and Python lookups use that same index. Membership
 checks read a single rank, and only explicit iteration exports the output
 ranks. Python resolves a source object only when a caller requests its value.
 
+For local required-input queries, settlement returns the supplied attribute
+IDs consumed by the selected target closure. Speculative child routes can
+settle additional producers, so only dependencies of selected blocks count.
+Only cyclic blocks cross into Python for mathematical classification. Child
+route callbacks exchange port sets directly. Full execution plans and
+qualified cross-subsystem queries still decode all selected blocks.
+
 ## Native incidence ownership
 
 Each ordinary implementation has one lazy, backend-independent

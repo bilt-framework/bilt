@@ -88,6 +88,21 @@ def test_boundary_input_breaks_coupling_and_allows_evaluation() -> None:
         assert PYTHON_BACKEND.chain_case(case).callable(a=4.0, y=1.0) == expected
 
 
+def test_input_query_classifies_coupling_before_accepting_a_route() -> None:
+    @transform
+    def answer(x: float) -> float:
+        return x * 2
+
+    @equation
+    def nonlinear(x: float, y: float, b: float) -> bool:
+        return x * y == b
+
+    linear = solver.CausalizationStructuralAnalyzer([total, difference, answer], PYTHON_BACKEND)
+    unsupported = solver.CausalizationStructuralAnalyzer([total, nonlinear, answer], PYTHON_BACKEND)
+    assert linear.required_inputs_for_target({"a", "b", "unused"}, "answer") == frozenset({"a", "b"})
+    assert unsupported.required_inputs_for_target({"a", "b"}, "answer") is None
+
+
 def test_transform_directions_are_respected() -> None:
     @transform
     def y(a: float) -> float:

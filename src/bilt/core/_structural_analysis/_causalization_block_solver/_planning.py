@@ -1,6 +1,6 @@
 """Construct an ordered execution plan from candidate assignments."""
 
-__all__ = ["plan_blocks", "plan_blocks_many"]
+__all__ = ["plan_blocks", "plan_blocks_many", "required_inputs"]
 
 import typing
 
@@ -38,7 +38,7 @@ def plan_blocks(  # noqa: PLR0913
         msg = f"No candidate producer for {output!r}."
         raise BiltExecutionPlanError(msg)
 
-    result = settled_blocks(
+    result, _ = settled_blocks(
         assignments,
         available,
         backend,
@@ -46,6 +46,23 @@ def plan_blocks(  # noqa: PLR0913
         preferred_boundaries=preferred_boundaries,
     )
     return _plan_settled_blocks(result, joint=False, allow_nonlinear=allow_nonlinear)
+
+
+def required_inputs(
+    assignments: LocalCandidate, available: set[str], output: str, *, backend: Backend
+) -> frozenset[str]:
+    """Validate only the coupled blocks and translate the selected input ranks."""
+    if output in available:
+        return frozenset({output})
+    if output not in assignments:
+        msg = f"No candidate producer for {output!r}."
+        raise BiltExecutionPlanError(msg)
+
+    result, required = settled_blocks(assignments, available, backend, targets=(output,), inputs_only=True)
+    if result != ():
+        _plan_settled_blocks(result, joint=False)
+    names = assignments.incidence.planning_names
+    return frozenset(names[rank] for rank in required)
 
 
 def plan_blocks_many(
@@ -61,7 +78,7 @@ def plan_blocks_many(
         msg = f"No candidate producer for multi-output targets {targets!r}."
         raise BiltExecutionPlanError(msg)
 
-    result = settled_blocks(assignments, available, backend, targets=targets)
+    result, _ = settled_blocks(assignments, available, backend, targets=targets)
     return _plan_settled_blocks(result, joint=True)
 
 

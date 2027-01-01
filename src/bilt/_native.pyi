@@ -61,6 +61,7 @@ type _LocalPlanProgress = tuple[
     tuple[str, int, list[int], str] | None,
     list[tuple[list[tuple[int, int, list[int] | None]], bool]],
     int | None,
+    list[int],
 ]
 
 class NativeLocalMatching:
@@ -86,8 +87,9 @@ class NativePlanningSession:
         targets: list[int],
         boundaries: list[tuple[int, list[int]]],
         options: tuple[bool, int | None],
+        inputs_only: bool,
     ) -> _LocalPlanProgress: ...
-    def resume_plan(self, inputs: list[int] | None) -> _LocalPlanProgress: ...
+    def resume_plan(self, inputs: list[int] | None, inputs_only: bool) -> _LocalPlanProgress: ...
     def resolution_entries(self) -> int: ...
     def start_expanded_search(self, output: str) -> None: ...
     def next_expanded_plan(

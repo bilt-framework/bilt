@@ -445,15 +445,40 @@ impl NativeTargetSettlement {
         (steps, rejected)
     }
 
-    pub(super) fn ordered_blocks(&self) -> (Vec<PlannedBlock>, Option<usize>) {
+    /// For route queries, export only the supplied inputs reached by this plan
+    /// and the cyclic blocks that still need mathematical classification.
+    pub(super) fn ordered_blocks(
+        &self,
+        inputs_only: bool,
+    ) -> (Vec<PlannedBlock>, Option<usize>, Vec<usize>) {
         let mut dependencies = vec![None; self.rows.len()];
         for (&output, (_, _, consumed, _)) in &self.steps {
             dependencies[output] = Some(consumed.clone());
         }
         let supplied: Vec<_> = self.available.iter().copied().collect();
         let (blocks, missing) = dependency_plan(&dependencies, &supplied, &self.targets);
+        let mut required = Vec::new();
+        if inputs_only {
+            // Settlement may have explored producers outside the chosen child route.
+            // A successful closure terminates only at supplied attributes.
+            for (members, _) in &blocks {
+                for &output in members {
+                    required.extend(
+                        dependencies[output]
+                            .as_deref()
+                            .expect("selected outputs have a producer")
+                            .iter()
+                            .copied()
+                            .filter(|id| self.available.contains(id)),
+                    );
+                }
+            }
+            required.sort_unstable();
+            required.dedup();
+        }
         let blocks = blocks
             .into_iter()
+            .filter(|(_, cyclic)| !inputs_only || *cyclic)
             .map(|(members, cyclic)| {
                 let steps = members
                     .into_iter()
@@ -465,7 +490,7 @@ impl NativeTargetSettlement {
                 (steps, cyclic)
             })
             .collect();
-        (blocks, missing)
+        (blocks, missing, required)
     }
 
     pub(super) fn resolution_entries(&self) -> usize {
@@ -577,6 +602,7 @@ mod tests {
         let (steps, rejected) = state.results();
         assert!(steps.is_empty());
         assert_eq!(rejected, Vec::<usize>::new());
+        assert_eq!(state.ordered_blocks(true), (vec![], Some(3), vec![]));
 
         let mut state = NativeTargetSettlement::new(
             vec![row(vec![]), row(vec![0]), row(vec![1])],
@@ -589,6 +615,59 @@ mod tests {
         .unwrap();
         assert_eq!(state.next_action().unwrap(), None);
         assert_eq!(state.results().0.len(), 3);
+        assert_eq!(state.ordered_blocks(true), (vec![], None, vec![]));
+    }
+
+    #[test]
+    fn input_query_retains_only_reachable_supplies_and_coupled_blocks() {
+        let mut state = NativeTargetSettlement::new(
+            vec![
+                None,
+                None,
+                None,
+                row(vec![0, 4]),
+                row(vec![3, 1]),
+                row(vec![0, 3]),
+            ],
+            vec![0, 1, 2],
+            vec![5],
+            vec![],
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(state.next_action().unwrap(), None);
+        let (blocks, missing, required) = state.ordered_blocks(true);
+        assert_eq!(missing, None);
+        assert_eq!(required, [0, 1]);
+        let (full, _, _) = state.ordered_blocks(false);
+        assert_eq!(full.len(), 2);
+        assert!(full[0].1);
+        assert_eq!(blocks, full[..1]);
+    }
+
+    #[test]
+    fn child_query_ignores_an_explored_but_unused_parent_producer() {
+        let mut state = NativeTargetSettlement::new(
+            vec![
+                None,
+                None,
+                row(vec![1]),
+                Some((7, vec![], vec![0, 2, 3], true)),
+            ],
+            vec![0, 1],
+            vec![3],
+            vec![],
+            false,
+            None,
+        )
+        .unwrap();
+        let request = state.next_action().unwrap().unwrap();
+        assert!(request.2.contains(&2));
+        state.resume_child_route(Some(vec![0])).unwrap();
+        assert_eq!(state.next_action().unwrap(), None);
+        assert!(state.steps.contains_key(&2));
+        assert_eq!(state.ordered_blocks(true), (vec![], None, vec![0]));
     }
 
     #[test]

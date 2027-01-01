@@ -322,7 +322,8 @@ def instrument(
 
             return plan
 
-        stack.enter_context(patch.object(scc_planning, "plan_blocks", checked_plan(scc_planning.plan_blocks)))
+        for name in ("plan_blocks", "required_inputs"):
+            stack.enter_context(patch.object(scc_planning, name, checked_plan(getattr(scc_planning, name))))
         stack.enter_context(patch.object(scc_expanded_planning, "plan_candidate", _counted_expanded_plan(counts)))
     else:
         stack.enter_context(

@@ -36,7 +36,7 @@ def _settle_route(
         pairs.append((incidence.planning_ids[output], source))
     session = NativePlanningSession(incidence.native, list(available))
     candidate = LocalCandidate(incidence, NativeLocalMatching(pairs), session=session)
-    result = settlement.settled_blocks(
+    result, _ = settlement.settled_blocks(
         candidate, available, PYTHON_BACKEND, targets=(target,), preferred_boundaries=preferred_boundaries
     )
     if isinstance(result, str):
@@ -105,6 +105,21 @@ def test_settlement_selects_a_route_from_offered_child_ports(
     assert steps[0].child_inputs == frozenset({input_port})
     assert steps[0].consumed == (f"child.{input_port}",)
     assert rejected == frozenset()
+
+
+def test_nested_input_query_does_not_construct_python_steps(
+    child: SubSystemConstituent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @equation
+    def supply(source: float, child: Child) -> bool:
+        return child.a == source
+
+    def forbidden(*_: object, **__: object) -> typing.Never:
+        pytest.fail("An acyclic route query should not construct a Python plan step.")
+
+    monkeypatch.setattr(settlement, "PlanStep", forbidden)
+    analyser = CausalizationStructuralAnalyzer([child, supply], PYTHON_BACKEND)
+    assert analyser.required_inputs_for_target({"source", "unused"}, "child.c") == frozenset({"source"})
 
 
 def test_settlement_accepts_a_parent_producer_for_a_child_input(
