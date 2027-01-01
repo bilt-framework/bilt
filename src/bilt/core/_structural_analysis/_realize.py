@@ -9,6 +9,7 @@ from bilt._backend._callable import BackendCallable, BackendOutput
 from bilt._backend._case import BackendCase
 from bilt._backend._errors import BiltBackendError
 from bilt._backend._python import PYTHON_BACKEND
+from bilt._native import realize_ordered
 from bilt.core._equation import BasicEquation
 from bilt.core._errors import BiltAnalysisError, BiltEquationDomainRequirementError
 from bilt.core._evaluation_context import current_evaluation
@@ -31,6 +32,7 @@ if typing.TYPE_CHECKING:
     import collections.abc
 
     from bilt._backend._base_backend import Backend
+    from bilt._native import _RealizedStage
     from bilt.core._structural_analysis._plan import AnalysisPlan, PlanBlock, PlanStep
 
 
@@ -48,60 +50,70 @@ def realize_plan(
     allow_nonlinear: bool = False,
 ) -> BackendCase | RealizationFailure | BlockRealizationFailure:
     """Realise ordered direct steps and supported linear blocks."""
-    symbol_domains = plan.request.input_domains.copy()
-    intermediates = []
-    outputs: list[BackendOutput] = []
-    for index, block in enumerate(plan.blocks):
+    reserved: set[str] | None = None
+
+    def compile_block(
+        index: int, domains: dict[str, Domain]
+    ) -> _RealizedStage | RealizationFailure | BlockRealizationFailure:
+        nonlocal reserved
+        block = plan.blocks[index]
         if block.is_cyclic:
-            name = f"__bilt_linear_solution_{index}"
-            names = {mangle_name(step.output) for step in plan.steps} | set(map(mangle_name, plan.inputs))
-            while name in names:
-                name += "_"
-            realized = _realize_cyclic_with_domains(
-                block, backend, symbol_domains, name, block_failures, allow_nonlinear=allow_nonlinear
+            if reserved is None:
+                reserved = {mangle_name(step.output) for step in plan.steps} | set(map(mangle_name, plan.inputs))
+            name = _solution_name(f"__bilt_linear_solution_{index}", reserved)
+            return _realize_cyclic_with_domains(
+                block, backend, domains, name, block_failures, allow_nonlinear=allow_nonlinear
             )
-            if isinstance(realized, BlockRealizationFailure):
-                return realized
-            callables, resolved = realized
-            intermediates.extend(callables)
-            symbol_domains.update(resolved)
-            outputs.extend(
-                BackendOutput(backend_name=callable_.name, port=name, domain=resolved[name])
-                for name, callable_ in zip(sorted(block.outputs), callables[1:], strict=True)
-            )
-            continue
+        return _realize_direct_step(block.steps[0], backend, domains)
 
-        step = block.steps[0]
-        if isinstance(step.operation, BasicEquation):
-            try:
-                _check_equation_domains(step, symbol_domains, step.consumed)
-            except BiltEquationDomainRequirementError as error:
-                return RealizationFailure(failed_plan_step=step, cause=error)
-        result = _operation_to_callable(
-            step,
-            backend=backend,
-            symbol_domains=symbol_domains,
-        )
-        if isinstance(result, RealizationFailure):
-            return result
-        intermediates.append(result)
+    return _realize_ordered_case(plan.request, len(plan.blocks), compile_block)
 
-        candidate_domain = _output_domain(result, step.output)
-        try:
-            _check_equation_domains(step, {step.output: candidate_domain}, (step.output,))
-        except BiltEquationDomainRequirementError as error:
-            return RealizationFailure(failed_plan_step=step, cause=error)
-        symbol_domains[step.output] = candidate_domain
-        outputs.append(BackendOutput(backend_name=result.name, port=step.output, domain=candidate_domain))
 
-    output = mangle_name(plan.output)
+def _realize_ordered_case[Failure](
+    request: EvaluationRequest,
+    block_count: int,
+    compile_block: collections.abc.Callable[[int, dict[str, Domain]], _RealizedStage | Failure],
+) -> BackendCase | Failure:
+    realized = realize_ordered(block_count, request.input_domains, compile_block)
+    if not isinstance(realized, tuple):
+        return realized
+    intermediates, outputs = realized
+    output = mangle_name(request.output)
     return BackendCase(
         name=output,
-        parameters=tuple(map(mangle_name, sorted(plan.inputs))),
+        parameters=tuple(map(mangle_name, sorted(request.input_domains))),
         intermediates=intermediates,
         return_name=output,
-        outputs=tuple(outputs),
+        outputs=tuple(
+            BackendOutput(backend_name=callable_.name, port=port, domain=domain) for port, callable_, domain in outputs
+        ),
     )
+
+
+def _solution_name(name: str, reserved: set[str]) -> str:
+    while name in reserved:
+        name += "_"
+    return name
+
+
+def _realize_direct_step(
+    step: PlanStep,
+    backend: Backend,
+    domains: dict[str, Domain],
+) -> _RealizedStage | RealizationFailure:
+    try:
+        _check_equation_domains(step, domains, step.consumed if isinstance(step.operation, BasicEquation) else ())
+    except BiltEquationDomainRequirementError as error:
+        return RealizationFailure(failed_plan_step=step, cause=error)
+    result = _operation_to_callable(step, backend=backend, symbol_domains=domains)
+    if isinstance(result, RealizationFailure):
+        return result
+    resolved = {step.output: _output_domain(result, step.output)}
+    try:
+        _check_equation_domains(step, resolved, (step.output,))
+    except BiltEquationDomainRequirementError as error:
+        return RealizationFailure(failed_plan_step=step, cause=error)
+    return (result,), resolved
 
 
 def _realize_cyclic_with_domains(  # noqa: PLR0913
@@ -112,7 +124,7 @@ def _realize_cyclic_with_domains(  # noqa: PLR0913
     failures: dict[BlockRealizationKey, BlockRealizationFailure] | None,
     *,
     allow_nonlinear: bool = False,
-) -> tuple[tuple[BackendCallable, ...], dict[str, Domain]] | BlockRealizationFailure:
+) -> _RealizedStage | BlockRealizationFailure:
     """Realise a joint block only when its selected equations meet minimum domains."""
     key: BlockRealizationKey = (
         frozenset((step, step.child_inputs) for step in block.steps),
