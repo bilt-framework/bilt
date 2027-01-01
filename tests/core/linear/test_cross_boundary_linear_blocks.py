@@ -175,6 +175,30 @@ def test_proven_cross_boundary_route_stops_local_input_search() -> None:
     assert sum(call.args[2] == "inner.x" for call in local.call_args_list) == 1
 
 
+def test_underconstrained_target_stops_local_input_search() -> None:
+    analyser = _crossing().analyser_for(PYTHON_BACKEND)
+    # Without inner.p the child balance and parent feedback leave three unknowns.
+    with (
+        patch.object(solver.planning, "required_inputs", wraps=solver.planning.required_inputs) as local,
+        patch.object(solver, "required_inputs_expanded", wraps=solver.required_inputs_expanded) as expanded,
+    ):
+        assert analyser.required_inputs_for_target({"q"}, "inner.x") is None
+
+    assert sum(call.args[2] == "inner.x" for call in local.call_args_list) == 1
+    expanded.assert_not_called()
+    assert analyser.required_inputs_for_target({"inner.p", "q"}, "inner.x") == frozenset({"inner.p", "q"})
+
+
+def test_underdetermined_branch_keeps_determined_cross_boundary_target() -> None:
+    @equation
+    def branch(inner: Pair, u: float, v: float) -> bool:
+        return u + v == inner.x
+
+    child = SubSystemConstituent("inner", Implementation(Pair, [balance]))
+    analyser = solver.CausalizationStructuralAnalyzer([feedback, child, branch], PYTHON_BACKEND)
+    assert analyser.required_inputs_for_target({"inner.p", "q"}, "inner.x") == frozenset({"inner.p", "q"})
+
+
 def test_inconclusive_expansion_keeps_later_local_input_routes() -> None:
     @equation
     def alternative(inner: Pair, raw: float) -> bool:
