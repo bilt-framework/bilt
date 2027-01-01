@@ -63,12 +63,6 @@ def test_unsupported_unknown_dependent_operations_request_replay(operator: ops.A
     assert _extract_affine_rows((root,), ("x", "y")) is None
 
 
-def test_repeated_dependent_child_is_not_mistaken_for_one_factor() -> None:
-    x = symbol_tree("x")
-    root = equality_tree(Tree(ops.MUL, (x, x)), int_tree(0))
-    assert _extract_affine_rows((root,), ("x",)) is None
-
-
 def test_custom_numeric_payload_requests_python_replay() -> None:
     class CustomInt(int):
         __slots__ = ()

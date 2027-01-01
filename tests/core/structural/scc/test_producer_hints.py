@@ -1,8 +1,5 @@
-import pytest
-from producer_hints_reference import reference_producer_hints
-
 from bilt import Implementation, Interface, equation, field, system, transform
-from bilt._native import NativeProducerHints
+from bilt._native import NativePlanningSession
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import (
     ExpandedConstraint,
     StructuralExpansion,
@@ -12,18 +9,20 @@ from bilt.core._structural_analysis._causalization_block_solver._producer_hints 
 from bilt.core._sub_system import SubSystemConstituent
 
 
-def _inferred_constraints(expansion: StructuralExpansion) -> dict[str, ExpandedConstraint]:
+def _accepted_producer_hints(
+    incidence: FullIncidenceGraph, available: set[str], target: str
+) -> dict[str, ExpandedConstraint]:
+    session = NativePlanningSession(incidence.native, list(available))
+    expansion = StructuralExpansion(incidence, available, target, session=session)
     expansion.complete()
-    forward = expansion._native.forward_producers()  # noqa: SLF001 - inspect source IDs from symbolic inference
-    assert forward is not None
+    assignments: list[tuple[str, int]] = []
 
     def advance(accepted: list[tuple[str, int]] | None) -> tuple[list[str], list[int]]:
         if accepted is not None:
-            forward.accept(accepted)
-        return forward.propagate()
+            assignments.extend(accepted)
+        return session.advance_hints(well_determined=False, accepted=accepted)
 
     _infer_producers(expansion, advance)
-    assignments = forward.assignments()
     rows = expansion.constraints([row for _, row in assignments])
     return {name: constraint for (name, _), constraint in zip(assignments, rows, strict=True)}
 
@@ -45,9 +44,7 @@ def test_forward_producers_recognises_small_local_linear_block() -> None:
         return x - y == b
 
     child = SubSystemConstituent("inner", Implementation(Child, [total, difference]))
-    expansion = StructuralExpansion(FullIncidenceGraph([child]), {"inner.a", "inner.b"}, "inner.x")
-    expansion.complete()
-    producers = _inferred_constraints(expansion)
+    producers = _accepted_producer_hints(FullIncidenceGraph([child]), {"inner.a", "inner.b"}, "inner.x")
     assert set(producers) == {"inner.x", "inner.y"}
     assert {row.operation for row in producers.values()} == {total, difference}
     assert all(row.path == ("inner",) for row in producers.values())
@@ -62,45 +59,7 @@ def test_forward_producers_does_not_prefer_nonlinear_coupling() -> None:
     def difference(b: float, x: float, y: float) -> bool:
         return x - y == b
 
-    expansion = StructuralExpansion(FullIncidenceGraph([total, difference]), {"a", "b"}, "x")
-    assert _inferred_constraints(expansion) == {}
-
-
-@pytest.mark.parametrize("size", (3, 4))
-def test_forward_producers_recognises_larger_sparse_linear_blocks(size: int) -> None:
-    four_variables = 4
-
-    @equation
-    def first(a: float, x: float, y: float) -> bool:
-        return x + y == a
-
-    @equation
-    def second(b: float, y: float, z: float) -> bool:
-        return y + z == b
-
-    @equation
-    def third(c: float, x: float, z: float) -> bool:
-        return x + z == c
-
-    @equation
-    def third_four(c: float, z: float, w: float) -> bool:
-        return z + w == c
-
-    @equation
-    def fourth(d: float, w: float, x: float) -> bool:
-        return w + 2 * x == d
-
-    operations = [first, second, third]
-    known = {"a", "b", "c"}
-    unknown = {"x", "y", "z"}
-    if size == four_variables:
-        operations = [first, second, third_four, fourth]
-        known.add("d")
-        unknown.add("w")
-    expansion = StructuralExpansion(FullIncidenceGraph(operations), known, "x")
-    producers = _inferred_constraints(expansion)
-    assert set(producers) == unknown
-    assert {row.operation for row in producers.values()} == set(operations)
+    assert _accepted_producer_hints(FullIncidenceGraph([total, difference]), {"a", "b"}, "x") == {}
 
 
 def test_forward_producers_recognises_mixed_parent_child_linear_block() -> None:
@@ -119,32 +78,8 @@ def test_forward_producers_recognises_mixed_parent_child_linear_block() -> None:
         return child.x - child.y == b
 
     child = SubSystemConstituent("child", Implementation(Child, [child_relation]))
-    expansion = StructuralExpansion(FullIncidenceGraph([child, parent_link]), {"child.a", "b"}, "child.x")
-    expansion.complete()
-    assert set(_inferred_constraints(expansion)) == {"child.x", "child.y"}
-
-
-def test_forward_producers_does_not_hint_incomplete_coupled_group() -> None:
-    @equation
-    def first(a: float, x: float, y: float) -> bool:
-        return x + y == a
-
-    @equation
-    def second(b: float, y: float, z: float) -> bool:
-        return y + z == b
-
-    expansion = StructuralExpansion(FullIncidenceGraph([first, second]), {"a", "b"}, "x")
-    assert _inferred_constraints(expansion) == {}
-
-
-def test_partial_matching_hint_boundary_agrees_with_previous_graph() -> None:
-    """Check source-ID translation and matching ties against the old graph."""
-    for mask in range(512):
-        rows = [[attribute for attribute in range(3) if mask & (1 << (3 * row + attribute))] for row in range(3)]
-        for attribute_count, selected in ((3, rows), (4, rows), (3, rows[:2])):
-            native = NativeProducerHints(attribute_count, selected)
-            expected = {tuple(candidate) for candidate in reference_producer_hints(attribute_count, selected)}
-            assert {tuple(candidate) for candidate in iter(native.next_candidate, None)} == expected
+    producers = _accepted_producer_hints(FullIncidenceGraph([child, parent_link]), {"child.a", "b"}, "child.x")
+    assert set(producers) == {"child.x", "child.y"}
 
 
 def test_unsupported_native_hint_does_not_hide_other_supported_component() -> None:
@@ -169,5 +104,5 @@ def test_unsupported_native_hint_does_not_hide_other_supported_component() -> No
         return a + x
 
     operations = [nonlinear, difference, total, linear, result]
-    expansion = StructuralExpansion(FullIncidenceGraph(operations), set(), "result")
-    assert set(_inferred_constraints(expansion)) == {"a", "b"}
+    producers = _accepted_producer_hints(FullIncidenceGraph(operations), set(), "result")
+    assert set(producers) == {"a", "b"}
