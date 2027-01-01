@@ -388,24 +388,12 @@ class CausalizationStructuralAnalyzer:
 
         for assignments in search.candidate_assignments(incidence, session, self._failures):
             try:
-                blocks = planning.plan_blocks(assignments, available, output, backend=self.backend)
+                return planning.required_inputs(assignments, available, output, backend=self.backend)
             except BiltAnalysisError as error:
                 if is_child_boundary_probe():
                     raise DeferredChildBoundaryError from error
                 needs_expanded |= isinstance(error.__cause__, BiltLinearBlockError)
                 continue
-
-            if output in available:
-                return frozenset({output})
-
-            produced = {step.output for block in blocks for step in block.steps}
-            return frozenset(
-                attribute
-                for block in blocks
-                for step in block.steps
-                for attribute in step.consumed
-                if attribute not in produced
-            )
 
         return self._expanded_required_inputs(available, output, request_session) if needs_expanded else None
 

@@ -19,11 +19,9 @@ from bilt.core._structural_analysis._causalization_block_solver import _planning
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Callable
+
     from bilt import Implementation
-    from bilt._backend import Backend
-    from bilt.core._structural_analysis._causalization_block_solver._matching import LocalCandidate
-    from bilt.core._structural_analysis._causalization_block_solver._settle_assignments import PreferredChildBoundaries
-    from bilt.core._structural_analysis._plan import PlanBlock
 
 
 class PlanSearchBudgetError(Exception):
@@ -68,31 +66,20 @@ class NestedCoupledTrial:
             msg = "Each trial must be analysed once."
             raise RuntimeError(msg)
 
-        original_plan = _planning.plan_blocks
+        def limited[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+            def attempt(*args: P.args, **kwargs: P.kwargs) -> R:
+                self.plan_attempts += 1
+                if self.plan_attempts > PLAN_ATTEMPT_BUDGET:
+                    raise PlanSearchBudgetError
+                return function(*args, **kwargs)
 
-        def limited_plan(  # noqa: PLR0913
-            assignments: LocalCandidate,
-            available: set[str],
-            output: str,
-            *,
-            backend: Backend,
-            preferred_boundaries: PreferredChildBoundaries = None,
-            allow_nonlinear: bool = False,
-        ) -> tuple[PlanBlock, ...]:
-            self.plan_attempts += 1
-            if self.plan_attempts > PLAN_ATTEMPT_BUDGET:
-                raise PlanSearchBudgetError
-            return original_plan(
-                assignments,
-                available,
-                output,
-                backend=backend,
-                preferred_boundaries=preferred_boundaries,
-                allow_nonlinear=allow_nonlinear,
-            )
+            return attempt
 
         try:
-            with patch.object(_planning, "plan_blocks", limited_plan):
+            with (
+                patch.object(_planning, "plan_blocks", limited(_planning.plan_blocks)),
+                patch.object(_planning, "required_inputs", limited(_planning.required_inputs)),
+            ):
                 self.result = self.implementation.analyser_for(PYTHON_BACKEND).analyse(self.request)
         except PlanSearchBudgetError as error:
             self.result = error

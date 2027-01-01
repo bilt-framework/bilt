@@ -16,7 +16,12 @@ use pyo3::prelude::*;
 
 type QualifiedAssignment = (usize, usize, String);
 type QualifiedBlock = (Vec<QualifiedAssignment>, bool);
-type LocalProgress = (Option<RouteRequest>, Vec<PlannedBlock>, Option<usize>);
+type LocalProgress = (
+    Option<RouteRequest>,
+    Vec<PlannedBlock>,
+    Option<usize>,
+    Vec<usize>,
+);
 pub(super) type ExpandedPlan = (Vec<QualifiedBlock>, Option<String>, bool);
 
 /// Keep the ranked source rows attached to the candidate that exposed them.
@@ -209,6 +214,7 @@ impl NativePlanningSession {
         targets: Vec<usize>,
         boundaries: Vec<(usize, Vec<usize>)>,
         options: (bool, Option<usize>),
+        inputs_only: bool,
     ) -> PyResult<LocalProgress> {
         let rows = self
             .root
@@ -226,12 +232,16 @@ impl NativePlanningSession {
         if let Some(previous) = self.settlement.replace(settlement) {
             self.completed_resolution_entries += previous.resolution_entries();
         }
-        self.plan_progress()
+        self.plan_progress(inputs_only)
     }
 
-    fn resume_plan(&mut self, inputs: Option<Vec<usize>>) -> PyResult<LocalProgress> {
+    fn resume_plan(
+        &mut self,
+        inputs: Option<Vec<usize>>,
+        inputs_only: bool,
+    ) -> PyResult<LocalProgress> {
         self.settlement_mut()?.resume_child_route(inputs)?;
-        self.plan_progress()
+        self.plan_progress(inputs_only)
     }
 
     fn resolution_entries(&self) -> usize {
@@ -357,13 +367,13 @@ impl NativePlanningSession {
         }
     }
 
-    fn plan_progress(&mut self) -> PyResult<LocalProgress> {
+    fn plan_progress(&mut self, inputs_only: bool) -> PyResult<LocalProgress> {
         let settlement = self.settlement_mut()?;
         if let Some(action) = settlement.next_action()? {
-            return Ok((Some(action), Vec::new(), None));
+            return Ok((Some(action), Vec::new(), None, Vec::new()));
         }
-        let (blocks, missing) = settlement.ordered_blocks();
-        Ok((None, blocks, missing))
+        let (blocks, missing, required) = settlement.ordered_blocks(inputs_only);
+        Ok((None, blocks, missing, required))
     }
 
     fn settlement_mut(&mut self) -> PyResult<&mut NativeTargetSettlement> {

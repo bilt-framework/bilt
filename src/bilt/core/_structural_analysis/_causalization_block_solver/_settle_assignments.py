@@ -69,33 +69,37 @@ class DeferredChildBoundaryError(Exception):
     """The initial matching needs to consider a child input that is not established."""
 
 
-def settled_blocks(
+def settled_blocks(  # noqa: PLR0913
     assignments: LocalCandidate,
     available: collections.abc.Set[str],
     backend: Backend,
     *,
     targets: tuple[str, ...],
     preferred_boundaries: PreferredChildBoundaries = None,
-) -> PlannedBlocks | str:
+    inputs_only: bool = False,
+) -> tuple[PlannedBlocks | str, list[int]]:
     """Run settlement and order its dependency blocks before decoding the steps."""
     incidence = assignments.incidence
     names = incidence.planning_names
     ids = incidence.planning_ids
     operation_at = incidence.constituent
     engine = assignments.session
-    action, blocks, missing = start_local_plan(
+    action, blocks, missing, required = start_local_plan(
         engine,
         assignments.matching,
         [ids[name] for name in targets if name in ids],
         _indexed_boundaries(ids, preferred_boundaries),
         settlement_route_policy(),
+        inputs_only=inputs_only,
     )
     while action is not None:
         inputs = _resolve_route_action(action, assignments, available, backend, ordered_names=names, ids=ids)
-        action, blocks, missing = resume_local_plan(engine, inputs)
+        action, blocks, missing, required = resume_local_plan(engine, inputs, inputs_only=inputs_only)
     if missing is not None:
-        return names[missing]
-    return tuple(
+        return names[missing], required
+    if not blocks:
+        return (), required
+    decoded = tuple(
         (
             tuple(
                 _plan_step(output, operation, child_inputs, names, operation_at)
@@ -105,6 +109,7 @@ def settled_blocks(
         )
         for steps, cyclic in blocks
     )
+    return decoded, required
 
 
 def _indexed_boundaries(
@@ -118,18 +123,22 @@ def _indexed_boundaries(
     ]
 
 
-def start_local_plan(
+def start_local_plan(  # noqa: PLR0913
     session: NativePlanningSession,
     matching: NativeLocalMatching,
     targets: list[int],
     boundaries: list[tuple[int, list[int]]],
     options: tuple[bool, int | None],
+    *,
+    inputs_only: bool,
 ) -> _LocalPlanProgress:
-    return session.start_plan(matching, targets, boundaries, options)
+    return session.start_plan(matching, targets, boundaries, options, inputs_only)
 
 
-def resume_local_plan(session: NativePlanningSession, inputs: list[int] | None) -> _LocalPlanProgress:
-    return session.resume_plan(inputs)
+def resume_local_plan(
+    session: NativePlanningSession, inputs: list[int] | None, *, inputs_only: bool
+) -> _LocalPlanProgress:
+    return session.resume_plan(inputs, inputs_only)
 
 
 def _resolve_route_action(  # noqa: PLR0913 - Python route policy and source sidecar
@@ -153,14 +162,14 @@ def _resolve_route_action(  # noqa: PLR0913 - Python route policy and source sid
         msg = f"Native settlement requested a child route for {operation!r}."
         raise TypeError(msg)
     boundary = {ordered_names[index] for index in boundary_ids}
-    step = (
-        _established_child_step(operation, output, boundary, backend, assignments=assignments, available=available)
+    child_inputs = (
+        _established_child_inputs(operation, output, boundary, backend, assignments=assignments, available=available)
         if policy == "established"
-        else _lookup_child_step(operation, output, boundary, backend)
+        else _lookup_child_inputs(operation, output, boundary, backend)
     )
-    if step is None or step.child_inputs is None:
+    if child_inputs is None:
         return None
-    return [ids[operation.qualify(port)] for port in step.child_inputs]
+    return [ids[operation.qualify(port)] for port in child_inputs]
 
 
 def _plan_step(
@@ -178,21 +187,18 @@ def _plan_step(
     )
 
 
-def _lookup_child_step(
+def _lookup_child_inputs(
     operation: SubSystemConstituent,
     output: str,
     boundary: collections.abc.Set[str],
     backend: Backend,
-) -> PlanStep | None:
-    """Find a child step within the offered boundary, excluding the target."""
+) -> frozenset[str] | None:
+    """Find child inputs within the offered boundary, excluding the target."""
     candidate_ports = (set(operation.__bilt_parameters__) & boundary) - {output}
-    child_inputs = operation.required_inputs_for(output, backend, within=candidate_ports)
-    if child_inputs is None:
-        return None
-    return PlanStep(operation=operation, output=output, child_inputs=child_inputs)
+    return operation.required_inputs_for(output, backend, within=candidate_ports)
 
 
-def _established_child_step(  # noqa: PLR0913
+def _established_child_inputs(  # noqa: PLR0913
     operation: SubSystemConstituent,
     output: str,
     established: collections.abc.Set[str],
@@ -200,39 +206,39 @@ def _established_child_step(  # noqa: PLR0913
     *,
     assignments: collections.abc.Mapping[str, BiltModelConstituent],
     available: collections.abc.Set[str],
-) -> PlanStep | None:
+) -> frozenset[str] | None:
     """Retry without derived siblings only when the ordinary child route overconstrains."""
-    step = _lookup_child_step(operation, output, established, backend)
-    if step is None or step.child_inputs is None:
-        return step
+    child_inputs = _lookup_child_inputs(operation, output, established, backend)
+    if child_inputs is None:
+        return child_inputs
 
     sibling_outputs = {
         port for port in established if port not in available and port != output and assignments.get(port) is operation
     }
-    if not sibling_outputs or not any(operation.child_port(port) in step.child_inputs for port in sibling_outputs):
-        return step
+    if not sibling_outputs or not any(operation.child_port(port) in child_inputs for port in sibling_outputs):
+        return child_inputs
 
     child_incidence = operation.implementation.structural_analysis().incidence
     try:
         validate_request_structure(
             child_incidence,
-            set(step.child_inputs),
+            set(child_inputs),
             operation.child_port(output),
         )
     except BiltOverconstrainedError:
-        reduced = _lookup_child_step(operation, output, established - sibling_outputs, backend)
-        if reduced is not None and reduced.child_inputs is not None:
+        reduced = _lookup_child_inputs(operation, output, established - sibling_outputs, backend)
+        if reduced is not None:
             try:
                 validate_request_structure(
                     child_incidence,
-                    set(reduced.child_inputs),
+                    set(reduced),
                     operation.child_port(output),
                 )
             except BiltOverconstrainedError:
                 pass
             else:
                 return reduced
-    return step
+    return child_inputs
 
 
 def _child_inputs(
