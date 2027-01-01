@@ -1,4 +1,5 @@
 import typing
+from unittest.mock import patch
 
 import jax
 import numpy as np
@@ -158,6 +159,36 @@ def test_cross_boundary_block_inside_nested_children(backend: Backend, depth: in
 def test_required_input_query_reaches_a_cross_boundary_child_block(backend: Backend) -> None:
     child = SubSystemConstituent("module", _nested_crossing(0))
     assert child.required_inputs_for("module.x", backend, within={"module.p", "module.q"}) == frozenset({"p", "q"})
+
+
+def test_proven_cross_boundary_route_stops_local_input_search() -> None:
+    analyser = _crossing().analyser_for(PYTHON_BACKEND)
+    with (
+        patch.object(solver.planning, "required_inputs", wraps=solver.planning.required_inputs) as local,
+        patch.object(solver, "required_inputs_expanded", wraps=solver.required_inputs_expanded) as expanded,
+    ):
+        required = analyser.required_inputs_for_target({"inner.p", "q", "unused"}, "inner.x")
+
+    assert required == frozenset({"inner.p", "q"})
+    expanded.assert_called_once()
+    # A child may still search for its own unqualified outputs.
+    assert sum(call.args[2] == "inner.x" for call in local.call_args_list) == 1
+
+
+def test_inconclusive_expansion_keeps_later_local_input_routes() -> None:
+    @equation
+    def alternative(inner: Pair, raw: float) -> bool:
+        return inner.x + 2 * inner.y == raw
+
+    # Offering all three supplies overconstrains the expanded scope. A later
+    # matching can use just the two parent equations and omit inner.p.
+    child = SubSystemConstituent("inner", Implementation(Pair, [balance]))
+    analyser = solver.CausalizationStructuralAnalyzer([feedback, child, alternative], PYTHON_BACKEND)
+    with patch.object(solver, "validate_request_structure", wraps=solver.validate_request_structure) as validate:
+        required = analyser.required_inputs_for_target({"inner.p", "q", "raw"}, "inner.y")
+
+    assert required == frozenset({"q", "raw"})
+    validate.assert_called_once()
 
 
 def test_parent_and_child_unit_declarations_and_quantity_constants_survive_the_joint_solve(backend: Backend) -> None:
@@ -372,4 +403,5 @@ def test_constant_cross_boundary_block_has_no_external_inputs(backend: Backend) 
         return inner.x - inner.y == difference_value
 
     parent = Implementation(Pair, [relation], internal_implementations={"inner": Implementation(Pair, [constant])})
+    assert parent.analyser_for(backend).required_inputs_for_target(set(), "inner.x") == frozenset()
     assert parent.evaluate({}, "inner.x", backend) == pytest.approx(6.0)

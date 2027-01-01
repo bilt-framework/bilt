@@ -445,6 +445,13 @@ across perfect assignments. Execution search and producer hints use their
 own matching contracts. Rust covers the proof exhaustively on small graphs,
 and Python covers model and classification integration.
 
+Required-input queries try local planning first. After the first coupled
+block rejection, they check the same proof once for the request. A supported
+qualified route can then supply the inputs immediately. If validation fails,
+the proof is inconclusive or no qualified route succeeds, the local candidate
+iterator resumes. A provisional child-boundary probe still defers to the
+parent before this check.
+
 ## Native coupled producer hints
 
 When ordinary forward inference stalls, Python still tries equation groups
