@@ -50,10 +50,12 @@ def required_inputs_expanded(structure: ValidatedStructure, output: str) -> froz
     """Discover a primitive route without compiling it or requiring input domains."""
     session = structure.session
     session.start_expanded_search(output)
-    while candidate := next_expanded_plan(session, []):
+    while candidate := next_expanded_plan(session, [], inputs_only=True):
         try:
-            blocks, _ = planning.plan_candidate(structure, candidate)
+            # Only coupled blocks need a mathematical verdict for this query.
+            planning.plan_candidate(structure, candidate)
         except BiltAnalysisError:
             continue
-        return planning.required_inputs(blocks)
+        _, _, _, required = candidate
+        return frozenset(required)
     return None

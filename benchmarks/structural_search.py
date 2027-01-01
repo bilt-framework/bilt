@@ -196,14 +196,14 @@ def _counted_operation(
     return call
 
 
-def _counted_matching[Engine, Result](
-    counts: Counter[str], budget: int | None, function: Callable[[Engine, list[tuple[int, int]]], Result | None]
-) -> Callable[[Engine, list[tuple[int, int]]], Result | None]:
+def _counted_matching[**P, Result](
+    counts: Counter[str], budget: int | None, function: Callable[P, Result | None]
+) -> Callable[P, Result | None]:
     label = "execution_matching_calls"
 
     @functools.wraps(function)
-    def call(search: Engine, failed: list[tuple[int, int]]) -> Result | None:
-        result = function(search, failed)
+    def call(*args: P.args, **kwargs: P.kwargs) -> Result | None:
+        result = function(*args, **kwargs)
         if result is not None:
             if budget is not None and counts[label] >= budget:
                 raise SearchWorkBudgetError(label)

@@ -8,7 +8,9 @@ from bilt._native import coupled_components
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
+from bilt.core._structural_analysis._causalization_block_solver import _expanded_planning
 from bilt.core._structural_analysis._causalization_block_solver._coupling import coupled_ancestors
+from bilt.core._structural_analysis._causalization_block_solver._expanded_search import required_inputs_expanded
 from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import FullIncidenceGraph
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
 from bilt.core._sub_system import SubSystemConstituent
@@ -101,6 +103,34 @@ def test_input_query_classifies_coupling_before_accepting_a_route() -> None:
     unsupported = solver.CausalizationStructuralAnalyzer([total, nonlinear, answer], PYTHON_BACKEND)
     assert linear.required_inputs_for_target({"a", "b", "unused"}, "answer") == frozenset({"a", "b"})
     assert unsupported.required_inputs_for_target({"a", "b"}, "answer") is None
+
+
+def test_expanded_input_query_keeps_qualified_supplies_and_classifies_cycles() -> None:
+    @equation
+    def nonlinear(x: float, y: float, b: float) -> bool:
+        return x * y == b
+
+    @equation
+    def consumer(answer: float, offset: float, child: Ports) -> bool:
+        return answer == child.x + offset
+
+    available = {"child.a", "child.b", "offset", "unused"}
+    for relation, expected in ((difference, frozenset({"child.a", "child.b", "offset"})), (nonlinear, None)):
+        child = SubSystemConstituent("child", Implementation(Ports, [total, relation]))
+        structure = validate_request_structure(FullIncidenceGraph([child, consumer]), available, "answer")
+        assert structure is not None
+        assert required_inputs_expanded(structure, "answer") == expected
+
+
+def test_acyclic_expanded_input_query_skips_python_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    def forbidden(*_: object, **__: object) -> typing.Never:
+        pytest.fail("An acyclic input query should not construct a qualified step.")
+
+    child = SubSystemConstituent("child", Implementation(Ports, [total]))
+    structure = validate_request_structure(FullIncidenceGraph([child]), {"child.a", "child.y"}, "child.x")
+    assert structure is not None
+    monkeypatch.setattr(_expanded_planning, "QualifiedStep", forbidden)
+    assert required_inputs_expanded(structure, "child.x") == frozenset({"child.a", "child.y"})
 
 
 def test_transform_directions_are_respected() -> None:
