@@ -31,6 +31,11 @@ def energy(e: Energy, m: Mass, v: Velocity) -> bool:
 
 
 @equation
+def correct_energy(e: Energy, m: Mass, v: Velocity) -> bool:
+    return e == 0.5 * m * v**2
+
+
+@equation
 def momentum(p: Momentum, m: Mass, v: Velocity) -> bool:
     return p == m * v
 
@@ -102,3 +107,16 @@ def test_default_does_not_search() -> None:
         Implementation(Particle, [energy, momentum]), PROPERTIES, independent=BOUNDARY, preview=True
     )
     assert all(result.counterexample is None for result in report.results)
+
+
+def test_correct_energy_is_proven() -> None:
+    report = verify_properties(
+        Implementation(Particle, [correct_energy, momentum]),
+        PROPERTIES,
+        independent=BOUNDARY,
+        assumptions={"m": "nonnegative"},
+        counterexamples=True,
+        preview=True,
+    )
+    assert report.all_proven
+    assert report.results[0].source_equations == frozenset({"correct_energy", "momentum"})

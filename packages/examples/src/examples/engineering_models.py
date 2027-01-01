@@ -3,9 +3,19 @@
 from typing import TYPE_CHECKING, Annotated
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.units.dimensions import CURRENT, DYNAMIC_VISCOSITY, POWER, PRESSURE, RESISTANCE, TEMPERATURE, TIME, VOLTAGE
+from bilt.units.dimensions import (
+    CURRENT,
+    DIMENSIONLESS,
+    DYNAMIC_VISCOSITY,
+    POWER,
+    PRESSURE,
+    RESISTANCE,
+    TEMPERATURE,
+    TIME,
+    VOLTAGE,
+)
 from bilt.verification import verify_properties
-from bilt.verification.properties import Conservation, Monotonicity, NonNegative
+from bilt.verification.properties import BoundaryValue, Conservation, DifferentialIdentity, Monotonicity, NonNegative
 
 if TYPE_CHECKING:
     from bilt.verification import PropertyReport
@@ -152,6 +162,91 @@ def verify_thermal_link(*, incorrect: bool = False) -> PropertyReport:
         ),
         independent=frozenset({"delta", "conductance"}),
         assumptions={"conductance": "nonnegative"},
+        counterexamples=True,
+        preview=True,
+    )
+
+
+Strain = Annotated[Quantity, DIMENSIONLESS]
+
+
+@system
+class ElasticSolid(metaclass=Interface):
+    """Uniaxial linear elasticity with stored energy density."""
+
+    modulus: Stress = field()
+    strain: Strain = field()
+    stress: Stress = field()
+    energy_density: Stress = field()
+
+
+@equation
+def elastic_stress(stress: Stress, modulus: Stress, strain: Strain) -> bool:
+    """Relate stress to strain."""
+    return stress == modulus * strain
+
+
+@equation
+def elastic_energy(energy_density: Stress, modulus: Stress, strain: Strain) -> bool:
+    """Compute the stored energy density."""
+    return energy_density == 0.5 * modulus * strain**2
+
+
+@equation
+def wrong_elastic_energy(energy_density: Stress, modulus: Stress, strain: Strain) -> bool:
+    """Omit the energy coefficient deliberately."""
+    return energy_density == modulus * strain**2
+
+
+def verify_elasticity(*, incorrect: bool = False) -> PropertyReport:
+    """Check work conjugacy and reference values at fixed modulus."""
+    return verify_properties(
+        Implementation(ElasticSolid, [elastic_stress, wrong_elastic_energy if incorrect else elastic_energy]),
+        (
+            DifferentialIdentity("energy_density", "strain", "stress", ("modulus",)),
+            BoundaryValue("stress", (("strain", 0),), 0, ("modulus",)),
+            BoundaryValue("energy_density", (("strain", 0),), 0, ("modulus",)),
+        ),
+        independent=frozenset({"modulus", "strain"}),
+        assumptions={"modulus": "nonnegative"},
+        counterexamples=True,
+        preview=True,
+    )
+
+
+@system
+class SeriesResistance(metaclass=Interface):
+    """Two resistors in series with dependent total resistance."""
+
+    current: Current = field()
+    first: Resistance = field()
+    second: Resistance = field()
+    resistance: Resistance = field()
+    voltage: Voltage = field()
+
+
+@equation
+def total_resistance(resistance: Resistance, first: Resistance, second: Resistance) -> bool:
+    """Compute the equivalent resistance of a series pair."""
+    return resistance == first + second
+
+
+@equation
+def wrong_ohmic_voltage(voltage: Voltage, current: Current, resistance: Resistance) -> bool:
+    """Double the voltage coefficient deliberately."""
+    return voltage == 2 * resistance * current
+
+
+def verify_resistor_tangent(*, incorrect: bool = False) -> PropertyReport:
+    """Check the exact voltage tangent against the independently modelled resistance."""
+    return verify_properties(
+        Implementation(SeriesResistance, [total_resistance, wrong_ohmic_voltage if incorrect else ohmic_voltage]),
+        (
+            DifferentialIdentity("voltage", "current", "resistance", ("first", "second")),
+            BoundaryValue("voltage", (("current", 0),), 0, ("first", "second")),
+        ),
+        independent=frozenset({"current", "first", "second"}),
+        assumptions={"first": "nonnegative", "second": "nonnegative"},
         counterexamples=True,
         preview=True,
     )

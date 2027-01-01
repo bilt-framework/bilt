@@ -7,12 +7,15 @@ import pytest
 
 from bilt import Implementation, Interface, Quantity, equation, field, preview, system
 from bilt.errors import BiltPreviewError
-from bilt.physics.mechanics import KineticEnergy, Mass, Momentum, Velocity
-from bilt.units.dimensions import DIMENSIONLESS
+from bilt.units.dimensions import DIMENSIONLESS, ENERGY, LENGTH, MASS, TIME
 from bilt.verification import assess_property_independence, identify_constitutive
 from bilt.verification.properties import BoundaryValue, DifferentialIdentity, NonNegative
 
 Coefficient = Annotated[Quantity, DIMENSIONLESS]
+Mass = Annotated[Quantity, MASS]
+Velocity = Annotated[Quantity, LENGTH / TIME]
+KineticEnergy = Annotated[Quantity, ENERGY]
+Momentum = Annotated[Quantity, MASS * LENGTH / TIME]
 
 
 @system

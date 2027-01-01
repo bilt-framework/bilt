@@ -48,7 +48,18 @@ not an equality identifying the missing multiplier.
 ## Verify correct and incorrect engineering equations
 
 ```python exec="on" source="above"
-from examples.engineering_models import verify_resistor, verify_shear, verify_thermal_link
+from examples.engineering_models import (
+    verify_elasticity,
+    verify_resistor,
+    verify_resistor_tangent,
+    verify_shear,
+    verify_thermal_link,
+)
+
+assert verify_elasticity().all_proven
+assert verify_resistor_tangent().all_proven
+assert verify_elasticity(incorrect=True).results[0].status == "disproven"
+assert verify_resistor_tangent(incorrect=True).results[0].status == "disproven"
 
 assert verify_shear().all_proven
 assert verify_resistor().all_proven
@@ -60,9 +71,13 @@ assert not verify_thermal_link(incorrect=True).all_proven
 ```
 
 The model checks use nonnegative dissipation, monotonicity and signed balances.
-Exact tangent identification is shown separately in the synthesis examples:
-model-level differential identities currently require a dependent right-hand
-quantity, unlike coefficient identification, which accepts an independent one.
+The elasticity check proves work conjugacy and zero reference values. The
+resistor tangent check uses the dependent total resistance of two resistors
+in series, so the derivative is compared against independently modelled
+resistance. Model-level differential identities currently require a dependent
+right-hand quantity, unlike coefficient identification, which accepts an
+independent one. All these checks use explicit property declarations without
+selecting a physical theory.
 
 The incorrect models reverse a shear law or a signed balance while retaining
 dimensional compatibility. An unproven balance is not necessarily a disproof;

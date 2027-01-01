@@ -17,12 +17,15 @@ from fractions import Fraction
 from typing import Annotated
 
 from bilt import Implementation, Interface, Quantity, equation, field, system
-from bilt.physics.mechanics import KineticEnergy, Mass, Momentum, Velocity
-from bilt.units.dimensions import DIMENSIONLESS
+from bilt.units.dimensions import DIMENSIONLESS, ENERGY, LENGTH, MASS, TIME
 from bilt.verification import identify_constitutive
 from bilt.verification.properties import DifferentialIdentity
 
 Coefficient = Annotated[Quantity, DIMENSIONLESS]
+Mass = Annotated[Quantity, MASS]
+Velocity = Annotated[Quantity, LENGTH / TIME]
+KineticEnergy = Annotated[Quantity, ENERGY]
+Momentum = Annotated[Quantity, MASS * LENGTH / TIME]
 
 
 @system
@@ -62,6 +65,11 @@ assert solution is not None
 assert solution.status == "identified"
 assert solution.particular == (Fraction(1, 2), Fraction(1))
 ```
+
+The example requires only dimension annotations and explicitly supplied
+identities. It uses no predefined physics theory or semantic quantity kind.
+The inertia identity is stronger than the momentum monotonicity expectation
+in the Newtonian theory template.
 
 The equality solution gives coefficients in lexicographic parameter order.
 It consists of a particular vector plus arbitrary combinations of free
@@ -175,6 +183,65 @@ independence analyses apply to the returned identification report. This
 is a bounded polynomial family, not general equation discovery. A unique
 equality solution does not certify unchecked laws or physical applicability.
 Empty bases and exceeded budgets produce unknown identification.
+
+For unrestricted functions, the two derivative identities also permit
+integration constants depending on mass. The reference values
+\(p(m,0)=E(m,0)=0\) remove that freedom. The generated basis already
+excludes these constants.
+
+## Verify the inferred law independently
+
+The following implementation contains only the proposed constitutive
+equations. The energy derivative identity is supplied separately as a
+claim to verify. The caller establishes that the scalar coordinates
+describe one particle in an appropriate inertial frame, with mass fixed
+during velocity differentiation. The sign assumption is explicit.
+
+```python exec="on" source="above"
+from typing import Annotated
+
+from bilt import Implementation, Interface, Quantity, equation, field, system
+from bilt.units.dimensions import ENERGY, LENGTH, MASS, TIME
+from bilt.verification import verify_properties
+from bilt.verification.properties import DifferentialIdentity
+
+Mass = Annotated[Quantity, MASS]
+Velocity = Annotated[Quantity, LENGTH / TIME]
+Energy = Annotated[Quantity, ENERGY]
+Momentum = Annotated[Quantity, MASS * LENGTH / TIME]
+
+
+@system
+class Particle(metaclass=Interface):
+    m: Mass = field()
+    v: Velocity = field()
+    e: Energy = field()
+    p: Momentum = field()
+
+
+@equation
+def energy(e: Energy, m: Mass, v: Velocity) -> bool:
+    return e == 0.5 * m * v**2
+
+
+@equation
+def momentum(p: Momentum, m: Mass, v: Velocity) -> bool:
+    return p == m * v
+
+
+report = verify_properties(
+    Implementation(Particle, [energy, momentum]),
+    (DifferentialIdentity("e", "v", "p", ("m",)),),
+    independent=frozenset({"m", "v"}),
+    assumptions={"m": "nonnegative"},
+    preview=True,
+)
+assert report.all_proven
+```
+
+Direct verification does not establish the contextual applicability
+conditions or automatically match semantic roles. Use theory binding
+when that additional template-based assessment is needed.
 
 See [the theory notes](verification-theory.md) for the mathematics and
 [engineering examples](engineering-verification.md) for applications.
