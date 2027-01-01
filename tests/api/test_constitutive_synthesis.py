@@ -24,7 +24,12 @@ def test_newtonian_synthesis() -> None:
     solution = result.identification.equality_solution
     assert solution is not None
     assert solution.status == "identified"
-    assert solution.particular == (Fraction(1, 2), Fraction(1))
+    assert solution.particular is not None
+    coefficients = dict(zip(solution.parameters, solution.particular, strict=True))
+    assert {(term.quantity, term.monomial): coefficients[term.coefficient] for term in result.terms} == {
+        ("e", ("m", "v", "v")): Fraction(1, 2),
+        ("p", ("m", "v")): Fraction(1),
+    }
     assert assess_property_independence(result.identification, preview=True).minimal_subset == (0, 1)
 
 
@@ -32,6 +37,8 @@ def test_underdetermined_family() -> None:
     report = synthesize_constitutive(DIMENSIONS, TARGETS, (IDENTITY,), preview=True).identification
     assert report.equality_solution is not None
     assert report.equality_solution.status == "underdetermined"
+    assert report.equality_solution.degrees_of_freedom == 1
+    assert report.equality_solution.directions == ((Fraction(1), Fraction(2)),)
 
 
 def test_inconsistent_family() -> None:
