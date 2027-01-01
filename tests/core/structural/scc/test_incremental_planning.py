@@ -11,6 +11,8 @@ from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver import _backend as solver
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
+from bilt.core._structural_analysis._plan import PlanStep
+from bilt.core._structural_analysis._realize import RealizationFailure
 from bilt.symbolic._domains import Domain
 
 if typing.TYPE_CHECKING:
@@ -46,7 +48,10 @@ def _evaluate(analyser: CausalizationStructuralAnalyzer, output: str, inputs: di
         return typing.cast("float", compiled.callable(**used))
 
 
-def test_second_output_reuses_prior_matching_without_graph_build(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("reject_seed", "expected_builds"), ((False, 1), (True, 2)))
+def test_second_output_reuses_only_a_valid_prior_matching(
+    monkeypatch: pytest.MonkeyPatch, expected_builds: int, *, reject_seed: bool
+) -> None:
     analyser = CausalizationStructuralAnalyzer([base, left, right], PYTHON_BACKEND)
     original = solver.search.start_local_search
     builds: list[object] = []
@@ -63,8 +68,11 @@ def test_second_output_reuses_prior_matching_without_graph_build(monkeypatch: py
     monkeypatch.setattr(solver.search, "start_local_search", counted)
 
     assert _evaluate(analyser, "left", {"a": 3.0}) == pytest.approx(8.0)
+    if reject_seed:
+        step = PlanStep(operation=left, output="left")
+        analyser._failures[step] = RealizationFailure(failed_plan_step=step)  # noqa: SLF001
     assert _evaluate(analyser, "right", {"a": 3.0}) == pytest.approx(12.0)
-    assert len(builds) == 1
+    assert len(builds) == expected_builds
 
 
 def test_seed_failure_falls_back_to_current_target_search(monkeypatch: pytest.MonkeyPatch) -> None:

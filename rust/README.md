@@ -308,8 +308,11 @@ from the former SCC-discovery order. Candidate acceptability is unchanged.
 Local block planning consumes the settlement engine's dependency IDs directly
 and returns ordered source identifiers. Python decodes only the requested
 blocks and maps missing producers back to their names. A successful local
-candidate can seed a later target with the same supplied inputs using its
-small assignment table.
+candidate can seed a later target with the same supplied inputs. Its frozen
+`NativeLocalMatching` indexes original source rows by output rank in match
+order. Both settlement and Python lookups use that same index. Membership
+checks read a single rank, and only explicit iteration exports the output
+ranks. Python resolves a source object only when a caller requests its value.
 
 ## Native incidence ownership
 
@@ -395,10 +398,8 @@ matches the previous Python rustworkx 0.18.1 graph. No Python weight callback
 or graph copy is required by the matcher. The Python sidecar maps the
 candidate indices back to the original source objects; branch copies share
 that sidecar. Qualified rows transfer an indexed candidate table once. Pure
-graph construction, weight and copy tests live in Rust, with one generated
-Python parity test comparing IDs, weighted edges and exact chosen matchings
-before and after pruning. Public model and retry tests continue to exercise
-the real compiler interface.
+graph construction, weight and copy tests live in Rust. Python tests cover
+mapping behaviour, source identity and retries through the compiler interface.
 
 The new crate dependency reuses the proven matcher rather than introducing
 a different weighted algorithm or tie policy. Its extra transitive build
