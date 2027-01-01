@@ -1,3 +1,16 @@
+from collections.abc import Callable
+
+from bilt._backend._callable import BackendCallable
+from bilt.symbolic._domains import Domain
+
+type _RealizedStage = tuple[tuple[BackendCallable, ...], dict[str, Domain]]
+type _RealizedPlan = tuple[list[BackendCallable], list[tuple[str, BackendCallable, Domain]]]
+
+def realize_ordered[Failure](
+    block_count: int,
+    input_domains: dict[str, Domain],
+    compile_block: Callable[[int, dict[str, Domain]], _RealizedStage | Failure],
+) -> _RealizedPlan | Failure: ...
 def hello_from_rust() -> str: ...
 def plan_dependencies(
     rows: list[list[int] | None], available: list[int], targets: list[int]
