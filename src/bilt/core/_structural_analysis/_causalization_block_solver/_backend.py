@@ -384,7 +384,7 @@ class CausalizationStructuralAnalyzer:
         self._prepare_child_producers(request_session, available, output)
         preferences = search.SessionCandidates(request_session, preferred=False)
         session = search.start_local_search(incidence, available, output, preferences)
-        needs_expanded = False
+        checked_expansion = False
 
         for assignments in search.candidate_assignments(incidence, session, self._failures):
             try:
@@ -392,10 +392,16 @@ class CausalizationStructuralAnalyzer:
             except BiltAnalysisError as error:
                 if is_child_boundary_probe():
                     raise DeferredChildBoundaryError from error
-                needs_expanded |= isinstance(error.__cause__, BiltLinearBlockError)
-                continue
+                if checked_expansion or not isinstance(error.__cause__, BiltLinearBlockError):
+                    continue
 
-        return self._expanded_required_inputs(available, output, request_session) if needs_expanded else None
+            # The same coupling proof applies to every matching for this request.
+            # Resume local search unless the proof yields a supported qualified route.
+            checked_expansion = True
+            required = self._expanded_required_inputs(available, output, request_session)
+            if required is not None:
+                return required
+        return None
 
     def _expanded_required_inputs(
         self, available: set[str], output: str, session: NativePlanningSession
