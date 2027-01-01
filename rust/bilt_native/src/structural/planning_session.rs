@@ -22,7 +22,7 @@ type LocalProgress = (
     Option<usize>,
     Vec<usize>,
 );
-pub(super) type ExpandedPlan = (Vec<QualifiedBlock>, Option<String>, bool);
+pub(super) type ExpandedPlan = (Vec<QualifiedBlock>, Option<String>, bool, Vec<String>);
 
 /// Keep the ranked source rows attached to the candidate that exposed them.
 #[pyclass(frozen, module = "bilt._native")]
@@ -269,7 +269,13 @@ impl NativePlanningSession {
         Ok(())
     }
 
-    fn next_expanded_plan(&mut self, rejected: Vec<Edge>) -> Option<ExpandedPlan> {
+    #[pyo3(signature = (rejected, *, inputs_only=false))]
+    fn next_expanded_plan(
+        &mut self,
+        py: Python<'_>,
+        rejected: Vec<Edge>,
+        inputs_only: bool,
+    ) -> Option<ExpandedPlan> {
         let incidence = self.incidence.as_ref()?;
         let search = self.expanded_search.as_mut()?;
         let (attributes, rows) = incidence.well_determined();
@@ -309,25 +315,28 @@ impl NativePlanningSession {
             );
         }
         let (blocks, missing) = dependency_plan(&dependencies, &[], &[target]);
+        let source = |id: usize| sources[id].expect("ordered expanded source");
+        let required = if inputs_only && missing.is_none() {
+            let rows = blocks.iter().flat_map(|(ids, _)| ids).copied().map(source);
+            self.scope.as_ref()?.borrow(py).required_inputs(rows)
+        } else {
+            Vec::new()
+        };
         Some((
             blocks
                 .into_iter()
+                .filter(|(_, cyclic)| !inputs_only || *cyclic)
                 .map(|(ids, cyclic)| {
                     let steps = ids
                         .into_iter()
-                        .map(|id| {
-                            (
-                                id,
-                                sources[id].expect("ordered expanded source"),
-                                incidence.attributes[id].clone(),
-                            )
-                        })
+                        .map(|id| (id, source(id), incidence.attributes[id].clone()))
                         .collect();
                     (steps, cyclic)
                 })
                 .collect(),
             missing.map(|id| incidence.attributes[id].clone()),
             sources[target].is_some(),
+            required,
         ))
     }
 }
@@ -405,6 +414,50 @@ mod tests {
     }
 
     #[test]
+    fn qualified_inputs_include_acyclic_reads_but_exclude_unselected_rows() {
+        // The final consumer shares p with the coupled block. A downstream
+        // equation also touches x, but only that equation reads unused.
+        let names = [
+            "p", "q", "x", "y", "result", "bias", "unused", "side", "", "", "", "",
+        ];
+        let root = NativeIncidence::new(
+            names.len(),
+            (0..8).collect(),
+            vec![
+                (8, vec![0, 2, 3], None, false),
+                (9, vec![1, 2, 3], None, false),
+                (10, vec![0, 2, 4, 5], Some(4), false),
+                (11, vec![2, 6, 7], None, false),
+            ],
+            Some(
+                names
+                    .iter()
+                    .enumerate()
+                    .map(|(id, name)| (name.to_string(), id))
+                    .collect(),
+            ),
+            vec![],
+        )
+        .unwrap();
+        let supplied = ["p", "q", "bias", "unused"].map(str::to_owned).into();
+        let mut session = NativePlanningSession::new(&root, supplied);
+        Python::initialize();
+        Python::attach(|py| {
+            let scope = session.start_scope(py, "result".into()).unwrap();
+            assert_eq!(scope.borrow_mut(py).advance(None), None);
+            session.start_expanded_search(py, "result").unwrap();
+            let (blocks, missing, matched, inputs) =
+                session.next_expanded_plan(py, vec![], true).unwrap();
+            assert!(matched);
+            assert_eq!(missing, None);
+            assert_eq!(inputs, ["bias", "p", "q"]);
+            assert_eq!(blocks.len(), 1);
+            assert!(blocks[0].1);
+            assert_eq!(blocks[0].0.len(), 2);
+        });
+    }
+
+    #[test]
     fn qualified_retry_uses_full_ids_and_orders_the_coupled_block_first() {
         let root = NativeIncidence::new(0, vec![], vec![], None, vec![]).unwrap();
         let mut session = NativePlanningSession::new(&root, vec![]);
@@ -450,6 +503,7 @@ mod tests {
                 ],
                 None,
                 true,
+                vec![],
             )
         };
         let incidence = session.incidence.as_ref().unwrap();
@@ -460,10 +514,10 @@ mod tests {
             .find_map(|(attribute, row)| (attribute == 0).then_some(row))
             .unwrap();
         let first_source = compact_source - 2;
-        let first = session.next_expanded_plan(vec![]).unwrap();
+        let first = Python::attach(|py| session.next_expanded_plan(py, vec![], false)).unwrap();
         assert_eq!(first, expected(first_source, 3 - first_source));
         assert_eq!(
-            session.next_expanded_plan(vec![(2, first_source)]),
+            Python::attach(|py| session.next_expanded_plan(py, vec![(2, first_source)], false)),
             Some(expected(3 - first_source, first_source))
         );
     }

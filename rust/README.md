@@ -318,8 +318,13 @@ For local required-input queries, settlement returns the supplied attribute
 IDs consumed by the selected target closure. Speculative child routes can
 settle additional producers, so only dependencies of selected blocks count.
 Only cyclic blocks cross into Python for mathematical classification. Child
-route callbacks exchange port sets directly. Full execution plans and
-qualified cross-subsystem queries still decode all selected blocks.
+route callbacks exchange port sets directly.
+
+Qualified input queries follow the same rule. The expanded matching graph
+contains only unknowns, so Rust reads supplied names from the original
+qualified rows selected for the target. Both cyclic and acyclic rows
+contribute inputs. Python classifies the cyclic blocks before accepting
+the route. Full execution plans still decode all selected blocks.
 
 ## Native incidence ownership
 

@@ -17,10 +17,12 @@ def plan_candidate(
     structure: ValidatedStructure, candidate: ExpandedPlan, *, allow_nonlinear: bool = False
 ) -> tuple[tuple[QualifiedStep | QualifiedBlock, ...], dict[QualifiedStep, tuple[int, int]]]:
     """Decode and classify the ordered target closure returned by the session."""
-    blocks, missing, _ = candidate
+    blocks, missing, _, _ = candidate
     if missing is not None:
         message = f"No expanded primitive producer for {missing!r}."
         raise BiltExecutionPlanError(message)
+    if not blocks:
+        return (), {}
 
     offsets = list(dict.fromkeys(row for block, _ in blocks for _, row, _ in block))
     constraints = dict(zip(offsets, structure.expansion.constraints(offsets), strict=True))
@@ -58,10 +60,3 @@ def _make_block(
         message = f"Execution of coupled blocks is not yet supported for this qualified formulation: {error}"
         raise BiltExecutionPlanError(message) from error
     return block
-
-
-def required_inputs(blocks: tuple[QualifiedStep | QualifiedBlock, ...]) -> frozenset[str]:
-    produced = {
-        name for block in blocks for name in (block.unknowns if isinstance(block, QualifiedBlock) else (block.output,))
-    }
-    return frozenset(name for block in blocks for name in block.inputs if name not in produced)

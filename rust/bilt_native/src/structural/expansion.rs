@@ -277,6 +277,17 @@ impl NativeStructuralExpansion {
 }
 
 impl NativeStructuralExpansion {
+    /// Indexed incidence omits supplies. Read them from the original qualified
+    /// rows selected by the target closure, including its acyclic producers.
+    pub(super) fn required_inputs(&self, rows: impl Iterator<Item = usize>) -> Vec<String> {
+        rows.flat_map(|offset| &self.rows[offset].attributes)
+            .filter(|name| self.available.contains(*name))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
     /// Follow the selected producer rows and project their dependencies onto
     /// immediate child ports. The original rows include supplied inputs.
     pub(super) fn preferred_child_boundaries(
