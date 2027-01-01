@@ -287,6 +287,14 @@ ranks once per candidate. The ranks follow lexical name order and are reused
 by settlement and block planning. The expanded planner passes an indexed
 table into the same block-planning algorithm.
 
+Each settlement keeps the latest child-route answer for each output and
+policy, including unsuccessful answers. Preferred and speculative boundaries
+are fixed by the candidate. Established and incremental queries use the
+growing set of established inputs, so its size identifies the current
+boundary. A cached success still traverses the returned dependencies and
+counts against the same resolution budget. Starting a new settlement discards
+these answers, including when retrying the same matching after a failure.
+
 Rust selects the dependency closure, terminating at supplied attributes
 even if a candidate producer exists for them. It returns the first missing
 producer in the caller's original stack traversal order, or iterative SCC

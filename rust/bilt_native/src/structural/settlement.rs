@@ -7,8 +7,14 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) type Row = (usize, Vec<usize>, Vec<usize>, bool);
 pub(super) type RouteRequest = (String, usize, Vec<usize>, String);
+type RouteKey = (usize, &'static str);
 type SettledStep = (usize, usize, Vec<usize>, Option<Vec<usize>>);
 pub(super) type PlannedBlock = (Vec<(usize, usize, Option<Vec<usize>>)>, bool);
+
+struct CachedRoute {
+    revision: usize,
+    inputs: Option<Vec<usize>>,
+}
 
 #[derive(Clone)]
 enum ChildPhase {
@@ -65,7 +71,8 @@ pub(crate) struct NativeTargetSettlement {
     steps: HashMap<usize, SettledStep>,
     cycle_visits: usize,
     stack: Vec<Frame>,
-    pending_route: Option<usize>,
+    pending_route: Option<RouteKey>,
+    routes: HashMap<RouteKey, CachedRoute>,
     resolution_entries: usize,
 }
 
@@ -129,6 +136,7 @@ impl NativeTargetSettlement {
             cycle_visits: 0,
             stack: Vec::new(),
             pending_route: None,
+            routes: HashMap::new(),
             resolution_entries: 0,
         })
     }
@@ -257,16 +265,20 @@ impl NativeTargetSettlement {
                                 return Ok(Some(self.budget_action(boundary[next])));
                             }
                         } else {
-                            let mut offered = boundary.clone();
-                            offered.extend(self.available.iter().copied());
-                            offered.sort_unstable();
-                            offered.dedup();
                             self.stack[index].phase = Phase::Child(ChildPhase::ParentInputs {
                                 ports: self.child_ports(output),
                                 index: 0,
                                 waiting: false,
                             });
-                            return Ok(Some(self.request_route(output, offered, "preferred")));
+                            if let Some(action) = self.request_route(output, "preferred", |state| {
+                                let mut offered = boundary;
+                                offered.extend(state.available.iter().copied());
+                                offered.sort_unstable();
+                                offered.dedup();
+                                offered
+                            }) {
+                                return Ok(Some(action));
+                            }
                         }
                     }
                     ChildPhase::ParentInputs {
@@ -308,13 +320,16 @@ impl NativeTargetSettlement {
                                 });
                             }
                         } else {
-                            let boundary = self.established_ids();
                             self.stack[index].phase = Phase::Child(ChildPhase::ChildInputs {
                                 ports: ports.clone(),
                                 index: 0,
                                 before: None,
                             });
-                            return Ok(Some(self.request_route(output, boundary, "established")));
+                            if let Some(action) =
+                                self.request_route(output, "established", Self::established_ids)
+                            {
+                                return Ok(Some(action));
+                            }
                         }
                     }
                     ChildPhase::ChildInputs {
@@ -329,12 +344,12 @@ impl NativeTargetSettlement {
                                         ports,
                                         index: next,
                                     });
-                                let boundary = self.established_ids();
-                                return Ok(Some(self.request_route(
-                                    output,
-                                    boundary,
-                                    "incremental",
-                                )));
+                                if let Some(action) =
+                                    self.request_route(output, "incremental", Self::established_ids)
+                                {
+                                    return Ok(Some(action));
+                                }
+                                continue;
                             }
                             self.stack[index].phase = Phase::Child(ChildPhase::ChildInputs {
                                 ports,
@@ -368,11 +383,11 @@ impl NativeTargetSettlement {
                             return Ok(Some(self.defer_action(output)));
                         } else {
                             self.stack[index].phase = Phase::Child(ChildPhase::SpeculativeRoute);
-                            return Ok(Some(self.request_route(
-                                output,
-                                self.candidates_ids(),
-                                "speculative",
-                            )));
+                            if let Some(action) =
+                                self.request_route(output, "speculative", Self::candidates_ids)
+                            {
+                                return Ok(Some(action));
+                            }
                         }
                     }
                     ChildPhase::ChildInputRoute { ports, index: next } => {
@@ -391,34 +406,46 @@ impl NativeTargetSettlement {
     }
 
     /// Resume the most recent route request with consumed parent attribute IDs.
-    pub(super) fn resume_child_route(&mut self, inputs: Option<Vec<usize>>) -> PyResult<()> {
-        let Some(output) = self.pending_route.take() else {
+    pub(super) fn resume_child_route(&mut self, mut inputs: Option<Vec<usize>>) -> PyResult<()> {
+        let Some(key @ (output, policy)) = self.pending_route.take() else {
             return Err(PyValueError::new_err(
                 "No child-route query is awaiting a response.",
             ));
         };
-        let Some(inputs) = inputs else {
-            return Ok(());
-        };
-        let Some((_, _, child_ports, true)) = self.rows[output].as_ref() else {
-            return Err(PyValueError::new_err(
-                "Child-route response does not match a child producer.",
-            ));
-        };
-        if inputs
-            .iter()
-            .any(|&id| id >= self.rows.len() || id == output || !child_ports.contains(&id))
-        {
-            return Err(PyValueError::new_err(
-                "Child route references an invalid child input ID.",
-            ));
+        if let Some(ids) = &mut inputs {
+            let Some((_, _, child_ports, true)) = self.rows[output].as_ref() else {
+                return Err(PyValueError::new_err(
+                    "Child-route response does not match a child producer.",
+                ));
+            };
+            if ids
+                .iter()
+                .any(|&id| id >= self.rows.len() || id == output || !child_ports.contains(&id))
+            {
+                return Err(PyValueError::new_err(
+                    "Child route references an invalid child input ID.",
+                ));
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            self.apply_child_route(output, ids.clone());
         }
+        if policy != "deferred" {
+            self.routes.insert(
+                key,
+                CachedRoute {
+                    revision: self.route_revision(policy),
+                    inputs,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    fn apply_child_route(&mut self, output: usize, inputs: Vec<usize>) {
         let (operation, _, _, _) = self.rows[output]
             .as_ref()
             .expect("validated child producer");
-        let mut inputs = inputs;
-        inputs.sort_unstable();
-        inputs.dedup();
         self.steps.insert(
             output,
             (output, *operation, inputs.clone(), Some(inputs.clone())),
@@ -428,7 +455,6 @@ impl NativeTargetSettlement {
             .last_mut()
             .expect("child route frame remains on the stack");
         frame.phase = Phase::Dependencies { inputs, index: 0 };
-        Ok(())
     }
 
     #[cfg(test)]
@@ -529,18 +555,44 @@ impl NativeTargetSettlement {
         }
     }
 
-    fn request_route(&mut self, output: usize, boundary: Vec<usize>, policy: &str) -> RouteRequest {
-        self.pending_route = Some(output);
-        (
+    // Within one settlement preferred and speculative boundaries are fixed.
+    // Established inputs only grow, so their count identifies the exact set.
+    fn route_revision(&self, policy: &str) -> usize {
+        match policy {
+            "preferred" | "speculative" => 0,
+            _ => self.established.len(),
+        }
+    }
+
+    fn request_route(
+        &mut self,
+        output: usize,
+        policy: &'static str,
+        boundary: impl FnOnce(&Self) -> Vec<usize>,
+    ) -> Option<RouteRequest> {
+        let key = (output, policy);
+        if let Some(route) = self
+            .routes
+            .get(&key)
+            .filter(|r| r.revision == self.route_revision(policy))
+        {
+            // A negative reply leaves the caller's fallback phase in place.
+            if let Some(inputs) = &route.inputs {
+                self.apply_child_route(output, inputs.clone());
+            }
+            return None;
+        }
+        self.pending_route = Some(key);
+        Some((
             "child_route".to_owned(),
             output,
-            boundary,
+            boundary(self),
             policy.to_owned(),
-        )
+        ))
     }
 
     fn defer_action(&mut self, output: usize) -> RouteRequest {
-        self.pending_route = Some(output);
+        self.pending_route = Some((output, "deferred"));
         ("deferred".to_owned(), output, Vec::new(), String::new())
     }
 
@@ -719,6 +771,74 @@ mod tests {
         .unwrap();
         state.next_action().unwrap();
         assert!(state.resume_child_route(Some(vec![0])).is_err());
+        assert!(state.routes.is_empty());
+    }
+
+    #[test]
+    fn repeated_child_routes_replay_both_success_and_rejection_in_a_cycle() {
+        // Both branches of 0 revisit child 3 while 0 is still active.
+        for accepted in [false, true] {
+            let mut state = NativeTargetSettlement::new(
+                vec![
+                    row(vec![1, 2]),
+                    row(vec![3]),
+                    row(vec![3]),
+                    Some((7, vec![], vec![0], true)),
+                ],
+                vec![],
+                vec![0],
+                vec![],
+                false,
+                None,
+            )
+            .unwrap();
+            assert_eq!(state.next_action().unwrap().unwrap().3, "established");
+            state.resume_child_route(None).unwrap();
+            assert_eq!(state.next_action().unwrap().unwrap().3, "speculative");
+            state
+                .resume_child_route(accepted.then_some(vec![0]))
+                .unwrap();
+            assert_eq!(state.next_action().unwrap(), None);
+            // The second visit must still walk dependencies, including the
+            // accepted back edge, and restore the child step removed on entry.
+            assert_eq!(state.resolution_entries(), if accepted { 9 } else { 7 });
+            assert_eq!(state.ordered_blocks(false).1, (!accepted).then_some(3));
+            if accepted {
+                assert_eq!(state.steps[&3].3, Some(vec![0]));
+            }
+        }
+    }
+
+    #[test]
+    fn growing_boundary_retries_a_rejected_route_under_its_own_policy() {
+        let mut state = NativeTargetSettlement::new(
+            vec![
+                Some((7, vec![], vec![1], true)),
+                Some((8, vec![], vec![], true)),
+            ],
+            vec![],
+            vec![0],
+            vec![],
+            false,
+            None,
+        )
+        .unwrap();
+        for (output, offered, policy, answer) in [
+            (0, vec![], "established", None),
+            (1, vec![], "established", Some(vec![])),
+            (0, vec![1], "incremental", None),
+            (0, vec![0, 1], "speculative", None),
+            (0, vec![1], "established", Some(vec![1])),
+        ] {
+            let action = state.next_action().unwrap().unwrap();
+            assert_eq!(
+                (action.1, action.2, action.3.as_str()),
+                (output, offered, policy)
+            );
+            state.resume_child_route(answer).unwrap();
+        }
+        assert_eq!(state.next_action().unwrap(), None);
+        assert!(state.established.contains(&0));
     }
 
     #[test]
