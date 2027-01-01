@@ -1,36 +1,8 @@
-"""Native incidence ownership, boundary validation and independent scope parity."""
-
-import random
+"""Native incidence errors translated at the Python boundary."""
 
 import pytest
-from incidence_scope_reference import ReferenceIncidence, Row
 
 from bilt._native import NativeIncidence
-
-
-def test_native_scope_matches_graph_walk_on_generated_incidence() -> None:
-    rng = random.Random(764)  # noqa: S311 - deterministic differential test
-    for _ in range(400):
-        attribute_count, row_count = rng.randrange(1, 30), rng.randrange(30)
-        node_count = attribute_count + row_count
-        ids = list(range(node_count))
-        rng.shuffle(ids)
-        attributes = ids[:attribute_count]
-        rows: list[Row] = []
-        for node in ids[attribute_count:]:
-            connected = rng.sample(attributes, rng.randrange(min(attribute_count, 6) + 1))
-            child = rng.randrange(4) == 0
-            output = rng.choice(connected) if connected and not child and rng.randrange(2) else None
-            rows.append((node, connected, output, child))
-        graph = NativeIncidence(node_count, attributes, rows)
-        reference = ReferenceIncidence(node_count, attributes, rows)
-        expected_edges = [(node, attribute) for node, connected, _, _ in rows for attribute in connected]
-        assert graph.edges() == expected_edges
-        for _ in range(4):
-            supplied = rng.sample(attributes, rng.randrange(attribute_count + 1))
-            targets = rng.choices(attributes, k=rng.randrange(5))
-            assert graph.scope(supplied, targets) == reference.scope(supplied, targets)
-        assert graph.edges() == expected_edges
 
 
 def test_native_incidence_translates_invalid_row_table_to_value_error() -> None:

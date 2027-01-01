@@ -174,57 +174,110 @@ mod tests {
         assert!(collect(NativeProducerHints::from_rows(0, vec![]).unwrap()).is_empty());
     }
 
+    fn reference_closures(rows: &[Vec<usize>], assigned: &[Option<usize>]) -> Vec<Vec<Assignment>> {
+        let count = assigned.len();
+        let mut reaches = vec![vec![false; count]; count];
+        for (output, row) in assigned.iter().enumerate() {
+            if let Some(row) = row {
+                for &input in &rows[*row] {
+                    reaches[output][input] = true;
+                }
+            }
+        }
+        for k in 0..count {
+            let reachable = reaches[k].clone();
+            for row in &mut reaches {
+                if row[k] {
+                    for (found, &through_k) in row.iter_mut().zip(&reachable) {
+                        *found |= through_k;
+                    }
+                }
+            }
+        }
+
+        let mut expected = Vec::new();
+        for (id, reachable) in reaches.iter().enumerate() {
+            let cycle: Vec<_> = (0..count)
+                .filter(|&other| reachable[other] && reaches[other][id])
+                .collect();
+            if cycle.len() < 2 || cycle[0] != id {
+                continue;
+            }
+            let closure: Option<Vec<_>> = (0..count)
+                .filter(|&input| reachable[input])
+                .map(|input| assigned[input].map(|row| (input, row)))
+                .collect();
+            if let Some(closure) = closure {
+                expected.push(closure);
+            }
+        }
+        expected.sort_unstable();
+        expected
+    }
+
+    fn three_by_three_rows(mask: usize) -> Vec<Vec<usize>> {
+        (0..3)
+            .map(|row| {
+                (0..3)
+                    .filter(|&id| mask & (1 << (3 * row + id)) != 0)
+                    .collect()
+            })
+            .collect()
+    }
+
     #[test]
     fn exhaustive_three_by_three_partial_assignment_closures() {
-        // Independent transitive reachability oracle on an arbitrary partial
-        // assignment. Include unmatched dependencies to check closure rejection.
         for mask in 0..512 {
-            let rows: Vec<Vec<usize>> = (0..3)
-                .map(|row| {
-                    (0..3)
-                        .filter(|&id| mask & (1 << (3 * row + id)) != 0)
-                        .collect()
-                })
-                .collect();
+            let rows = three_by_three_rows(mask);
             for subset in 0..8 {
                 let assigned: Vec<_> = (0..3)
                     .map(|id| (subset & (1 << id) != 0 && rows[id].contains(&id)).then_some(id))
                     .collect();
-                let mut reaches = [[false; 3]; 3];
-                for (output, row) in assigned.iter().enumerate() {
-                    if let Some(row) = row {
-                        for &input in &rows[*row] {
-                            reaches[output][input] = true;
-                        }
-                    }
-                }
-                for k in 0..3 {
-                    for i in 0..3 {
-                        for j in 0..3 {
-                            reaches[i][j] |= reaches[i][k] && reaches[k][j];
-                        }
-                    }
-                }
-                let mut expected = Vec::new();
-                for (id, reachable) in reaches.iter().enumerate() {
-                    let cycle: Vec<_> = (0..3)
-                        .filter(|&other| reachable[other] && reaches[other][id])
-                        .collect();
-                    if cycle.len() < 2 || cycle[0] != id {
-                        continue;
-                    }
-                    let closure: Option<Vec<_>> = (0..3)
-                        .filter(|&input| reachable[input])
-                        .map(|input| assigned[input].map(|row| (input, row)))
-                        .collect();
-                    if let Some(closure) = closure {
-                        expected.push(closure);
-                    }
-                }
+                let expected = reference_closures(&rows, &assigned);
                 let mut actual = collect(NativeProducerHints::from_assignment(&rows, assigned));
                 actual.sort_unstable();
-                expected.sort_unstable();
                 assert_eq!(actual, expected, "mask {mask}, subset {subset}");
+            }
+        }
+    }
+
+    #[test]
+    fn square_and_rectangular_hints_match_legacy_row_assignment() {
+        use rustworkx_core::max_weight_matching::max_weight_matching;
+        use rustworkx_core::petgraph::stable_graph::{NodeIndex, StableUnGraph};
+        use std::convert::Infallible;
+
+        for mask in 0..512 {
+            let rows = three_by_three_rows(mask);
+            for (count, rows) in [(3, &rows[..]), (4, &rows[..]), (3, &rows[..2])] {
+                // The legacy Python reference builds an unweighted stable
+                // graph and preserves its insertion order for matching ties.
+                let mut reference = StableUnGraph::<(), ()>::default();
+                for _ in 0..count + rows.len() {
+                    reference.add_node(());
+                }
+                for (row, dependencies) in rows.iter().enumerate() {
+                    for &port in dependencies {
+                        reference.add_edge(NodeIndex::new(count + row), NodeIndex::new(port), ());
+                    }
+                }
+                let mut assigned = vec![None; count];
+                for (a, b) in
+                    max_weight_matching(&reference, true, |_| Ok::<_, Infallible>(1), false)
+                        .unwrap()
+                {
+                    assigned[a.min(b)] = Some(a.max(b) - count);
+                }
+                let expected = reference_closures(rows, &assigned);
+                let mut actual =
+                    collect(NativeProducerHints::from_rows(count, rows.to_vec()).unwrap());
+                actual.sort_unstable();
+                assert_eq!(
+                    actual,
+                    expected,
+                    "mask {mask}, {count} attributes, {} rows",
+                    rows.len()
+                );
             }
         }
     }
