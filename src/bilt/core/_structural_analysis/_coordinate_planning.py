@@ -8,9 +8,7 @@ establish numerical rank or consistency.
 import dataclasses
 import typing
 
-import rustworkx as rx
-
-from bilt.core._structural_analysis._causalization_block_solver._dm import dulmage_mendelsohn
+from bilt._native import coordinate_blocks
 from bilt.core._structural_analysis._compact_incidence import (
     BiltCompactIncidenceError,
     CompactIncidence,
@@ -42,17 +40,6 @@ def _coordinate_key(coordinate: UnknownCoordinate) -> tuple[str, tuple[int, ...]
     return coordinate.name, coordinate.indices
 
 
-def _matched_steps(graph: rx.PyGraph, unknowns: frozenset[int]) -> dict[int, CoordinateStep]:
-    steps = {}
-    for first, second in rx.max_weight_matching(graph, max_cardinality=True):
-        unknown, residual = (first, second) if first in unknowns else (second, first)
-        steps[unknown] = CoordinateStep(
-            typing.cast("UnknownCoordinate", graph[unknown]),
-            typing.cast("ResidualCoordinate", graph[residual]),
-        )
-    return steps
-
-
 def plan_coordinates(  # noqa: PLR0913
     incidence: CompactIncidence,
     bindings: DomainRegistry,
@@ -71,63 +58,27 @@ def plan_coordinates(  # noqa: PLR0913
     graph, unknowns = incidence.materialize(
         bindings, known_coordinates=known_coordinates, max_nodes=max_nodes, max_edges=max_edges
     )
-    known_only = tuple(
-        typing.cast("ResidualCoordinate", graph[node])
-        for node in graph.node_indices()
-        if node not in unknowns and graph.degree(node) == 0
-    )
-    by_coordinate = {typing.cast("UnknownCoordinate", graph[node]): node for node in unknowns}
+    unknown_coordinates = [typing.cast("UnknownCoordinate", graph[i]) for i in range(len(unknowns))]
+    residuals = [typing.cast("ResidualCoordinate", graph[i]) for i in range(len(unknowns), graph.num_nodes())]
+    rows: list[list[int]] = [[] for _ in residuals]
+    for row, column in graph.edge_list():
+        rows[row - len(unknowns)].append(column)
+    known_only = tuple(residual for residual, row in zip(residuals, rows, strict=True) if not row)
+    by_coordinate = {coordinate: i for i, coordinate in enumerate(unknown_coordinates)}
     pending = targets - known_coordinates
     if not pending <= by_coordinate.keys():
         message = "Requested coordinate is not in the declared unknown domains."
         raise BiltCompactIncidenceError(message)
     if not pending:
         return CoordinatePlan((), known_only)
-    partition = dulmage_mendelsohn(graph, unknowns)
-    requested = {by_coordinate[target] for target in pending}
-    if not requested <= partition.well_determined:
+    numeric = {c: i for i, c in enumerate(sorted(unknown_coordinates, key=_coordinate_key))}
+    display = {c: i for i, c in enumerate(sorted(unknown_coordinates, key=repr))}
+    keys = [(numeric[c], display[c]) for c in unknown_coordinates]
+    blocks = coordinate_blocks(rows, keys, [by_coordinate[target] for target in pending])
+    if blocks is None:
         message = "Requested coordinates are not in a structurally well-determined region."
         raise BiltCompactIncidenceError(message)
-    steps = _matched_steps(graph, unknowns)
-    return CoordinatePlan(_ordered_route(graph, steps, requested), known_only)
-
-
-def _ordered_route(
-    graph: rx.PyGraph, steps: dict[int, CoordinateStep], requested: set[int]
-) -> tuple[tuple[CoordinateStep, ...], ...]:
-    dependency = rx.PyDiGraph(multigraph=False)
-    nodes = {unknown: dependency.add_node(step) for unknown, step in steps.items()}
-    rows = {
-        typing.cast("ResidualCoordinate", graph[index]): index
-        for index in graph.node_indices()
-        if isinstance(graph[index], ResidualCoordinate)
-    }
-    for unknown, step in steps.items():
-        for consumed in graph.neighbors(rows[step.residual]):
-            if consumed != unknown and consumed in nodes:
-                dependency.add_edge(nodes[consumed], nodes[unknown], None)
-    required = {nodes[node] for node in requested}
-    for node in tuple(required):
-        required.update(rx.ancestors(dependency, node))
-    components = [
-        tuple(
-            sorted(
-                (typing.cast("CoordinateStep", dependency[node]) for node in component),
-                key=lambda step: _coordinate_key(step.output),
-            )
-        )
-        for component in rx.strongly_connected_components(dependency)
-        if required.intersection(component)
-    ]
-    condensed = rx.PyDiGraph(multigraph=False)
-    block_nodes: dict[UnknownCoordinate, int] = {}
-    for component in components:
-        index = condensed.add_node(component)
-        block_nodes.update({step.output: index for step in component})
-    for first, second in dependency.edge_list():
-        if first in required and second in required:
-            source = block_nodes[typing.cast("CoordinateStep", dependency[first]).output]
-            target = block_nodes[typing.cast("CoordinateStep", dependency[second]).output]
-            if source != target:
-                condensed.add_edge(source, target, None)
-    return tuple(rx.lexicographical_topological_sort(condensed, lambda block: repr(block[0].output)))
+    return CoordinatePlan(
+        tuple(tuple(CoordinateStep(unknown_coordinates[i], residuals[j]) for i, j in block) for block in blocks),
+        known_only,
+    )

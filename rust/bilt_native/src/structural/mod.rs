@@ -4,6 +4,7 @@
 
 mod candidate_search;
 mod candidates;
+mod coordinates;
 mod coupling;
 mod expanded_incidence;
 mod expansion;
@@ -15,6 +16,7 @@ mod producer_hints;
 mod settlement;
 pub(crate) use candidate_search::{NativeCandidateSearch, NativeLocalCandidateSearch};
 pub(crate) use candidates::NativeMatchingGraph;
+pub(crate) use coordinates::coordinate_blocks;
 pub(crate) use coupling::coupled_components;
 pub(crate) use expanded_incidence::NativeExpandedIncidence;
 pub(crate) use expansion::NativeStructuralExpansion;
@@ -65,6 +67,15 @@ fn dependency_plan(
     available: &[usize],
     targets: &[usize],
 ) -> PlanResult {
+    ordered_dependencies(rows, available, targets, |members| members[0])
+}
+
+fn ordered_dependencies(
+    rows: &[Option<Vec<usize>>],
+    available: &[usize],
+    targets: &[usize],
+    priority: impl Fn(&[usize]) -> usize,
+) -> PlanResult {
     let mut supplied = vec![false; rows.len()];
     for &id in available {
         supplied[id] = true;
@@ -94,7 +105,7 @@ fn dependency_plan(
     }
     let (components, membership) = components(rows, &supplied, &selected, &consumers);
     (
-        order_blocks(rows, &consumers, components, &membership),
+        order_blocks(rows, &consumers, components, &membership, priority),
         None,
     )
 }
@@ -173,13 +184,14 @@ fn components(
 }
 
 /// Condense SCCs, deduplicate inter-component edges, and schedule with the
-/// smallest output ID as the tie-breaker. Members are sorted, not executed
+/// caller-provided priority as the tie-breaker. Members are sorted, not executed
 /// sequentially inside a coupled block. A self-loop is cyclic.
 fn order_blocks(
     rows: &[Option<Vec<usize>>],
     consumers: &[Vec<usize>],
     components: Vec<Vec<usize>>,
     membership: &[usize],
+    priority: impl Fn(&[usize]) -> usize,
 ) -> Vec<Block> {
     let mut outgoing = vec![Vec::new(); components.len()];
     let mut indegree = vec![0; components.len()];
@@ -201,7 +213,7 @@ fn order_blocks(
     let mut ready = BinaryHeap::new();
     for (component, members) in components.iter().enumerate() {
         if indegree[component] == 0 {
-            ready.push(Reverse((members[0], component)));
+            ready.push(Reverse((priority(members), component)));
         }
     }
     let mut components = components;
@@ -216,7 +228,7 @@ fn order_blocks(
         for &next in &outgoing[component] {
             indegree[next] -= 1;
             if indegree[next] == 0 {
-                ready.push(Reverse((components[next][0], next)));
+                ready.push(Reverse((priority(&components[next]), next)));
             }
         }
         blocks.push((members, cyclic));
