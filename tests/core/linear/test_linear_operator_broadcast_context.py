@@ -36,8 +36,6 @@ if typing.TYPE_CHECKING:
     from bilt._backend import Backend
     from bilt.core._model_constituent import BiltModelConstituent
 
-pytestmark = pytest.mark.usefixtures("compiler_strategy")
-
 TIME = axis("time")
 SITE = axis("site")
 Shared = typing.Annotated[Tensor, Domain.scalar()]
@@ -212,6 +210,7 @@ def test_scalar_offset_is_broadcast_before_selection(backend: Backend, selection
     np.testing.assert_allclose(result.values, [1, 2], atol=1e-5)
 
 
+@pytest.mark.usefixtures("compiler_strategy")
 @pytest.mark.parametrize("selection", ("isel", "sel"))
 def test_known_tensor_supplies_the_axis_for_selecting_a_shared_scalar(backend: Backend, selection: str) -> None:
     @equation
@@ -269,6 +268,7 @@ def test_broadcast_context_preserves_units(backend: Backend, output: str) -> Non
         assert float(result.value) == pytest.approx(2.0, abs=1e-5)
 
 
+@pytest.mark.usefixtures("compiler_strategy")
 def test_cached_operator_uses_current_coordinate_count(backend: Backend) -> None:
     with backend, Implementation(Pair, _weighted_operations("infer-y")):
         first = Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), weights=tensor([1.0, 2.0, 3.0], over=TIME), q=22.0).x
@@ -360,6 +360,7 @@ def test_shared_subdomain_broadcasts_over_the_reduced_axis(backend: Backend, reo
         np.testing.assert_allclose(result.values, [2.0, 4.0], atol=1e-5)
 
 
+@pytest.mark.usefixtures("compiler_strategy")
 def test_nested_reductions_keep_the_broadcast_context(backend: Backend) -> None:
     @equation
     def first(x: Tensor, y: Shared, p: Tensor) -> bool:

@@ -22,6 +22,10 @@ def backend(request: pytest.FixtureRequest) -> Backend:
 
 @pytest.fixture(params=(False, True), ids=("reference-compiler", "native-compiler"))
 def compiler_strategy(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Exercise the same numerical backend regression tests with both compilers."""
+    """Opt individual integration tests into reference and native affine compilation.
+
+    Keep the full backend matrix on the production default. Direct comparisons
+    of classifications and diagnostics live in test_native_block_boundary.py.
+    """
     with symbolic_compiler_scope(native_affine=request.param):
         yield
