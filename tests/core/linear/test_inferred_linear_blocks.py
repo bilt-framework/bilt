@@ -60,40 +60,37 @@ def aggregate(x: Tensor, y: Tensor, q: float) -> bool:
 
 
 @pytest.mark.parametrize("reduction", ("sum", "mean"))
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_reduction_infers_a_tensor_and_shared_scalar(backend: Backend, reduction: str, output: str) -> None:
+def test_reduction_infers_a_tensor_and_shared_scalar(backend: Backend, reduction: str) -> None:
     @equation
     def second(x: Tensor, y: Tensor, q: float) -> bool:
         return (0.5 * x.sum(TIME) if reduction == "sum" else x.mean(TIME)) - y == q
 
     with backend, Implementation(Pair, [balance, second]):
-        result = getattr(Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), q=1.0), output)
+        instance = Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), q=1.0)
+        x, y = instance.x, instance.y
     shared = 2.0 if reduction == "sum" else 1.5
-    if output == "x":
-        assert isinstance(result, Tensor)
-        assert result.domain == domain(TIME)
-        np.testing.assert_allclose(result.values, np.array([2.0, 4.0, 6.0]) - shared, atol=1e-5)
-    else:
-        assert not isinstance(result, Tensor)
-        assert float(result) == pytest.approx(shared, abs=1e-5)
+    assert isinstance(x, Tensor)
+    assert x.domain == domain(TIME)
+    np.testing.assert_allclose(x.values, np.array([2.0, 4.0, 6.0]) - shared, atol=1e-5)
+    assert not isinstance(y, Tensor)
+    assert float(y) == pytest.approx(shared, abs=1e-5)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_inferred_shared_value_can_have_a_subset_domain(backend: Backend, output: str) -> None:
+def test_inferred_shared_value_can_have_a_subset_domain(backend: Backend) -> None:
     @equation
     def second(x: Tensor, y: Tensor, q: Tensor) -> bool:
         return 0.5 * x.sum(TIME) - y == q
 
     values = np.array([[2.0, 4.0, 6.0], [4.0, 8.0, 12.0]])
     with backend, Implementation(Pair, [balance, second]):
-        result = getattr(Pair(p=tensor(values, over=(SITE, TIME)), q=tensor([1.0, 2.0], over=SITE)), output)
-    assert isinstance(result, Tensor)
-    if output == "x":
-        assert result.domain == domain(SITE, TIME)
-        np.testing.assert_allclose(result.values, values - np.array([2.0, 4.0])[:, None], atol=1e-5)
-    else:
-        assert result.domain == domain(SITE)
-        np.testing.assert_allclose(result.values, [2.0, 4.0], atol=1e-5)
+        instance = Pair(p=tensor(values, over=(SITE, TIME)), q=tensor([1.0, 2.0], over=SITE))
+        x, y = instance.x, instance.y
+    assert isinstance(x, Tensor)
+    assert isinstance(y, Tensor)
+    assert x.domain == domain(SITE, TIME)
+    np.testing.assert_allclose(x.values, values - np.array([2.0, 4.0])[:, None], atol=1e-5)
+    assert y.domain == domain(SITE)
+    np.testing.assert_allclose(y.values, [2.0, 4.0], atol=1e-5)
 
 
 def _alternative_layouts(hint: str | None) -> tuple[BiltModelConstituent, ...]:
@@ -128,21 +125,23 @@ def test_incomparable_minimal_layouts_require_a_hint(backend: Backend) -> None:
 
 
 @pytest.mark.parametrize("hint", ("x", "y"))
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_one_hint_selects_between_two_valid_layouts(backend: Backend, hint: str, output: str) -> None:
+def test_one_hint_selects_between_two_valid_layouts(backend: Backend, hint: str) -> None:
     values = np.array([[2.0, 4.0, 6.0], [4.0, 8.0, 12.0]])
     with backend, Implementation(Pair, _alternative_layouts(hint)):
-        result = getattr(Pair(p=tensor(values, over=(SITE, TIME)), q=1.0), output)
+        instance = Pair(p=tensor(values, over=(SITE, TIME)), q=1.0)
+        x, y = instance.x, instance.y
     if hint == "x":
-        x = np.array([15.0, 19.0])
-        y = values - x[:, None]
-        expected_domain = domain(SITE) if output == "x" else domain(SITE, TIME)
+        expected_x = np.array([15.0, 19.0])
+        expected_y = values - expected_x[:, None]
+        assert x.domain == domain(SITE)
+        assert y.domain == domain(SITE, TIME)
     else:
-        y = np.array([-14.0, -11.0, -8.0])
-        x = values - y[None, :]
-        expected_domain = domain(SITE, TIME) if output == "x" else domain(TIME)
-    assert result.domain == expected_domain
-    np.testing.assert_allclose(result.values, x if output == "x" else y, atol=1e-5)
+        expected_y = np.array([-14.0, -11.0, -8.0])
+        expected_x = values - expected_y[None, :]
+        assert x.domain == domain(SITE, TIME)
+        assert y.domain == domain(TIME)
+    np.testing.assert_allclose(x.values, expected_x, atol=1e-5)
+    np.testing.assert_allclose(y.values, expected_y, atol=1e-5)
 
 
 def test_exact_hint_can_require_a_larger_representation(backend: Backend) -> None:
@@ -178,8 +177,7 @@ def test_reduction_cannot_invent_axes_absent_from_known_inputs(backend: Backend)
         _ = Pair(p=2.0, q=1.0).x
 
 
-@pytest.mark.parametrize("output", ("current", "bus_voltage"))
-def test_circuit_infers_current_and_voltage_domains_from_unit_only_annotations(backend: Backend, output: str) -> None:
+def test_circuit_infers_current_and_voltage_domains_from_unit_only_annotations(backend: Backend) -> None:
     @system
     class Circuit(metaclass=Interface):
         current: CurrentArray = field()
@@ -199,56 +197,48 @@ def test_circuit_infers_current_and_voltage_domains_from_unit_only_annotations(b
         return bus_voltage == load_resistance * current.sum(BRANCH)
 
     with backend, Implementation(Circuit, [branch_balance, load_balance]):
-        result = getattr(
-            Circuit(
-                source_voltage=tensor([10.0, 12.0, 14.0], over=BRANCH, unit=volt),
-                branch_resistance=1.0 * ohm,
-                load_resistance=0.5 * ohm,
-            ),
-            output,
+        circuit = Circuit(
+            source_voltage=tensor([10.0, 12.0, 14.0], over=BRANCH, unit=volt),
+            branch_resistance=1.0 * ohm,
+            load_resistance=0.5 * ohm,
         )
-    if output == "current":
-        assert isinstance(result, QuantityTensor)
-        assert result.domain == domain(BRANCH)
-        assert result.unit == ampere
-        np.testing.assert_allclose(result.values, [2.8, 4.8, 6.8], atol=1e-5)
-    else:
-        assert isinstance(result, Quantity)
-        assert result.unit == volt
-        assert float(result.value) == pytest.approx(7.2, abs=1e-5)
+        bus_voltage, current = circuit.bus_voltage, circuit.current
+    assert isinstance(current, QuantityTensor)
+    assert current.domain == domain(BRANCH)
+    assert current.unit == ampere
+    np.testing.assert_allclose(current.values, [2.8, 4.8, 6.8], atol=1e-5)
+    assert isinstance(bus_voltage, Quantity)
+    assert bus_voltage.unit == volt
+    assert float(bus_voltage.value) == pytest.approx(7.2, abs=1e-5)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_chained_reductions_infer_multiple_axes(backend: Backend, output: str) -> None:
+def test_chained_reductions_infer_multiple_axes(backend: Backend) -> None:
     @equation
     def second(x: Tensor, y: Tensor, q: float) -> bool:
         return x.sum(BRANCH).mean(TIME) - y == q
 
     values = np.array([[2.0, 4.0, 6.0], [4.0, 8.0, 12.0]])
     with backend, Implementation(Pair, [balance, second]):
-        result = getattr(Pair(p=tensor(values, over=(TIME, BRANCH)), q=2.0), output)
-    if output == "x":
-        assert result.domain == domain(TIME, BRANCH)
-        np.testing.assert_allclose(result.values, values - 4.0, atol=1e-5)
-    else:
-        assert float(result) == pytest.approx(4.0, abs=1e-5)
+        instance = Pair(p=tensor(values, over=(TIME, BRANCH)), q=2.0)
+        y, x = instance.y, instance.x
+    assert x.domain == domain(TIME, BRANCH)
+    np.testing.assert_allclose(x.values, values - 4.0, atol=1e-5)
+    assert float(y) == pytest.approx(4.0, abs=1e-5)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_coordinate_selection_can_infer_a_shared_scalar(backend: Backend, output: str) -> None:
+def test_coordinate_selection_can_infer_a_shared_scalar(backend: Backend) -> None:
     @equation
     def second(x: Tensor, y: Tensor, q: float) -> bool:
         return x - 0.25 * y.sel(TIME, "reference") == q
 
     with EvaluationContext() as evaluation, backend, Implementation(Pair, [balance, second]):
         evaluation.domains.bind(coordinate_axis(TIME, ("first", "reference", "last")))
-        result = getattr(Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), q=0.0), output)
-    if output == "x":
-        assert not isinstance(result, Tensor)
-        assert float(result) == pytest.approx(0.8, abs=1e-5)
-    else:
-        assert result.domain == domain(TIME)
-        np.testing.assert_allclose(result.values, [1.2, 3.2, 5.2], atol=1e-5)
+        instance = Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), q=0.0)
+        x, y = instance.x, instance.y
+    assert not isinstance(x, Tensor)
+    assert float(x) == pytest.approx(0.8, abs=1e-5)
+    assert y.domain == domain(TIME)
+    np.testing.assert_allclose(y.values, [1.2, 3.2, 5.2], atol=1e-5)
 
 
 def test_inferred_layout_stays_valid_when_coordinate_counts_change(backend: Backend) -> None:

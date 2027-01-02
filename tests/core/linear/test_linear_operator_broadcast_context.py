@@ -99,27 +99,20 @@ def _weighted_operations(layout: str, reduction: str = "sum") -> tuple[BiltModel
 
 @pytest.mark.parametrize("layout", ("shared-x", "shared-y", "infer-x", "infer-y"))
 @pytest.mark.parametrize("reduction", ("sum", "mean"))
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_reductions_broadcast_shared_unknowns_before_reducing(
-    backend: Backend, layout: str, reduction: str, output: str
-) -> None:
+def test_reductions_broadcast_shared_unknowns_before_reducing(backend: Backend, layout: str, reduction: str) -> None:
     with backend, Implementation(Pair, _weighted_operations(layout, reduction)):
-        result = getattr(
-            Pair(
-                p=tensor([2.0, 4.0], over=TIME),
-                weights=tensor([1.0, 2.0], over=TIME),
-                q=8.0 if reduction == "sum" else 4.0,
-            ),
-            output,
+        instance = Pair(
+            p=tensor([2.0, 4.0], over=TIME),
+            weights=tensor([1.0, 2.0], over=TIME),
+            q=8.0 if reduction == "sum" else 4.0,
         )
-    shared = layout.endswith(output)
-    if shared:
-        assert not isinstance(result, Tensor)
-        assert float(result) == pytest.approx(2.0, abs=1e-5)
-    else:
-        assert isinstance(result, Tensor)
-        assert result.domain == domain(TIME)
-        np.testing.assert_allclose(result.values, [0, 2], atol=1e-5)
+        x, y = instance.x, instance.y
+    shared, vector = (x, y) if layout.endswith("x") else (y, x)
+    assert not isinstance(shared, Tensor)
+    assert float(shared) == pytest.approx(2.0, abs=1e-5)
+    assert isinstance(vector, Tensor)
+    assert vector.domain == domain(TIME)
+    np.testing.assert_allclose(vector.values, [0, 2], atol=1e-5)
 
 
 @pytest.mark.parametrize("reduction", ("sum", "mean"))
@@ -153,28 +146,25 @@ def _offset_operations(hinted: bool, reduction: str = "sum") -> tuple[BiltModelC
 
 @pytest.mark.parametrize("hinted", (False, True))
 @pytest.mark.parametrize("reduction", ("sum", "mean"))
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_scalar_constant_is_broadcast_inside_reduction(
-    backend: Backend, hinted: bool, reduction: str, output: str
-) -> None:
+def test_scalar_constant_is_broadcast_inside_reduction(backend: Backend, hinted: bool, reduction: str) -> None:
     with backend, Implementation(Pair, _offset_operations(hinted, reduction)):
-        result = getattr(
-            Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), offset=2.0, q=10.0 if reduction == "sum" else 2.0), output
-        )
-    if output == "x":
-        assert result.domain == domain(TIME)
-        np.testing.assert_allclose(result.values, [0, 2, 4], atol=1e-5)
-    else:
-        assert not isinstance(result, Tensor)
-        assert float(result) == pytest.approx(2.0, abs=1e-5)
+        instance = Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), offset=2.0, q=10.0 if reduction == "sum" else 2.0)
+        y, x = instance.y, instance.x
+    assert isinstance(x, Tensor)
+    assert x.domain == domain(TIME)
+    np.testing.assert_allclose(x.values, [0, 2, 4], atol=1e-5)
+    assert not isinstance(y, Tensor)
+    assert float(y) == pytest.approx(2.0, abs=1e-5)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_all_unknowns_can_be_scalar_when_known_values_supply_the_receiver_axis(backend: Backend, output: str) -> None:
+def test_all_unknowns_can_be_scalar_when_known_values_supply_the_receiver_axis(backend: Backend) -> None:
     with backend, Implementation(Pair, _weighted_operations("unhinted")):
-        result = getattr(Pair(p=6.0, weights=tensor([1.0, 2.0, 3.0], over=TIME), q=24.0), output)
-    assert not isinstance(result, Tensor)
-    assert float(result) == pytest.approx(2.0 if output == "x" else 4.0, abs=1e-5)
+        instance = Pair(p=6.0, weights=tensor([1.0, 2.0, 3.0], over=TIME), q=24.0)
+        x, y = instance.x, instance.y
+    assert not isinstance(x, Tensor)
+    assert not isinstance(y, Tensor)
+    assert float(x) == pytest.approx(2.0, abs=1e-5)
+    assert float(y) == pytest.approx(4.0, abs=1e-5)
 
 
 def test_constant_tensor_supplies_the_axis_for_a_scalar_unknown(backend: Backend) -> None:
@@ -193,8 +183,7 @@ def test_constant_tensor_supplies_the_axis_for_a_scalar_unknown(backend: Backend
 
 
 @pytest.mark.parametrize("selection", ("isel", "sel"))
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_scalar_offset_is_broadcast_before_selection(backend: Backend, selection: str, output: str) -> None:
+def test_scalar_offset_is_broadcast_before_selection(backend: Backend, selection: str) -> None:
     @equation
     def first(x: Tensor, y: Tensor, p: Tensor) -> bool:
         return x + y == p
@@ -205,9 +194,13 @@ def test_scalar_offset_is_broadcast_before_selection(backend: Backend, selection
 
     with EvaluationContext() as evaluation, backend, Implementation(Pair, [first, second]):
         evaluation.domains.bind(coordinate_axis(TIME, ("start", "reference")))
-        result = getattr(Pair(p=tensor([2.0, 4.0], over=TIME), q=tensor([0.0, 1.0], over=TIME), offset=2.0), output)
-    assert result.domain == domain(TIME)
-    np.testing.assert_allclose(result.values, [1, 2], atol=1e-5)
+        instance = Pair(p=tensor([2.0, 4.0], over=TIME), q=tensor([0.0, 2.25], over=TIME), offset=2.0)
+        x, y = instance.x, instance.y
+    assert isinstance(x, Tensor)
+    assert isinstance(y, Tensor)
+    assert x.domain == y.domain == domain(TIME)
+    np.testing.assert_allclose(x.values, [0.75, 3.0], atol=1e-5)
+    np.testing.assert_allclose(y.values, [1.25, 1.0], atol=1e-5)
 
 
 @pytest.mark.usefixtures("compiler_strategy")
@@ -230,8 +223,7 @@ def test_known_tensor_supplies_the_axis_for_selecting_a_shared_scalar(backend: B
     assert float(result) == pytest.approx(1.0, abs=1e-5)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_broadcast_context_preserves_units(backend: Backend, output: str) -> None:
+def test_broadcast_context_preserves_units(backend: Backend) -> None:
     @system
     class Lengths(metaclass=Interface):
         x: LengthArray = field()
@@ -250,22 +242,18 @@ def test_broadcast_context_preserves_units(backend: Backend, output: str) -> Non
         return (weights * x + y + offset).sum(TIME) == q
 
     with backend, Implementation(Lengths, [first, second]):
-        result = getattr(
-            Lengths(
-                p=tensor([0.002, 0.004, 0.006], over=TIME, unit=kilometer),
-                weights=tensor([1.0, 2.0, 3.0], over=TIME, unit=fraction),
-                offset=1.0 * meter,
-                q=0.025 * kilometer,
-            ),
-            output,
+        instance = Lengths(
+            p=tensor([0.002, 0.004, 0.006], over=TIME, unit=kilometer),
+            weights=tensor([1.0, 2.0, 3.0], over=TIME, unit=fraction),
+            offset=1.0 * meter,
+            q=0.025 * kilometer,
         )
-    assert result.unit == meter
-    if output == "x":
-        assert result.domain == domain(TIME)
-        np.testing.assert_allclose(result.values, [0, 2, 4], atol=1e-5)
-    else:
-        assert isinstance(result, Quantity)
-        assert float(result.value) == pytest.approx(2.0, abs=1e-5)
+        x, y = instance.x, instance.y
+    assert x.unit == y.unit == meter
+    assert x.domain == domain(TIME)
+    np.testing.assert_allclose(x.values, [0, 2, 4], atol=1e-5)
+    assert isinstance(y, Quantity)
+    assert float(y.value) == pytest.approx(2.0, abs=1e-5)
 
 
 @pytest.mark.usefixtures("compiler_strategy")
@@ -279,15 +267,14 @@ def test_cached_operator_uses_current_coordinate_count(backend: Backend) -> None
     np.testing.assert_allclose(second.values, [0, 2], atol=1e-5)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_sum_context_handles_empty_tensor_unknowns(backend: Backend, output: str) -> None:
+def test_sum_context_handles_empty_tensor_unknowns(backend: Backend) -> None:
     with backend, Implementation(Pair, _offset_operations(hinted=True)):
-        result = getattr(Pair(p=tensor([], over=TIME), offset=2.0, q=3.0), output)
-    if output == "x":
-        assert result.domain == domain(TIME)
-        assert result.values.shape == (0,)
-    else:
-        assert float(result) == pytest.approx(-3.0, abs=1e-5)
+        instance = Pair(p=tensor([], over=TIME), offset=2.0, q=3.0)
+        x, y = instance.x, instance.y
+    assert isinstance(x, Tensor)
+    assert x.domain == domain(TIME)
+    assert x.values.shape == (0,)
+    assert float(y) == pytest.approx(-3.0, abs=1e-5)
 
 
 def test_jax_derivatives_include_the_repeated_shared_value() -> None:
@@ -329,8 +316,7 @@ def test_zero_intrinsic_is_required_only_for_operator_blocks(monkeypatch: pytest
 
 
 @pytest.mark.parametrize("reordered", (False, True))
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_shared_subdomain_broadcasts_over_the_reduced_axis(backend: Backend, reordered: bool, output: str) -> None:
+def test_shared_subdomain_broadcasts_over_the_reduced_axis(backend: Backend, reordered: bool) -> None:
     @equation
     def first(x: Tensor, y: PerSite, p: Tensor) -> bool:
         return x + y == p
@@ -342,22 +328,19 @@ def test_shared_subdomain_broadcasts_over_the_reduced_axis(backend: Backend, reo
     values = np.array([[2.0, 4.0, 6.0], [4.0, 8.0, 12.0]])
     over = (TIME, SITE) if reordered else (SITE, TIME)
     with backend, Implementation(Pair, [first, second]):
-        result = getattr(
-            Pair(
-                p=tensor(values.T if reordered else values, over=over),
-                weights=tensor([1.0, 2.0, 3.0], over=TIME),
-                q=tensor([22.0, 44.0], over=SITE),
-            ),
-            output,
+        instance = Pair(
+            p=tensor(values.T if reordered else values, over=over),
+            weights=tensor([1.0, 2.0, 3.0], over=TIME),
+            q=tensor([22.0, 44.0], over=SITE),
         )
-    assert isinstance(result, Tensor)
-    if output == "x":
-        expected = values - np.array([2.0, 4.0])[:, None]
-        assert result.domain == domain(*over)
-        np.testing.assert_allclose(result.values, expected.T if reordered else expected, atol=1e-5)
-    else:
-        assert result.domain == domain(SITE)
-        np.testing.assert_allclose(result.values, [2.0, 4.0], atol=1e-5)
+        x, y = instance.x, instance.y
+    assert isinstance(x, Tensor)
+    assert isinstance(y, Tensor)
+    expected = values - np.array([2.0, 4.0])[:, None]
+    assert x.domain == domain(*over)
+    np.testing.assert_allclose(x.values, expected.T if reordered else expected, atol=1e-5)
+    assert y.domain == domain(SITE)
+    np.testing.assert_allclose(y.values, [2.0, 4.0], atol=1e-5)
 
 
 @pytest.mark.usefixtures("compiler_strategy")

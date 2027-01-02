@@ -214,8 +214,7 @@ def test_nonlinear_reductions_of_unknowns_remain_unsupported(backend: Backend, o
         _evaluate([balance, second], {"p": tensor([2.0, 4.0], over=TIME), "q": 1.0}, "x", backend)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_joint_solve_retains_units_and_distinct_output_domains(backend: Backend, output: str) -> None:
+def test_joint_solve_retains_units_and_distinct_output_domains(backend: Backend) -> None:
     @system
     class Lengths(metaclass=Interface):
         x: LengthArray = field()
@@ -232,15 +231,14 @@ def test_joint_solve_retains_units_and_distinct_output_domains(backend: Backend,
         return 0.5 * x.sum(TIME) - y == q
 
     with backend, Implementation(Lengths, [first, second]):
-        result = getattr(Lengths(p=tensor([0.002, 0.004, 0.006], over=TIME, unit=kilometer), q=1.0 * meter), output)
-    assert result.unit == meter
-    if output == "x":
-        assert isinstance(result, QuantityTensor)
-        assert result.domain == domain(TIME)
-        np.testing.assert_allclose(result.values, [0, 2, 4], atol=1e-5)
-    else:
-        assert isinstance(result, Quantity)
-        assert float(result.value) == pytest.approx(2.0, abs=1e-5)
+        instance = Lengths(p=tensor([0.002, 0.004, 0.006], over=TIME, unit=kilometer), q=1.0 * meter)
+        x, y = instance.x, instance.y
+    assert x.unit == y.unit == meter
+    assert isinstance(x, QuantityTensor)
+    assert x.domain == domain(TIME)
+    np.testing.assert_allclose(x.values, [0, 2, 4], atol=1e-5)
+    assert isinstance(y, Quantity)
+    assert float(y.value) == pytest.approx(2.0, abs=1e-5)
 
 
 def test_named_domain_hints_are_independent_of_axis_declaration_order(backend: Backend) -> None:
@@ -298,8 +296,7 @@ def test_joint_and_batched_blocks_fit_between_ordinary_plan_steps(backend: Backe
     assert case.intermediates[-1].output_domain == Domain.scalar()
 
 
-@pytest.mark.parametrize("output", ("current", "bus_voltage"))
-def test_parallel_sources_share_one_bus_voltage(backend: Backend, output: str) -> None:
+def test_parallel_sources_share_one_bus_voltage(backend: Backend) -> None:
     @system
     class Circuit(metaclass=Interface):
         current: CurrentArray = field()
@@ -327,16 +324,14 @@ def test_parallel_sources_share_one_bus_voltage(backend: Backend, output: str) -
             branch_resistance=1.0 * ohm,
             load_resistance=0.5 * ohm,
         )
-        result = getattr(circuit, output)
-    if output == "current":
-        assert isinstance(result, QuantityTensor)
-        assert result.domain == domain(BRANCH)
-        assert result.unit == ampere
-        np.testing.assert_allclose(result.values, [2.8, 4.8, 6.8], atol=1e-5)
-    else:
-        assert isinstance(result, Quantity)
-        assert result.unit == volt
-        assert float(result.value) == pytest.approx(7.2, abs=1e-5)
+        current, bus_voltage = circuit.current, circuit.bus_voltage
+    assert isinstance(current, QuantityTensor)
+    assert current.domain == domain(BRANCH)
+    assert current.unit == ampere
+    np.testing.assert_allclose(current.values, [2.8, 4.8, 6.8], atol=1e-5)
+    assert isinstance(bus_voltage, Quantity)
+    assert bus_voltage.unit == volt
+    assert float(bus_voltage.value) == pytest.approx(7.2, abs=1e-5)
 
 
 def test_partial_unknown_domain_hints_are_completed(backend: Backend) -> None:
@@ -377,8 +372,7 @@ def test_declared_input_domains_must_match_actual_inputs(backend: Backend) -> No
         _evaluate([first, aggregate], {"p": tensor([2.0, 4.0], over=TIME), "q": 1.0}, "x", backend)
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_empty_retained_axis_returns_empty_joint_outputs(backend: Backend, output: str) -> None:
+def test_empty_retained_axis_returns_empty_joint_outputs(backend: Backend) -> None:
     @equation
     def first(x: Grid, y: PerSite, p: Grid) -> bool:
         return x + y == p
@@ -399,7 +393,10 @@ def test_empty_retained_axis_returns_empty_joint_outputs(backend: Backend, outpu
             p=tensor(np.empty((0, 3)), over=(SITE, TIME)),
             q=tensor(np.empty((0,)), over=SITE),
         )
-        result = getattr(instance, output)
-    assert isinstance(result, Tensor)
-    assert result.domain == (domain(SITE, TIME) if output == "x" else domain(SITE))
-    assert result.values.shape == ((0, 3) if output == "x" else (0,))
+        x, y = instance.x, instance.y
+    assert isinstance(x, Tensor)
+    assert isinstance(y, Tensor)
+    assert x.domain == domain(SITE, TIME)
+    assert y.domain == domain(SITE)
+    assert x.values.shape == (0, 3)
+    assert y.values.shape == (0,)

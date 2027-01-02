@@ -66,13 +66,15 @@ def _evaluate(
         return np.asarray(result), case
 
 
-@pytest.mark.parametrize("output", ("x", "y"))
-def test_pointwise_block_broadcasts_scalar_coefficients(backend: Backend, output: str) -> None:
+def test_pointwise_block_broadcasts_scalar_coefficients(backend: Backend) -> None:
     with backend, Implementation(Pair, [total, difference]):
-        result = getattr(Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), q=0.0, a=1.0), output)
-    assert isinstance(result, Tensor)
-    assert result.domain == domain(TIME)
-    np.testing.assert_allclose(result.values, [1, 2, 3], rtol=1e-5)
+        instance = Pair(p=tensor([2.0, 4.0, 6.0], over=TIME), q=1.0, a=1.0)
+        x, y = instance.x, instance.y
+    assert isinstance(x, Tensor)
+    assert isinstance(y, Tensor)
+    assert x.domain == y.domain == domain(TIME)
+    np.testing.assert_allclose(x.values, [1.5, 2.5, 3.5], rtol=1e-5)
+    np.testing.assert_allclose(y.values, [0.5, 1.5, 2.5], rtol=1e-5)
 
 
 def test_pointwise_block_aligns_independent_and_reordered_dimensions(backend: Backend) -> None:
