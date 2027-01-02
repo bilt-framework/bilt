@@ -1,10 +1,10 @@
 """Coordinate incidence for the mixed displacement/force formulation of a 1D rod."""
 
 import pytest
-import rustworkx as rx
 
 from bilt.core._domain_registry import DomainRegistry
 from bilt.core._structural_analysis._compact_incidence import UnknownCoordinate, build_compact_incidence
+from bilt.core._structural_analysis._coordinate_planning import plan_coordinates
 from bilt.symbolic._atoms import ADD, MUL, NEG
 from bilt.symbolic._axes import axis, coordinate_axis
 from bilt.symbolic._domains import domain
@@ -81,10 +81,11 @@ def test_fixed_end_rod_has_sparse_complete_coordinate_incidence(count: int) -> N
     assert incidence.residuals[-2].dependencies((), registry) == {UnknownCoordinate("u", (0,))}
     assert incidence.residuals[-1].dependencies((), registry) == {UnknownCoordinate("u", (count,))}
 
-    graph, unknowns = incidence.materialize(registry)
-    assert len(unknowns) == 3 * count + 1
-    assert graph.num_nodes() == 2 * len(unknowns)
-    assert graph.num_edges() == 7 * count
+    graph = incidence.materialize(registry)
+    assert len(graph.unknowns) == 3 * count + 1
+    assert len(graph.residuals) == len(graph.unknowns)
+    assert sum(map(len, graph.native.rows())) == 7 * count
     # Structural completeness is necessary but does not establish numerical rank.
-    matching = rx.max_weight_matching(graph, max_cardinality=True)
-    assert len(matching) == len(unknowns)
+    targets = frozenset(graph.unknowns)
+    plan = plan_coordinates(incidence, registry, targets)
+    assert {step.output for block in plan.blocks for step in block} == targets

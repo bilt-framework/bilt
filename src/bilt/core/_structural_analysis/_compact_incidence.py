@@ -3,13 +3,14 @@
 This describes *possible* coordinate dependencies without building one graph
 vertex per scalar tensor element or one edge per possible coefficient. It is
 independent of numerical values, linearity, and which variable is requested.
-A bounded graph conversion provides a compatibility path for small problems.
+Small problems can materialize bounded native incidence for planning.
 """
 
 __all__ = [
     "BiltCompactIncidenceError",
     "CompactIncidence",
     "CompactResidual",
+    "CoordinateIncidence",
     "DependencyPath",
     "ResidualCoordinate",
     "UnknownCoordinate",
@@ -21,8 +22,7 @@ import itertools
 import math
 import typing
 
-import rustworkx as rx
-
+from bilt._native import NativeCoordinateIncidence
 from bilt.symbolic._atoms import SymbolType
 from bilt.symbolic._domains import Domain, union
 from bilt.symbolic._operator_semantics import CoordinateRelation, ExpressionSemantics, describe_expression
@@ -94,6 +94,15 @@ class CompactResidual:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class CoordinateIncidence:
+    """Native topology and the corresponding Python coordinate identities."""
+
+    native: NativeCoordinateIncidence
+    unknowns: tuple[UnknownCoordinate, ...]
+    residuals: tuple[ResidualCoordinate, ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class CompactIncidence:
     """Potential bipartite incidence without materialised scalar vertices."""
 
@@ -112,16 +121,8 @@ class CompactIncidence:
         known_coordinates: frozenset[UnknownCoordinate] = frozenset(),
         max_nodes: int = 4096,
         max_edges: int = 100_000,
-    ) -> tuple[rx.PyGraph, frozenset[int]]:
-        """Expand to an ordinary bipartite graph when safely bounded.
-
-        Prescribed coordinates are not unknown vertices. Keep all residuals,
-        including rows that depend only on supplied values, for consistency checks.
-        The output is compatible with existing rustworkx matching/DM code.
-        This is a deliberate fallback, not how large models should be
-        analysed. Neither graph size nor numerical rank is inferred from
-        the number of compact patterns.
-        """
+    ) -> CoordinateIncidence:
+        """Keep all residuals, including consistency checks with no free coordinates."""
         if max_nodes < 1 or max_edges < 1:
             message = "Structural graph limits must be positive."
             raise BiltCompactIncidenceError(message)
@@ -132,31 +133,27 @@ class CompactIncidence:
             message = f"Expanding structural incidence requires {count} nodes (limit {max_nodes})."
             raise BiltCompactIncidenceError(message)
 
-        graph = rx.PyGraph(multigraph=False)
-        unknown_nodes = {
-            UnknownCoordinate(name, indices): graph.add_node(UnknownCoordinate(name, indices))
+        unknowns = tuple(
+            coordinate
             for name, domain in self.unknown_domains
             for indices in _coordinates(domain, bindings)
-            if UnknownCoordinate(name, indices) not in known_coordinates
-        }
-        residual_nodes = {
-            ResidualCoordinate(residual.equation, indices): graph.add_node(
-                ResidualCoordinate(residual.equation, indices)
-            )
-            for residual in self.residuals
-            for indices in _coordinates(residual.domain, bindings)
-        }
-        for residual in self.residuals:
-            for indices in _coordinates(residual.domain, bindings):
-                row = ResidualCoordinate(residual.equation, indices)
-                for unknown in residual.dependencies(indices, bindings):
-                    if unknown not in unknown_nodes:
-                        continue
-                    graph.add_edge(residual_nodes[row], unknown_nodes[unknown], None)
-                    if graph.num_edges() > max_edges:
-                        message = f"Expanding structural incidence exceeds the {max_edges} edge limit."
-                        raise BiltCompactIncidenceError(message)
-        return graph, frozenset(unknown_nodes.values())
+            if (coordinate := UnknownCoordinate(name, indices)) not in known_coordinates
+        )
+        ranks = {coordinate: i for i, coordinate in enumerate(unknowns)}
+        residuals: list[ResidualCoordinate] = []
+
+        def rows() -> Iterator[list[int]]:
+            for residual in self.residuals:
+                for indices in _coordinates(residual.domain, bindings):
+                    residuals.append(ResidualCoordinate(residual.equation, indices))
+                    inputs = residual.dependencies(indices, bindings)
+                    yield [rank for item in inputs if (rank := ranks.get(item)) is not None]
+
+        try:
+            native = NativeCoordinateIncidence(len(unknowns), rows(), max_edges)
+        except ValueError as error:
+            raise BiltCompactIncidenceError(str(error)) from error
+        return CoordinateIncidence(native, unknowns, tuple(residuals))
 
     def _validate_known_coordinates(
         self, known_coordinates: frozenset[UnknownCoordinate], bindings: DomainRegistry
