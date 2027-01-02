@@ -17,7 +17,6 @@ name = "bilt"
 version = "0.6.0rc1"
 source = { editable = "." }
 dependencies = [
-    { name = "networkx" },
     { name = "numpy" },
     { name = "rustworkx" },
 ]
@@ -36,6 +35,7 @@ ode = [
 [package.dev-dependencies]
 dev = [
     { name = "examples" },
+    { name = "networkx" },
     { name = "prek" },
     { name = "pyrefly" },
     { name = "pytest" },
@@ -55,7 +55,6 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "jax", marker = "extra == 'jax'", specifier = ">=0.10.2" },
-    { name = "networkx", specifier = ">=3.6.1" },
     { name = "numpy", specifier = ">=2.5.2" },
     { name = "rustworkx", specifier = ">=0.18.0" },
     { name = "scipy", marker = "extra == 'nonlinear'", specifier = ">=1.18.1" },
@@ -66,6 +65,7 @@ provides-extras = ["nonlinear", "ode", "jax"]
 [package.metadata.requires-dev]
 dev = [
     { name = "examples", editable = "packages/examples" },
+    { name = "networkx", specifier = ">=3.6.1" },
     { name = "prek", specifier = ">=0.5.7" },
     { name = "pyrefly", specifier = ">=1.5.0" },
     { name = "pytest", specifier = ">=9.2.0" },

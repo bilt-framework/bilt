@@ -9,6 +9,9 @@ from collections import Counter
 from contextlib import ExitStack
 from unittest.mock import patch
 
+from exhaustive_reference import _backend as exhaustive
+from exhaustive_reference._backend import ExhaustiveStructuralAnalyser
+from exhaustive_reference._bipartite import BipartiteGraph
 from structural_models import build_model, expected_value
 
 from bilt._backend._case import BackendCase
@@ -26,9 +29,6 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
 )
 from bilt.core._structural_analysis._causalization_block_solver._structural_validation import validate_request_structure
-from bilt.core._structural_analysis._exhaustive import _backend as exhaustive
-from bilt.core._structural_analysis._exhaustive._backend import ExhaustiveStructuralAnalyser
-from bilt.core._structural_analysis._exhaustive._bipartite import BipartiteGraph
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
 

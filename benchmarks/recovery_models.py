@@ -7,6 +7,8 @@ import typing
 from contextlib import ExitStack
 from unittest.mock import patch
 
+from exhaustive_reference import ExhaustiveStructuralAnalyser
+
 from bilt import Implementation, Interface, equation, field, system
 from bilt._backend._case import BackendCase
 from bilt._backend._python._backend import PYTHON_BACKEND
@@ -14,7 +16,6 @@ from bilt.core._errors import BiltAnalysisError
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver._backend import CausalizationStructuralAnalyzer
-from bilt.core._structural_analysis._exhaustive import ExhaustiveStructuralAnalyser
 from bilt.core._system import _implementation as implementation_module
 from bilt.errors import BiltIsolationError, BiltUnsupportedNodeError
 from bilt.symbolic._domains import Domain

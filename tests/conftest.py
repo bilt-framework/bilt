@@ -1,12 +1,12 @@
 import typing
 
 import pytest
+from exhaustive_reference import ExhaustiveStructuralAnalyser
 
 from bilt.core._structural_analysis import StructuralAnalyser
 from bilt.core._structural_analysis._causalization_block_solver._backend import (
     CausalizationStructuralAnalyzer,
 )
-from bilt.core._structural_analysis._exhaustive import ExhaustiveStructuralAnalyser
 from bilt.core._system import _implementation as implementation_module
 
 if typing.TYPE_CHECKING:

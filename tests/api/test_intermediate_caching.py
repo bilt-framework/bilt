@@ -4,6 +4,7 @@ import typing
 
 import numpy as np
 import pytest
+from exhaustive_reference import ExhaustiveStructuralAnalyser
 
 from bilt import Implementation, Interface, Quantity, QuantityTensor, Tensor, equation, field, system, tensor, transform
 from bilt._backend._jax._backend import JAX_BACKEND
@@ -13,7 +14,6 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltExecutionPlanError,
     BiltOverconstrainedError,
 )
-from bilt.core._structural_analysis._exhaustive import ExhaustiveStructuralAnalyser
 from bilt.core._system import _implementation as implementation_module
 from bilt.core._system._dispatch import _prefetch_outputs
 from bilt.core._system._sentinel import MISSING
