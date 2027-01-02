@@ -3,7 +3,6 @@
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from exhaustive_reference import ExhaustiveStructuralAnalyser
 
 from bilt import Implementation, Interface, field, system, transform
 from bilt._backend._jax._backend import JAX_BACKEND
@@ -264,63 +263,52 @@ def test_a_query_that_walks_the_hierarchy_analyses_what_it_walks(
 
 
 @pytest.mark.parametrize("backend", (PYTHON_BACKEND, JAX_BACKEND))
-def test_two_reachable_routes_follow_the_selected_analyser_policy(backend: Backend, analyser_factory: object) -> None:
-    """Exhaustive chooses a route; SCC validates the simultaneous constraints."""
+def test_two_reachable_routes_reject_simultaneous_overconstraint(backend: Backend) -> None:
+    """Both supplied inputs constrain the same nested output."""
 
-    def build_panel() -> tuple[Interface, Implementation]:
-        @system
-        class Splitter(metaclass=Interface):
-            out: float = field()
-            a: float = field()
-            b: float = field()
+    @system
+    class Splitter(metaclass=Interface):
+        out: float = field()
+        a: float = field()
+        b: float = field()
 
-        @equation
-        def from_a(out: float, a: float) -> bool:
-            return out == a + 1.0
+    @equation
+    def from_a(out: float, a: float) -> bool:
+        return out == a + 1.0
 
-        @equation
-        def from_b(out: float, b: float) -> bool:
-            return out == b * 10.0
+    @equation
+    def from_b(out: float, b: float) -> bool:
+        return out == b * 10.0
 
-        splitter = Implementation(Splitter, [from_a, from_b])
+    splitter = Implementation(Splitter, [from_a, from_b])
 
-        @system
-        class Panel(metaclass=Interface):
-            first: float = field()
-            second: float = field()
-            reading: float = field()
+    @system
+    class Panel(metaclass=Interface):
+        first: float = field()
+        second: float = field()
+        reading: float = field()
 
-        @equation
-        def first_eq(first: float, splitter: Splitter) -> bool:
-            return first == splitter.a
+    @equation
+    def first_eq(first: float, splitter: Splitter) -> bool:
+        return first == splitter.a
 
-        @equation
-        def second_eq(second: float, splitter: Splitter) -> bool:
-            return second == splitter.b
+    @equation
+    def second_eq(second: float, splitter: Splitter) -> bool:
+        return second == splitter.b
 
-        @equation
-        def reading_eq(reading: float, splitter: Splitter) -> bool:
-            return reading == splitter.out
+    @equation
+    def reading_eq(reading: float, splitter: Splitter) -> bool:
+        return reading == splitter.out
 
-        return Panel, Implementation(
-            Panel,
-            [first_eq, second_eq, reading_eq],
-            internal_implementations={"splitter": splitter},
-        )
+    panel = Implementation(
+        Panel,
+        [first_eq, second_eq, reading_eq],
+        internal_implementations={"splitter": splitter},
+    )
 
-    readings: list[object] = []
-    for _ in range(2):
-        panel_system, panel = build_panel()
-        instance = panel_system(first=CURRENT, second=RESISTANCE)
-        with backend, panel:
-            if analyser_factory is ExhaustiveStructuralAnalyser:
-                readings.append(instance.reading)
-            else:
-                with pytest.raises(BiltAnalysisError, match="Overconstrained"):
-                    _ = instance.reading
-
-    if analyser_factory is ExhaustiveStructuralAnalyser:
-        assert readings[0] == readings[1]
+    instance = Panel(first=CURRENT, second=RESISTANCE)
+    with backend, panel, pytest.raises(BiltAnalysisError, match="Overconstrained"):
+        _ = instance.reading
 
 
 # --- refusing to guess ---------------------------------------------------------------------------

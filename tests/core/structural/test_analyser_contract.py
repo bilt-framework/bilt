@@ -1,6 +1,7 @@
 import typing
 
 import pytest
+from exhaustive_reference import ExhaustiveStructuralAnalyser
 
 from bilt import Implementation, Interface, field, system, transform
 from bilt._backend._jax._backend import JAX_BACKEND
@@ -16,6 +17,7 @@ from bilt.core._structural_analysis._causalization_block_solver._errors import (
     BiltOverconstrainedError,
 )
 from bilt.core._sub_system import SubSystemConstituent
+from bilt.core._system import _implementation as implementation_module
 from bilt.errors import BiltAnalysisError, BiltIsolationError, BiltUnsupportedNodeError
 from bilt.symbolic._domains import Domain
 
@@ -33,10 +35,24 @@ type AnalyserFactory = typing.Callable[
 ]
 
 
-@pytest.fixture(autouse=True)
-def _select_structural_analyser(analyser_factory: object) -> None:
-    """Select the analyser before constructing test implementations."""
-    _ = analyser_factory
+@pytest.fixture(
+    autouse=True,
+    params=(ExhaustiveStructuralAnalyser, CausalizationStructuralAnalyzer),
+    ids=("exhaustive", "causalization"),
+)
+def analyser_factory(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AnalyserFactory:
+    """Apply the same analyser to the model and its child implementations."""
+    factory = typing.cast("AnalyserFactory", request.param)
+
+    monkeypatch.setattr(
+        implementation_module,
+        "CausalizationStructuralAnalyzer",
+        factory,
+    )
+    return factory
 
 
 @typing.runtime_checkable

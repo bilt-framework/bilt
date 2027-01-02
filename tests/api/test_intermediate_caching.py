@@ -4,7 +4,6 @@ import typing
 
 import numpy as np
 import pytest
-from exhaustive_reference import ExhaustiveStructuralAnalyser
 
 from bilt import Implementation, Interface, Quantity, QuantityTensor, Tensor, equation, field, system, tensor, transform
 from bilt._backend._jax._backend import JAX_BACKEND
@@ -34,11 +33,6 @@ Current = typing.Annotated[Quantity, CURRENT]
 Resistance = typing.Annotated[Quantity, RESISTANCE]
 Voltage = typing.Annotated[Quantity, VOLTAGE]
 Power = typing.Annotated[Quantity, POWER]
-
-
-@pytest.fixture(autouse=True)
-def _select_structural_analyser(analyser_factory: object) -> None:
-    _ = analyser_factory
 
 
 @pytest.fixture(params=(PYTHON_BACKEND, JAX_BACKEND), ids=("python", "jax"))
@@ -458,8 +452,6 @@ def test_invalid_evaluation_outputs_do_not_modify_the_instance(
 
 def test_cached_port_does_not_hide_original_overconstraint(backend: Backend) -> None:
     """Caching an independent port must not turn an invalid scope into a valid one."""
-    if implementation_module.CausalizationStructuralAnalyzer is ExhaustiveStructuralAnalyser:
-        pytest.skip("The exhaustive analyser is not used to enforce SCC overconstraint semantics.")
 
     @system
     class Demo(metaclass=Interface):
@@ -492,9 +484,6 @@ def test_cached_port_does_not_hide_original_overconstraint(backend: Backend) -> 
 
 
 def test_linear_block_intermediates_are_exposed(backend: Backend) -> None:
-    if implementation_module.CausalizationStructuralAnalyzer is ExhaustiveStructuralAnalyser:
-        pytest.skip("Exhaustive analysis does not support coupled linear blocks.")
-
     @system
     class Demo(metaclass=Interface):
         a: float = field()
@@ -544,10 +533,9 @@ def test_joint_multi_output_prefetch_preserves_cached_intermediates(backend: Bac
         assert example.left == pytest.approx(10.0)
         assert example.right == pytest.approx(15.0)
         assert example.base == pytest.approx(5.0)
-        if implementation_module.CausalizationStructuralAnalyzer is not ExhaustiveStructuralAnalyser:
-            assert len(implementation._multi_plan_cache) == 1  # noqa: SLF001
-            cached_plan = next(iter(implementation._multi_plan_cache.values()))  # noqa: SLF001
-            assert {"base", "left", "right"} <= {item.port for item in cached_plan.outputs}
+        assert len(implementation._multi_plan_cache) == 1  # noqa: SLF001
+        cached_plan = next(iter(implementation._multi_plan_cache.values()))  # noqa: SLF001
+        assert {"base", "left", "right"} <= {item.port for item in cached_plan.outputs}
 
 
 def test_multi_output_prefetch_uses_previous_intermediates(backend: Backend) -> None:
@@ -588,10 +576,9 @@ def test_multi_output_prefetch_uses_previous_intermediates(backend: Backend) -> 
             assert example.shared == pytest.approx(supplied + 2)
             if reuse:
                 assert _variables(example)["shared"] is cached
-        if implementation_module.CausalizationStructuralAnalyzer is not ExhaustiveStructuralAnalyser:
-            assert len(implementation._multi_plan_cache) == 1  # noqa: SLF001
-            expected_callable_count = 2  # Fresh and pruned execution plans.
-            assert len(implementation._multi_callable_cache) == expected_callable_count  # noqa: SLF001
+        assert len(implementation._multi_plan_cache) == 1  # noqa: SLF001
+        expected_callable_count = 2  # Fresh and pruned execution plans.
+        assert len(implementation._multi_callable_cache) == expected_callable_count  # noqa: SLF001
 
 
 def test_joint_prefetch_falls_back_to_independent_plans(backend: Backend, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -611,13 +598,12 @@ def test_joint_prefetch_falls_back_to_independent_plans(backend: Backend, monkey
 
     implementation = Implementation(Demo, [left, right])
     analyser = implementation.analyser_for(backend)
-    if hasattr(analyser, "analyse_many"):
 
-        def reject(request: EvaluationRequest, outputs: tuple[str, ...]) -> BackendCase:
-            msg = f"No joint route for {request.output!r} in {outputs!r}."
-            raise BiltExecutionPlanError(msg)
+    def reject(request: EvaluationRequest, outputs: tuple[str, ...]) -> BackendCase:
+        msg = f"No joint route for {request.output!r} in {outputs!r}."
+        raise BiltExecutionPlanError(msg)
 
-        monkeypatch.setattr(analyser, "analyse_many", reject)
+    monkeypatch.setattr(analyser, "analyse_many", reject)
 
     with backend, implementation:
         example = Demo(a=3.0)
@@ -630,9 +616,6 @@ def test_joint_prefetch_falls_back_to_independent_plans(backend: Backend, monkey
 
 
 def test_joint_prefetch_preserves_overconstraint_errors(backend: Backend) -> None:
-    if implementation_module.CausalizationStructuralAnalyzer is ExhaustiveStructuralAnalyser:
-        pytest.skip("The exhaustive analyser does not enforce SCC overconstraint semantics.")
-
     @system
     class Demo(metaclass=Interface):
         a: float = field()
@@ -680,13 +663,12 @@ def test_joint_fallback_rejects_invalid_outputs(
     implementation = Implementation(Demo, [])
     monkeypatch.setattr(implementation, "_evaluate_with_intermediates", lambda *_, **__: invalid)
     analyser = implementation.analyser_for(backend)
-    if hasattr(analyser, "analyse_many"):
 
-        def reject(request: EvaluationRequest, outputs: tuple[str, ...]) -> BackendCase:
-            msg = f"No joint route for {request.output!r} in {outputs!r}."
-            raise BiltExecutionPlanError(msg)
+    def reject(request: EvaluationRequest, outputs: tuple[str, ...]) -> BackendCase:
+        msg = f"No joint route for {request.output!r} in {outputs!r}."
+        raise BiltExecutionPlanError(msg)
 
-        monkeypatch.setattr(analyser, "analyse_many", reject)
+    monkeypatch.setattr(analyser, "analyse_many", reject)
 
     instance = Demo(a=3.0)
     before = _variables(instance).copy()
