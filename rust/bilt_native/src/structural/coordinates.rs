@@ -7,21 +7,64 @@ use pyo3::prelude::*;
 
 type CoordinateBlocks = Vec<Vec<(usize, usize)>>;
 
-#[pyfunction]
-pub(crate) fn coordinate_blocks(
+/// Materialize bounded incidence one residual at a time. The Python iterator
+/// applies named-axis relations and never needs a second graph or edge list.
+#[pyclass(frozen, module = "bilt._native")]
+pub(crate) struct NativeCoordinateIncidence {
+    unknowns: usize,
     rows: Vec<Vec<usize>>,
-    keys: Vec<(usize, usize)>,
-    targets: Vec<usize>,
-) -> PyResult<Option<CoordinateBlocks>> {
-    let count = keys.len();
-    if targets
-        .iter()
-        .chain(rows.iter().flatten())
-        .any(|&id| id >= count)
-    {
-        return Err(PyValueError::new_err("Unknown coordinate ID."));
+}
+
+#[pymethods]
+impl NativeCoordinateIncidence {
+    #[new]
+    fn new(unknowns: usize, rows: &Bound<'_, PyAny>, max_edges: usize) -> PyResult<Self> {
+        let mut incidence = Self {
+            unknowns,
+            rows: Vec::new(),
+        };
+        let mut remaining = max_edges;
+        for item in rows.try_iter()? {
+            let row: Vec<usize> = item?.extract()?;
+            if row.iter().any(|&id| id >= unknowns) {
+                return Err(PyValueError::new_err("Unknown coordinate ID."));
+            }
+            remaining = remaining.checked_sub(row.len()).ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "Expanding structural incidence exceeds the {max_edges} edge limit."
+                ))
+            })?;
+            incidence.rows.push(row);
+        }
+        Ok(incidence)
     }
-    Ok(plan(&rows, &keys, &targets))
+
+    fn known_only(&self) -> Vec<usize> {
+        self.rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| row.is_empty().then_some(i))
+            .collect()
+    }
+
+    /// Inspection only. Planning uses the stored rows directly.
+    fn rows(&self) -> Vec<Vec<usize>> {
+        self.rows.clone()
+    }
+
+    fn blocks(
+        &self,
+        keys: Vec<(usize, usize)>,
+        targets: Vec<usize>,
+    ) -> PyResult<Option<CoordinateBlocks>> {
+        if keys.len() != self.unknowns || targets.iter().any(|&id| id >= self.unknowns) {
+            return Err(PyValueError::new_err("Unknown coordinate ID."));
+        }
+        if targets.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(plan(&self.rows, &keys, &targets))
+    }
 }
 
 fn plan(
