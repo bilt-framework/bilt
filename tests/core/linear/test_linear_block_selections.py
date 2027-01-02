@@ -26,8 +26,6 @@ if typing.TYPE_CHECKING:
     from bilt.core._model_constituent import BiltModelConstituent
     from bilt.symbolic._axes import Axis, Coordinate
 
-pytestmark = pytest.mark.usefixtures("compiler_strategy")
-
 TIME = make_axis("time")
 SITE = make_axis("site")
 OverTime = typing.Annotated[Tensor, domain(TIME)]
@@ -185,6 +183,7 @@ def test_missing_coordinate_does_not_poison_later_analysis(backend: Backend) -> 
         np.testing.assert_allclose(np.asarray(result), [0.4, 1.4], atol=1e-5)
 
 
+@pytest.mark.usefixtures("compiler_strategy")
 def test_selection_requires_the_axis_in_the_unknown_domain(backend: Backend) -> None:
     @equation
     def second(x: OverTime, y: OverTime, q: Tensor) -> bool:
@@ -196,6 +195,7 @@ def test_selection_requires_the_axis_in_the_unknown_domain(backend: Backend) -> 
         )
 
 
+@pytest.mark.usefixtures("compiler_strategy")
 def test_selection_infers_unknown_domains(backend: Backend) -> None:
     @equation
     def first(x: Tensor, y: Tensor, p: Tensor) -> bool:
@@ -272,6 +272,7 @@ def test_jax_selection_solve_remains_differentiable() -> None:
     np.testing.assert_allclose(derivative, [[0.2, 0.0], [0.2, 0.0]], atol=1e-5)
 
 
+@pytest.mark.usefixtures("compiler_strategy")
 def test_coordinate_selection_cache_tracks_changed_coordinate_order(backend: Backend) -> None:
     @equation
     def second(x: OverTime, y: OverTime, q: Tensor) -> bool:
