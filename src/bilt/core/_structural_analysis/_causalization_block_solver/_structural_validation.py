@@ -13,8 +13,6 @@ from bilt.core._structural_analysis._causalization_block_solver._expand_structur
     StructuralExpansion,
 )
 
-from ._dm import DMPartition
-
 if typing.TYPE_CHECKING:
     import collections.abc
 
@@ -22,6 +20,15 @@ if typing.TYPE_CHECKING:
     from bilt.core._structural_analysis._causalization_block_solver._full_incidence_graph import (
         FullIncidenceGraph,
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class DMPartition:
+    """Coarse structural regions, not numerical consistency or solvability."""
+
+    underdetermined: frozenset[int]
+    well_determined: frozenset[int]
+    overdetermined: frozenset[int]
 
 
 @dataclasses.dataclass(frozen=True)
