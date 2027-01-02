@@ -14,8 +14,8 @@ from incidence_scope_reference import ReferenceIncidence, Row
 from producer_hints_reference import reference_producer_hints
 from pytest_benchmark.fixture import BenchmarkFixture  # noqa: TC002 - runtime annotation inspection
 
-from bilt._native import NativeIncidence, NativeProducerHints, coupled_components
-from bilt.core._structural_analysis._causalization_block_solver._dm import DMPartition, partition_ids
+from bilt._native import NativeIncidence, NativeProducerHints, coupled_components, decompose_incidence
+from bilt.core._structural_analysis._causalization_block_solver._structural_validation import DMPartition
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -161,7 +161,8 @@ def test_native_dm_decomposition(
         def operation() -> object:
             if reference:
                 return previous()
-            return partition_ids(nodes, attributes, edges, [])
+            under, well, over = decompose_incidence(nodes, attributes, edges, [])
+            return DMPartition(frozenset(under), frozenset(well), frozenset(over))
 
         return _StructuralTrial(operation, expected)
 

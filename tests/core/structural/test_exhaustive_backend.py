@@ -1,11 +1,11 @@
 import typing
 
 import pytest
+from exhaustive_reference._bipartite import BipartiteGraph
 
 from bilt import Implementation, Interface, field, system, transform
 from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._equation import equation
-from bilt.core._structural_analysis._exhaustive._bipartite import BipartiteGraph
 from bilt.core._structural_analysis._plan import PlanStep
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.errors import BiltAnalysisError

@@ -17,9 +17,7 @@ name = "bilt"
 version = "0.6.0rc1"
 source = { editable = "." }
 dependencies = [
-    { name = "networkx" },
     { name = "numpy" },
-    { name = "rustworkx" },
 ]
 
 [package.optional-dependencies]
@@ -36,12 +34,14 @@ ode = [
 [package.dev-dependencies]
 dev = [
     { name = "examples" },
+    { name = "networkx" },
     { name = "prek" },
     { name = "pyrefly" },
     { name = "pytest" },
     { name = "pytest-benchmark" },
     { name = "pytest-timeout" },
     { name = "ruff" },
+    { name = "rustworkx" },
     { name = "ty" },
     { name = "types-networkx" },
 ]
@@ -55,9 +55,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "jax", marker = "extra == 'jax'", specifier = ">=0.10.2" },
-    { name = "networkx", specifier = ">=3.6.1" },
     { name = "numpy", specifier = ">=2.5.2" },
-    { name = "rustworkx", specifier = ">=0.18.0" },
     { name = "scipy", marker = "extra == 'nonlinear'", specifier = ">=1.18.1" },
     { name = "scipy", marker = "extra == 'ode'", specifier = ">=1.18.1" },
 ]
@@ -66,12 +64,14 @@ provides-extras = ["nonlinear", "ode", "jax"]
 [package.metadata.requires-dev]
 dev = [
     { name = "examples", editable = "packages/examples" },
+    { name = "networkx", specifier = ">=3.6.1" },
     { name = "prek", specifier = ">=0.5.7" },
     { name = "pyrefly", specifier = ">=1.5.0" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-benchmark", specifier = ">=5.3.0" },
     { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "ruff", specifier = ">=0.17.3" },
+    { name = "rustworkx", specifier = ">=0.18.0" },
     { name = "ty", specifier = ">=0.0.93" },
     { name = "types-networkx", specifier = ">=3.6.1.20261024" },
 ]

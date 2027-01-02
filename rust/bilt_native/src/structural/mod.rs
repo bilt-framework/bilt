@@ -16,7 +16,7 @@ mod producer_hints;
 mod settlement;
 pub(crate) use candidate_search::{NativeCandidateSearch, NativeLocalCandidateSearch};
 pub(crate) use candidates::NativeMatchingGraph;
-pub(crate) use coordinates::coordinate_blocks;
+pub(crate) use coordinates::NativeCoordinateIncidence;
 pub(crate) use coupling::coupled_components;
 pub(crate) use expanded_incidence::NativeExpandedIncidence;
 pub(crate) use expansion::NativeStructuralExpansion;

@@ -7,7 +7,9 @@ import typing
 import pytest
 
 if typing.TYPE_CHECKING:
-    import rustworkx as rx
+    from collections.abc import Iterator
+
+    from bilt.core._structural_analysis._compact_incidence import CoordinateIncidence
 
 from bilt.core._domain_registry import DomainRegistry
 from bilt.core._structural_analysis._compact_incidence import (
@@ -39,10 +41,11 @@ def _registry(*, source: int = 3, target: int = 2) -> DomainRegistry:
     return result
 
 
-def _edges(graph: rx.PyGraph) -> set[tuple[ResidualCoordinate, UnknownCoordinate]]:
+def _edges(graph: CoordinateIncidence) -> set[tuple[ResidualCoordinate, UnknownCoordinate]]:
     return {
-        (graph[first], graph[second]) if isinstance(graph[first], ResidualCoordinate) else (graph[second], graph[first])
-        for first, second in graph.edge_list()
+        (residual, graph.unknowns[column])
+        for residual, row in zip(graph.residuals, graph.native.rows(), strict=True)
+        for column in row
     }
 
 
@@ -58,8 +61,8 @@ def test_dense_source_target_operator_stays_compact() -> None:
     )
     assert incidence.pattern_count == 1
     assert incidence.residuals[0].domain == domain(TARGET)
-    graph, unknown_nodes = incidence.materialize(_registry(source=3, target=2))
-    assert len(unknown_nodes) == 3
+    graph = incidence.materialize(_registry(source=3, target=2))
+    assert len(graph.unknowns) == 3
     assert len(_edges(graph)) == 6
     assert _edges(graph) == {
         (ResidualCoordinate(0, (target,)), UnknownCoordinate("x", (source,)))
@@ -83,7 +86,7 @@ def test_scalar_broadcast_and_pointwise_tensor_dependencies() -> None:
         UnknownCoordinate("x", (1,)),
         UnknownCoordinate("alpha", ()),
     }
-    graph, _ = incidence.materialize(_registry())
+    graph = incidence.materialize(_registry())
     assert len(_edges(graph)) == 4
 
 
@@ -112,7 +115,7 @@ def test_two_scalar_rows_can_refer_to_different_tensor_coordinates() -> None:
         {"x": domain(SOURCE)},
         {"first": domain(), "second": domain()},
     )
-    graph, _ = incidence.materialize(_registry(source=2))
+    graph = incidence.materialize(_registry(source=2))
     assert _edges(graph) == {
         (ResidualCoordinate(0, ()), UnknownCoordinate("x", (0,))),
         (ResidualCoordinate(1, ()), UnknownCoordinate("x", (1,))),
@@ -131,7 +134,7 @@ def test_one_tensor_row_can_refer_to_two_scalar_unknowns() -> None:
     )
     assert len(incidence.residuals) == 1
     assert incidence.pattern_count == 2
-    graph, _ = incidence.materialize(_registry())
+    graph = incidence.materialize(_registry())
     assert len(_edges(graph)) == 4
 
 
@@ -142,7 +145,7 @@ def test_duplicate_equations_keep_distinct_residual_identities() -> None:
         {"x": domain()},
         {"rhs": domain()},
     )
-    graph, _ = incidence.materialize(_registry())
+    graph = incidence.materialize(_registry())
     assert _edges(graph) == {
         (ResidualCoordinate(0, ()), UnknownCoordinate("x", ())),
         (ResidualCoordinate(1, ()), UnknownCoordinate("x", ())),
@@ -153,16 +156,16 @@ def test_duplicate_paths_do_not_create_duplicate_graph_edges() -> None:
     equation = equality_tree(Tree(ADD, (symbol_tree("x"), symbol_tree("x"))), symbol_tree("rhs"))
     incidence = build_compact_incidence((equation,), {"x": domain()}, {"rhs": domain()})
     assert incidence.pattern_count == 2
-    graph, _ = incidence.materialize(_registry())
+    graph = incidence.materialize(_registry())
     assert len(_edges(graph)) == 1
 
 
 def test_zero_length_reduction_has_no_dependency_edges() -> None:
     equation = equality_tree(sum_tree(symbol_tree("x"), SOURCE), symbol_tree("rhs"))
     incidence = build_compact_incidence((equation,), {"x": domain(SOURCE)}, {"rhs": domain()})
-    graph, unknown_nodes = incidence.materialize(_registry(source=0))
-    assert graph.num_edges() == 0
-    assert not unknown_nodes
+    graph = incidence.materialize(_registry(source=0))
+    assert not _edges(graph)
+    assert not graph.unknowns
 
 
 def test_large_dense_system_cannot_be_materialized_unboundedly() -> None:
@@ -192,3 +195,15 @@ def test_incomplete_and_ambiguous_domains_fail_explicitly() -> None:
 def test_non_equality_is_rejected() -> None:
     with pytest.raises(BiltCompactIncidenceError, match="binary equality"):
         build_compact_incidence((symbol_tree("x"),), {"x": domain()}, {})
+
+
+def test_native_edge_limit_stops_before_requesting_another_row() -> None:
+    from bilt._native import NativeCoordinateIncidence  # noqa: PLC0415
+
+    def rows() -> Iterator[list[int]]:
+        yield [0]
+        yield [0]
+        pytest.fail("The native edge limit must stop consuming the iterator.")
+
+    with pytest.raises(ValueError, match="edge limit"):
+        NativeCoordinateIncidence(1, rows(), 1)
