@@ -48,8 +48,7 @@ class Pair(metaclass=Interface):
     weights: Tensor = field()
 
 
-def test_weighted_sum_broadcasts_named_dimensions(backend: Backend, analyser_factory: object) -> None:
-    _ = analyser_factory
+def test_weighted_sum_broadcasts_named_dimensions(backend: Backend) -> None:
 
     @system
     class Model(metaclass=Interface):
@@ -68,8 +67,7 @@ def test_weighted_sum_broadcasts_named_dimensions(backend: Backend, analyser_fac
     np.testing.assert_allclose(result.values, [14, 32], rtol=1e-5)
 
 
-def test_composed_reductions_preserve_coherent_units(backend: Backend, analyser_factory: object) -> None:
-    _ = analyser_factory
+def test_composed_reductions_preserve_coherent_units(backend: Backend) -> None:
 
     @system
     class Lengths(metaclass=Interface):
