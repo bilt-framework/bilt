@@ -882,39 +882,21 @@ mod tests {
         );
     }
 
+    // Use the fixture's six arithmetic sentinels with a single equation.
+    fn scalar_relation(graph: &ExpressionDag, root: usize, rows: Vec<NodeRow>) -> ExpressionDag {
+        let mut roots = vec![root];
+        roots.extend(
+            graph.roots()[graph.roots().len() - 6..]
+                .iter()
+                .map(|id| id.0),
+        );
+        graph.extend(vec![], rows, roots).unwrap()
+    }
+
     #[test]
     fn scalar_isolation_detects_cancellation_and_replays_opaque_arithmetic() {
         let graph = fixture();
-        let relation = |root| {
-            let mut roots = vec![root];
-            roots.extend(
-                graph.roots()[graph.roots().len() - 6..]
-                    .iter()
-                    .map(|id| id.0),
-            );
-            ExpressionDag::from_tables(
-                graph
-                    .atoms()
-                    .iter()
-                    .map(|atom| {
-                        let (kind, value) = atom.specification();
-                        AtomPayload::from_spec(kind, value).unwrap()
-                    })
-                    .collect(),
-                graph
-                    .nodes()
-                    .iter()
-                    .map(|node| {
-                        (
-                            node.head.0,
-                            node.children.iter().map(|child| child.0).collect(),
-                        )
-                    })
-                    .collect(),
-                roots,
-            )
-            .unwrap()
-        };
+        let relation = |root| scalar_relation(&graph, root, vec![]);
         // x = x: repeated occurrences cancel; this is not an inverse query.
         let cancelled = relation(11).isolate_scalar(Some(ExprId(0)), true).unwrap();
         assert_eq!(cancelled, (vec![], 11, "cancelled"));
@@ -923,49 +905,69 @@ mod tests {
             .isolate_scalar(Some(ExprId(0)), false)
             .is_none());
         assert_eq!(relation(7).isolate_scalar(None, true).unwrap().2, "missing");
-    }
-
-    #[test]
-    fn inverse_isolation_exports_rhs_and_checks_single_occurrence() {
-        let graph = fixture();
-        let relation = |root| {
-            let mut roots = vec![root];
-            roots.extend(
-                graph.roots()[graph.roots().len() - 6..]
-                    .iter()
-                    .map(|id| id.0),
-            );
-            ExpressionDag::from_tables(
-                graph
-                    .atoms()
-                    .iter()
-                    .map(|atom| {
-                        let (kind, value) = atom.specification();
-                        AtomPayload::from_spec(kind, value).unwrap()
-                    })
-                    .collect(),
-                graph
-                    .nodes()
-                    .iter()
-                    .map(|node| {
-                        (
-                            node.head.0,
-                            node.children.iter().map(|child| child.0).collect(),
-                        )
-                    })
-                    .collect(),
-                roots,
-            )
-            .unwrap()
-        };
-        let (generated, rhs, verdict) = relation(7).isolate_scalar(Some(ExprId(0)), true).unwrap();
-        assert_eq!(verdict, "isolated");
-        assert_eq!(rhs, graph.nodes().len() + generated.len() - 1);
-        assert_eq!(generated.last().unwrap().0, 5); // multiply by reciprocal
         assert_eq!(
             relation(7).isolate_scalar(Some(ExprId(4)), true).unwrap().2,
             "missing"
         );
+    }
+
+    #[test]
+    fn inverse_isolation_exports_rhs_for_product_inside_sum() {
+        // x * a + y = p  ->  (p - y) / a. The fixture already contains -y.
+        let graph = scalar_relation(&fixture(), 7, vec![]);
+        let first = graph.nodes().len();
+        let (generated, rhs, verdict) = graph.isolate_scalar(Some(ExprId(0)), true).unwrap();
+        assert_eq!(verdict, "isolated");
+        assert_eq!(
+            generated,
+            vec![(6, vec![3, 8]), (11, vec![2]), (5, vec![first, first + 1])]
+        );
+        assert_eq!(rhs, first + 2);
+    }
+
+    #[test]
+    fn inverse_rules_export_the_same_rhs_from_either_side() {
+        // Atom IDs and leaf nodes from fixture(). Use q as an independent offset.
+        let (x, a, p, q) = (0, 2, 3, 4);
+        let (mul, add, neg, eq, inv) = (5, 6, 7, 8, 11);
+        let graph = fixture();
+        let sum = graph.nodes().len();
+        let product = sum + 1;
+        let nested = sum + 2;
+        let expressions = graph
+            .extend(
+                vec![],
+                vec![(add, vec![x, q]), (mul, vec![a, x]), (mul, vec![a, sum])],
+                graph.roots().iter().map(|id| id.0).collect(),
+            )
+            .unwrap();
+        let equation = expressions.nodes().len();
+        let first = equation + 1;
+        for (lhs, expected) in [
+            // x + q = p  ->  p - q
+            (sum, vec![(neg, vec![q]), (add, vec![p, first])]),
+            // a * x = p  ->  p / a
+            (product, vec![(inv, vec![a]), (mul, vec![p, first])]),
+            // a * (x + q) = p  ->  p / a - q
+            (
+                nested,
+                vec![
+                    (inv, vec![a]),
+                    (mul, vec![p, first]),
+                    (neg, vec![q]),
+                    (add, vec![first + 1, first + 2]),
+                ],
+            ),
+        ] {
+            for sides in [vec![lhs, p], vec![p, lhs]] {
+                let relation = scalar_relation(&expressions, equation, vec![(eq, sides)]);
+                let (generated, rhs, verdict) =
+                    relation.isolate_scalar(Some(ExprId(x)), true).unwrap();
+                assert_eq!(verdict, "isolated");
+                assert_eq!(generated, expected, "inverse for expression {lhs}");
+                assert_eq!(rhs, first + expected.len() - 1);
+            }
+        }
     }
 
     #[test]
