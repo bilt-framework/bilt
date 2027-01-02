@@ -897,3 +897,53 @@ PR 19 adds `test_native_producer_hints` for the partial matching and lazy
 closed ancestor-candidate query, compared to the previous graph assembly.
 The paired end-to-end benchmarks continue to measure default inference
 and route selection.
+
+## Bounded coordinate planning
+
+The partial tensor cases prescribe alternating coordinates on opposite sides
+of a pointwise equality. At sizes 16 and 128, each case checks the selected
+coordinates, cache identity or reconstructed tensor. The cold case creates
+a fresh implementation outside timing. The cached case repeats the public
+plan request. Warm evaluation uses a fresh model instance with a warmed
+implementation and includes instance construction, lifting and execution.
+
+For a comparison, use the same benchmark file on both revisions and build
+each native extension in release mode. Run on the same core with a fixed
+hash seed and one BLAS thread. Keep JSON outside the checkout.
+
+```sh
+PYTHONHASHSEED=0 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run --locked --all-extras pytest \
+  benchmarks/test_compact_incidence.py benchmarks/test_nested_coupled_plan_search.py \
+  benchmarks/test_coupled_linear_evaluation.py \
+  -k 'partial_coordinates or nested_coupled or electrical-pointwise-hinted-python' \
+  --benchmark-only --search-rounds=50 --benchmark-json=../coordinate-run.json
+```
+
+### Migration comparison
+
+Linux x86-64, CPython 3.15.3, Python backend. Compare main at `d85fd7f`
+with the implementation through `26d8ed2`. Two A/B/B/A cycles gave 200
+observations per revision per case. Cold plans improved, but unrelated
+controls also shifted by 7–10%. A second comparison kept one interpreter
+per revision on the same core, alternated which ran first and discarded
+two warm-up pairs. Each of the remaining 32 pairs compared the median of
+eight calls per revision. The final column is the median of the paired
+percentage changes. Negative numbers mean less time.
+
+| Workload | First run, pooled change | Paired repeat |
+| --- | ---: | ---: |
+| Cold coordinate plan, 16 | −18.9% | −20.6% |
+| Cold coordinate plan, 128 | −7.1% | −10.4% |
+| Cached plan, 16 | +1.6% | −0.4% |
+| Cached plan, 128 | +4.8% | +0.7% |
+| Warm evaluation, 16 | +4.5% | −0.5% |
+| Warm evaluation, 128 | +7.1% | −0.6% |
+| Nested explicit planning | +8.1% | +0.2% |
+| Nested coupled planning | +9.5% | +0.2% |
+| Warm electrical evaluation | +7.2% | −1.1% |
+
+Cold planning was faster in 32 of 32 pairs at size 16 and 30 of 32 at
+size 128. The initial control slowdowns did not recur in the paired run.
+These measurements cover the bounded pointwise fixtures and selected
+controls. They do not establish a speedup for general tensor systems,
+numerical kernels or first-process startup.

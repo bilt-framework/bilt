@@ -377,7 +377,7 @@ iterative Hopcroft–Karp matcher and alternating-path traversal to classify
 under-, well- and overdetermined regions.
 Python retains diagnostic names and source/instance identity; the three
 returned regions are independent of the particular maximum matching.
-Coordinate and local incidence views reuse the same decomposition algorithm.
+Bounded coordinate and local incidence use the same decomposition algorithm.
 A completed expansion can provide its snapshot directly for producer hints
 without building an inspection graph.
 The old expanded rustworkx graph constructor and collection helpers are
@@ -424,8 +424,8 @@ mapping behaviour, source identity and retries through the compiler interface.
 The new crate dependency reuses the proven matcher rather than introducing
 a different weighted algorithm or tie policy. Its extra transitive build
 dependencies and wheel size are trade-offs to monitor in CI. The Python
-rustworkx dependency remains for other graph consumers, notably coordinate
-planning and coupling analysis.
+rustworkx package and NetworkX are development dependencies used by tests
+and independent benchmark references.
 
 ## Native unavoidable coupling proof
 
@@ -501,6 +501,42 @@ objects. New failures retry the current graph before taking other branches.
 The original graph is not modified. Benchmark instrumentation counts
 yielded native matchings, excluding exhaustion calls; native unit tests
 cover pruning, feedback and exhaustive small-graph target-route equivalence.
+
+## Structural planning boundary
+
+The production whole-port planner uses native incidence, scope selection,
+structural decomposition, candidate search, settlement and block ordering.
+A request can ask Rust for required inputs without realising every operation.
+Python opens child implementations, checks mathematical and backend support,
+selects retry policy and maps failures to their original equations. Producer
+hints affect preference only. A failed hint cannot establish that a target
+is underdetermined.
+
+The bounded partial tensor path has a separate input representation. Python
+resolves named-axis relations, validates prescribed coordinates and checks
+the node budget before expansion. It streams distinct unknown IDs per
+residual into `NativeCoordinateIncidence`. Rust enforces the edge budget
+while consuming rows. An empty row is a consistency check and retains its
+original residual identity, including when every target is prescribed.
+
+For pending targets, Rust classifies the full incidence, rejects targets
+outside the well-determined region and uses the execution matcher to assign
+residuals. The shared dependency planner selects the requested closure and
+orders its blocks. Within a block coordinates sort by name and numeric index.
+Ready blocks retain the display-order tie-break of the first member.
+Python maps IDs back to coordinates. Numerical singularity and inconsistency
+remain execution concerns.
+
+The exhaustive analyser in `benchmarks/exhaustive_reference` is a comparison
+fixture. It is outside the wheel and cannot act as a production fallback.
+Keep graph invariants in Rust tests, source and diagnostic checks in Python,
+and comparisons against independent algorithms in benchmarks. Changes to
+hint preparation need separate performance evidence. They are outside the
+structural migration acceptance criteria.
+
+See [coordinate planning measurements](../benchmarks/README.md#bounded-coordinate-planning)
+for the cold, cached and execution checks. Release acceptance also requires
+the normal cross-platform wheel and compatibility checks.
 
 ## Incremental acceptance
 
