@@ -5,7 +5,6 @@ description = "Causal and acausal systems models in Python."
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
-    "networkx>=3.6.1",
     "numpy>=2.5.2",
     "rustworkx>=0.18.0",
 ]
@@ -31,6 +30,7 @@ build-backend = "maturin"
 
 [dependency-groups]
 dev = [
+    "networkx>=3.6.1",
     "examples",
     "prek>=0.5.7",
     "pyrefly>=1.5.0",

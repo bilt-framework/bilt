@@ -2,6 +2,7 @@ import typing
 from unittest.mock import patch
 
 import pytest
+from exhaustive_reference import ExhaustiveStructuralAnalyser
 
 from bilt import Implementation, Interface, equation, field, system, transform
 from bilt._backend._jax import JAX_BACKEND
@@ -15,7 +16,6 @@ from bilt.core._structural_analysis._causalization_block_solver._structural_scop
     StructuralAnalysis,
     inspect_structure,
 )
-from bilt.core._structural_analysis._exhaustive import ExhaustiveStructuralAnalyser
 from bilt.core._sub_system import SubSystemConstituent
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain

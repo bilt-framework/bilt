@@ -7,6 +7,7 @@ import math
 from contextlib import ExitStack
 from unittest.mock import patch
 
+from exhaustive_reference import ExhaustiveStructuralAnalyser
 from structural_models import build_model, expected_value
 from structural_search import SearchCase, SearchTrial, scc
 from thermal_models import build_thermal_model
@@ -16,7 +17,6 @@ from bilt._backend._python._backend import PYTHON_BACKEND
 from bilt.core._evaluation_context import EvaluationContext
 from bilt.core._evaluation_request import EvaluationRequest
 from bilt.core._structural_analysis._causalization_block_solver._expand_structure import StructuralExpansion
-from bilt.core._structural_analysis._exhaustive import ExhaustiveStructuralAnalyser
 from bilt.core._system import _implementation as implementation_module
 from bilt.symbolic._domains import Domain
 
